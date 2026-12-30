@@ -4,6 +4,36 @@ use crate::{Error, Failure, NULL, UNSUPPORTED, guarded};
 use std::{ffi::c_void, ptr};
 
 impl Image {
+    /// Keep both alpha canvases charged during independent resampling.
+    pub(crate) fn scale_mask(
+        self,
+        w: u32,
+        h: u32,
+        budget: &std::sync::Arc<crate::limits::Budget>,
+    ) -> Result<Image, Error> {
+        if (self.width, self.height) == (w, h) {
+            return Ok(self);
+        }
+        budget.check_pixels(w, h)?;
+        let limits = budget.snapshot();
+        let hold = budget.retain_frame(
+            self.channels
+                .iter()
+                .filter(|c| c.plane.channel != 65535)
+                .map(|c| {
+                    let p = &c.plane;
+                    let (cw, ch) = subsampled(self.chroma, p.channel, w, h);
+                    let bytes = u64::try_from(p.bits)
+                        .map_err(|_| Failure::Limit)?
+                        .div_ceil(8);
+                    limits.plane_layout(cw, ch, bytes).map(|(_, size)| size)
+                }),
+        )?;
+        let mut scaled = self.scale(w, h)?;
+        scaled._reservation = Some(hold);
+        Ok(scaled)
+    }
+
     // The reference uses the luma scale ratio for every plane, including
     // subsampled planes of an odd-sized input. Copy whole pixels as bytes.
     pub(crate) fn scale(&self, w: u32, h: u32) -> Result<Image, Error> {

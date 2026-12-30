@@ -495,6 +495,20 @@ impl Budget {
             .map(|(r, _)| r)
     }
 
+    // External decoders describe their actual raster through the C image
+    // they return. Charge only the selected compressed inputs in advance.
+    // Charging the preferred layout here would duplicate the live planes
+    // and would miss extra canvases allocated during a callback.
+    pub(super) fn reserve_plugin_inputs<'a>(
+        self: &Arc<Self>,
+        info: &Info,
+        data: &'a [u8],
+    ) -> Result<(Reservation, Option<ImageIndex<'a>>), Error> {
+        let limits = self.snapshot();
+        let (bytes, index) = limits.coded_inputs(data, info)?;
+        Ok((self.reserve(0, bytes, limits.max_total_memory)?, index))
+    }
+
     pub(super) fn reserve_indexed<'a>(
         self: &Arc<Self>,
         info: &Info,
@@ -573,10 +587,6 @@ pub(crate) unsafe fn writable_layout(
             }
         }
     }
-    if exceeds(u64::from(w) * u64::from(h), limits.max_image_size_pixels) {
-        return Err(EXCEEDED);
-    }
-    let (stride, size) = limits.plane_layout(w, h, bytes)?;
     let account = if key.is_null() {
         None
     } else {
@@ -586,6 +596,21 @@ pub(crate) unsafe fn writable_layout(
             .get(&(key as usize))
             .and_then(Weak::upgrade)
     };
+    if let Some(parent) = &account {
+        // A plugin can tighten a derived table, but an older snapshot or
+        // a disabled local limit must never raise a registered root's cap.
+        let root = parent.snapshot();
+        let cap = |a: u64, b: u64| if a == 0 || b == 0 { a.max(b) } else { a.min(b) };
+        limits.max_image_size_pixels =
+            cap(limits.max_image_size_pixels, root.max_image_size_pixels);
+        limits.max_memory_block_size =
+            cap(limits.max_memory_block_size, root.max_memory_block_size);
+        limits.max_total_memory = cap(limits.max_total_memory, root.max_total_memory);
+    }
+    if exceeds(u64::from(w) * u64::from(h), limits.max_image_size_pixels) {
+        return Err(EXCEEDED);
+    }
+    let (stride, size) = limits.plane_layout(w, h, bytes)?;
     Ok((
         i32::try_from(stride).map_err(|_| EXCEEDED)?,
         usize::try_from(size).map_err(|_| EXCEEDED)?,
@@ -898,6 +923,55 @@ mod tests {
         assert!(weak.upgrade().is_some());
         drop(plane);
         assert!(weak.upgrade().is_none());
+    }
+
+    #[test]
+    fn a_derived_table_may_only_reduce_the_context_limits() {
+        let account = Arc::new(Budget::default());
+        let size = 64 * 64 + 15;
+        let mut copy = Limits {
+            parent: account.as_limits(),
+            ..DISABLED
+        };
+        let plane = |table: &Limits| {
+            // SAFETY: both tables stay live and there is no concurrent access.
+            unsafe { writable_layout(64, 64, 1, table) }
+        };
+        // SAFETY: the budget is confined to this test.
+        unsafe {
+            account.test_update(|l| {
+                l.max_total_memory = size;
+                l.max_memory_block_size = size;
+                l.max_image_size_pixels = 4096;
+            })
+        };
+        let held = plane(&copy).ok().unwrap();
+        assert!(plane(&copy).is_err());
+        drop(held);
+        for i in 0..3 {
+            let restrict = |l: &mut Limits| match i {
+                0 => l.max_total_memory = size - 1,
+                1 => l.max_memory_block_size = size - 1,
+                _ => l.max_image_size_pixels = 4095,
+            };
+            copy = Limits {
+                parent: account.as_limits(),
+                ..GLOBAL
+            };
+            restrict(&mut copy);
+            assert!(plane(&copy).is_err());
+            copy = Limits {
+                parent: account.as_limits(),
+                ..DISABLED
+            };
+            // SAFETY: the budget is confined to this test.
+            unsafe { account.test_update(restrict) };
+            assert!(plane(&copy).is_err());
+            // SAFETY: same exclusive test access.
+            unsafe { account.test_update(|l| *l = GLOBAL) };
+            assert!(plane(&copy).is_ok());
+        }
+        assert_eq!(account.live.load(Ordering::Relaxed), 0);
     }
 
     #[test]

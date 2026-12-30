@@ -73,6 +73,16 @@ impl Lane {
         })
     }
 
+    // A callback may consume a packet or a delayed picture even on failure.
+    // Drop the private session and its canvases together. The next call
+    // uses the unchanged public ordinal to select a fresh sync point.
+    fn discard(&mut self) {
+        self.active = None;
+        self.input = 0;
+        self.output = 0;
+        self.debt.fill(0);
+    }
+
     fn covers(&self, track: &MixedTrack) -> bool {
         track.samples().iter().all(|sample| {
             self.plugins
@@ -109,7 +119,7 @@ impl Lane {
             self.output = (target / frames) * frames + jump;
         }
         loop {
-            let (image, user) = self.pull(t, n * passes, settings, limits)?;
+            let (mut image, user) = self.pull(t, n * passes, settings, limits)?;
             let physical = t
                 .frame_timing((self.output % frames) as usize)
                 .ok_or(BAD)?
@@ -118,6 +128,7 @@ impl Lane {
             if (image.width, image.height) != dimensions || user >= t.samples().len() {
                 return Err(Failure::Invalid.into());
             }
+            image.retain_frame(settings.budget.as_ref().ok_or(BAD)?)?;
             self.output += 1;
             if self.output > target {
                 return Ok((image, user));
@@ -193,6 +204,12 @@ impl Lane {
                 first,
                 &limits,
             )?;
+            // Borrowed sample slices already belong to the open document.
+            let _assembled = if matches!(bytes, std::borrow::Cow::Owned(_)) {
+                Some(settings.budget.as_ref().ok_or(BAD)?.retain(bytes.len())?)
+            } else {
+                None
+            };
             if self.active.is_none() {
                 self.active = Some(Active {
                     stream: Stream::open(plugin.clone(), settings, limits)?,
@@ -279,6 +296,13 @@ impl Playback {
         }))
     }
 
+    pub(super) fn discard(&mut self) {
+        self.color.discard();
+        if let Some(lane) = &mut self.alpha {
+            lane.discard();
+        }
+    }
+
     pub(super) fn decode(
         &mut self,
         t: &Track,
@@ -295,13 +319,11 @@ impl Playback {
         let mask = if let Some(lane) = &mut self.alpha {
             let alpha = self.track.alpha_track().ok_or(BAD)?;
             let (mask, _) = lane.output(alpha, u64::from(emitted), passes, settings, t.limits)?;
-            Some(
-                if (image.width, image.height) == (mask.width, mask.height) {
-                    mask
-                } else {
-                    mask.scale(image.width, image.height)?
-                },
-            )
+            Some(mask.scale_mask(
+                image.width,
+                image.height,
+                settings.budget.as_ref().ok_or(BAD)?,
+            )?)
         } else {
             None
         };

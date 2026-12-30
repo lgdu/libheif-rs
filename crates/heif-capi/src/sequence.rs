@@ -640,21 +640,29 @@ unsafe extern "C" fn heif_track_decode_next_image(
             return Ok(());
         }
         if let Some(state) = playback.as_mut() {
-            let (image, mask, prem, profile) = state.decode(t, *emitted, once, &settings)?;
-            let extra = image.extra.clone();
-            let mut image = crate::plugins::render_frame(
-                image,
-                mask,
-                None,
-                prem,
-                &settings,
-                (space, chroma),
-                t.budget.as_ref(),
-            )?;
-            image.extra = extra;
-            profile.apply(&mut image);
-            // A failed budget check leaves the public ordinal intact.
-            // The lane can re-seek on a retry through either alias.
+            let next = state.decode(t, *emitted, once, &settings).and_then(
+                |(image, mask, prem, profile)| {
+                    let extra = image.extra.clone();
+                    let mut image = crate::plugins::render_frame(
+                        image,
+                        mask,
+                        None,
+                        prem,
+                        &settings,
+                        (space, chroma),
+                    )?;
+                    image.extra = extra;
+                    profile.apply(&mut image);
+                    Ok(image)
+                },
+            );
+            // Neither track can commit until the combined image is ready.
+            // A temporary end for ignore_sequence_editlist preserves state.
+            let image = next.inspect_err(|err| {
+                if (err.code, err.subcode) != (END.code, END.subcode) {
+                    state.discard();
+                }
+            })?;
             *out = owned(image);
             *emitted += 1;
             return Ok(());

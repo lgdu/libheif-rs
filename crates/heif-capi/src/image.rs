@@ -139,6 +139,40 @@ impl Image {
         Ok(())
     }
 
+    /// Move the validated native coverage plane alongside the color planes.
+    /// The charge follows its storage, whether the plugin allocated it with
+    /// add_plane_safe or the library accounted for it at handoff.
+    pub(crate) fn take_coverage(
+        &mut self,
+        mask: &mut Image,
+        budget: &std::sync::Arc<crate::limits::Budget>,
+    ) -> Result<bool, Error> {
+        let [one] = mask.channels.as_slice() else {
+            return Ok(false);
+        };
+        if mask.colorspace != 2
+            || mask.chroma != 0
+            || one.plane.channel != 0
+            || (mask.width, mask.height) != (self.width, self.height)
+            || !mask.components.extra.is_empty()
+            || one
+                ._reservation
+                .as_ref()
+                .is_some_and(|r| !r.belongs_to(budget))
+            || self.plane(6).is_some()
+        {
+            return Ok(false);
+        }
+        self.channels.try_reserve(1).map_err(|_| Failure::Memory)?;
+        let mut coverage = mask.channels.pop().ok_or(Failure::Invalid)?;
+        coverage.plane.channel = 6;
+        if coverage._reservation.is_none() {
+            coverage._reservation = mask._reservation.take();
+        }
+        self.channels.push(coverage);
+        Ok(true)
+    }
+
     pub(crate) fn plane(&self, channel: i32) -> Option<PlaneView<'_>> {
         let Some(c) = self.find(channel) else {
             // heif_image_add_component can allocate a channel-backed plane,
@@ -344,27 +378,31 @@ pub(crate) unsafe extern "C" fn heif_decode_image(
             && (colorspace, chroma) == (RGB, RGB8)
             && (h.info.width, h.info.height) == (h.info.ispe_width, h.info.ispe_height)
             && !(o.only_preferred && o.upsampling != 1);
-        let (reservation, index) =
-            h.limits()
-                .reserve_indexed(&h.info, chroma, &data, o.defer_rgb8_scratch)?;
-        let mut img = if let Some(p) = plugin {
-            p.decode(h, &data, &o, colorspace, chroma)?
-        } else if h.info.plugin_format().is_some()
-            || (!h.info.composite
-                && !h.info.unci
-                && !crate::builtin_decoder(if h.info.decoder() == "dav1d" { 4 } else { 1 }))
-        {
-            return Err(crate::error(4, 3000, c"No decoder for this image"));
-        } else if h.info.composite {
-            crate::composite::decode(h, &data, &o, colorspace, chroma)?
-        } else if h.info.unci {
-            unci::decode_data(h, &data, colorspace, chroma, None, &o)?
+        let (mut img, index) = if let Some(p) = plugin {
+            let (_inputs, index) = h.limits().reserve_plugin_inputs(&h.info, &data)?;
+            (p.decode(h, &data, &o, colorspace, chroma)?, index)
         } else {
-            let decoded = decode_image(&data, h, colorspace, chroma, &o)
-                .map_err(|e| h.limits().snapshot().decode_failure(e, &h.info, &data))?;
-            Image::new(decoded)?
+            let (reservation, index) =
+                h.limits()
+                    .reserve_indexed(&h.info, chroma, &data, o.defer_rgb8_scratch)?;
+            let mut img = if h.info.plugin_format().is_some()
+                || (!h.info.composite
+                    && !h.info.unci
+                    && !crate::builtin_decoder(if h.info.decoder() == "dav1d" { 4 } else { 1 }))
+            {
+                return Err(crate::error(4, 3000, c"No decoder for this image"));
+            } else if h.info.composite {
+                crate::composite::decode(h, &data, &o, colorspace, chroma)?
+            } else if h.info.unci {
+                unci::decode_data(h, &data, colorspace, chroma, None, &o)?
+            } else {
+                let decoded = decode_image(&data, h, colorspace, chroma, &o)
+                    .map_err(|e| h.limits().snapshot().decode_failure(e, &h.info, &data))?;
+                Image::new(decoded)?
+            };
+            img._reservation = Some(reservation.into_image());
+            (img, index)
         };
-        img._reservation = Some(reservation.into_image());
         img.warnings.extend(super::warnings::collect(h, &o)?);
         // A stream builds an item-specific file. Its ICC offsets cannot be
         // used with the original document stored in the handle.

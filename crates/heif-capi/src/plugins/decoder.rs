@@ -260,13 +260,7 @@ impl Selected {
             // An independently transformed alpha item may have a different
             // display size. Match the built-in decoders' nearest-neighbour
             // coverage mapping after validating each coded size separately.
-            Some(
-                if (mask.width, mask.height) == (result.width, result.height) {
-                    mask
-                } else {
-                    mask.scale(result.width, result.height)?
-                },
-            )
+            Some(mask.scale_mask(result.width, result.height, h.limits())?)
         } else {
             None
         };
@@ -277,7 +271,6 @@ impl Selected {
             h.info.premultiplied,
             o,
             (space, chroma),
-            None,
         )
     }
     // Each auxiliary item has its own elementary stream. Never share decoder
@@ -289,7 +282,9 @@ impl Selected {
         index: &ImageIndex<'_>,
     ) -> Result<Image, Error> {
         let item = index.resolve(h.info.id).map_err(Failure::from)?;
-        let limits = h.limits().snapshot();
+        let budget = h.limits();
+        let mut limits = budget.snapshot();
+        limits.parent = budget.as_limits();
         let packet = if matches!(self.format, 2 | 3 | 7) {
             packet::still_packet(&item, &limits)?
         } else if self.format == 1 {
@@ -385,18 +380,24 @@ impl Selected {
             if img.is_null() {
                 return Err(error(7, 0, c"Decoder returned no picture"));
             }
-            let result = *Box::from_raw(img);
+            let mut result = *Box::from_raw(img);
             // A codec sees only the elementary stream. Check the raw
             // dimensions before applying any container-level transforms.
             if (result.width, result.height) != (item.width, item.height) {
                 return Err(Failure::Invalid.into());
             }
+            // v6 allocations already belong to this account. Older plugins
+            // first become visible here, before decoding a second item.
+            result.retain_frame(budget)?;
             if o.ignore_transformations || !item.has_transform {
                 return Ok(result);
             }
             let (rows, fmt) = borrow_rows(&result, false)?;
             let signal = result.profiles.nclx.unwrap_or(heif_pixels::ENCODE_COLOR);
             let view = heif_pixels::PlaneView::new(&rows, item.width, item.height, signal, fmt);
+            let bytes =
+                heif_pixels::PlanarInfo::required_bytes(item.width, item.height, fmt).ok_or(BAD)?;
+            let _source = budget.retain(bytes)?;
             let plane = view.to_planar().map_err(Failure::from)?;
             drop(result);
             let display =
@@ -409,9 +410,19 @@ impl Selected {
             let native = crate::decode::output::Native::new(display);
             let mut raw = crate::options::Settings::read(ptr::null(), "", false, false)?;
             raw.passthrough = true;
+            let hold = crate::decode::output::reserve_external(
+                &native.view(),
+                None,
+                99,
+                99,
+                &raw,
+                budget,
+            )?;
             let frame =
                 crate::decode::output::render(native.view(), None, false, 99, 99, &raw, false)?;
-            Ok(Image::new(frame)?)
+            let mut image = Image::new(frame)?;
+            image._reservation = Some(hold);
+            Ok(image)
         }
     }
 }
@@ -473,19 +484,14 @@ pub(crate) fn render_frame(
     prem: bool,
     options: &crate::options::Settings,
     (space, chroma): (i32, i32),
-    frame_budget: Option<&std::sync::Arc<crate::limits::Budget>>,
 ) -> Result<Image, Error> {
     use crate::{decode::output, image::background};
-    // Still images already have a decode reservation. Sequence callbacks
-    // can return an arbitrary valid layout, including pre-charged planes.
-    if let Some(budget) = frame_budget {
-        img.retain_frame(budget)?;
-        if let Some(mask) = &mut mask {
-            mask.retain_frame(budget)?;
-        }
-    }
-    if mask.is_none()
-        && !options.convert_hdr_to_8bit
+    // Each lane has already accounted for its native image at handoff.
+    let budget = options.budget.as_ref().ok_or(BAD)?;
+    let color = profile
+        .or(img.profiles.nclx)
+        .unwrap_or(heif_pixels::ENCODE_COLOR);
+    if !options.convert_hdr_to_8bit
         && options.profile.is_none()
         && [99, img.colorspace].contains(&space)
         && [99, img.chroma].contains(&chroma)
@@ -499,26 +505,44 @@ pub(crate) fn render_frame(
                 borrow_rows(&img, false)?;
             }
         }
-        return Ok(img);
+        let Some(coverage) = &mut mask else {
+            return Ok(img);
+        };
+        if options.background.is_none()
+            && (img.colorspace == 2
+                || (img.colorspace == 0
+                    && (options.passthrough || color == heif_pixels::ENCODE_COLOR)))
+        {
+            borrow_rows(coverage, true)?;
+            if img.take_coverage(coverage, budget)? {
+                img.premultiplied = prem;
+                img.profiles.nclx = Some(color);
+                return Ok(img);
+            }
+        }
     }
     let (rows, fmt) = borrow_rows(&img, false)?;
     let alpha = mask.as_ref().map(|m| borrow_rows(m, true)).transpose()?;
     let mask = alpha.as_ref().map(|(rows, fmt)| {
         heif_pixels::PlaneView::new(rows, img.width, img.height, heif_pixels::ENCODE_COLOR, *fmt)
     });
-    let color = profile
-        .or(img.profiles.nclx)
-        .unwrap_or(heif_pixels::ENCODE_COLOR);
     let view = heif_pixels::PlaneView::new(&rows, img.width, img.height, color, fmt);
-    let out = if let Some(bg) = background::requested(options, space, chroma)? {
+    let bg = background::requested(options, space, chroma)?;
+    let hold = output::reserve_external(
+        &view,
+        mask.as_ref().filter(|_| bg.is_none()),
+        space,
+        chroma,
+        options,
+        budget,
+    )?;
+    let out = if let Some(bg) = bg {
         background::render(view, mask, prem, chroma, bg, options)?
     } else {
         output::render(view, mask, prem, space, chroma, options, false)?
     };
     let mut image = Image::new(out)?;
-    if let Some(budget) = frame_budget {
-        image.retain_frame(budget)?;
-    }
+    image._reservation = Some(hold);
     Ok(image)
 }
 

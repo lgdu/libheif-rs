@@ -151,6 +151,32 @@ pub(crate) fn render(
     options: &Settings,
     overlay: bool,
 ) -> Result<Output, Failure> {
+    let (source, spec) = request(&view, mask.as_ref(), colorspace, chroma, options, overlay);
+    let (colorspace, chroma) = (spec.colorspace, spec.chroma);
+    let mut out = Output {
+        nclx: None,
+        colorspace,
+        chroma,
+        premultiplied: prem,
+        planes: Vec::new(),
+    };
+    match (colorspace, chroma) {
+        (RGB, 10..=15) => out.packed(&view, mask.as_ref(), options)?,
+        (RGB, 3) | (YUV, 1..=3) | (MONO, 0) => out.planar(&view, mask.as_ref(), source, options)?,
+        _ => return Err(Failure::Conversion),
+    }
+    spec.check(Some(&out))?;
+    Ok(out)
+}
+
+fn request(
+    view: &PlaneView<'_>,
+    mask: Option<&PlaneView<'_>>,
+    colorspace: i32,
+    chroma: i32,
+    options: &Settings,
+    overlay: bool,
+) -> (i32, OutputSpec) {
     let sampling = i32::from(view.format().chroma_id());
     let source = if overlay {
         RGB
@@ -169,18 +195,6 @@ pub(crate) fn render(
     } else {
         chroma
     };
-    let mut out = Output {
-        nclx: None,
-        colorspace,
-        chroma,
-        premultiplied: prem,
-        planes: Vec::new(),
-    };
-    match (colorspace, chroma) {
-        (RGB, 10..=15) => out.packed(&view, mask.as_ref(), options)?,
-        (RGB, 3) | (YUV, 1..=3) | (MONO, 0) => out.planar(&view, mask.as_ref(), source, options)?,
-        _ => return Err(Failure::Conversion),
-    }
     let depth = view.format().bit_depth();
     let range = match chroma {
         10 | 11 => 8,
@@ -198,7 +212,7 @@ pub(crate) fn render(
         && chroma == sampling
         && range == depth
         && (colorspace != YUV || input_signal == output_signal);
-    let alpha = mask.as_ref().map(|m| {
+    let alpha = mask.map(|m| {
         if preserve {
             m.format().bit_depth()
         } else {
@@ -212,8 +226,30 @@ pub(crate) fn render(
         alpha,
         size: (view.width(), view.height()),
     };
-    spec.check(Some(&out))?;
-    Ok(out)
+    (source, spec)
+}
+
+/// The plugin's input and output can have different sampling and precision.
+/// Use the same plane contract as the renderer, and hold the returned
+/// reservation across the conversion and the lifetime of its output.
+pub(crate) fn reserve_external(
+    view: &PlaneView<'_>,
+    mask: Option<&PlaneView<'_>>,
+    space: i32,
+    chroma: i32,
+    options: &Settings,
+    budget: &std::sync::Arc<crate::limits::Budget>,
+) -> Result<crate::limits::Reservation, crate::Error> {
+    let (_, spec) = request(view, mask, space, chroma, options, false);
+    let limits = budget.snapshot();
+    let channels = spec.channels()?;
+    let alpha = spec.alpha.filter(|_| spec.chroma < 10).map(|_| 6);
+    budget.retain_frame(channels.iter().copied().chain(alpha).map(|channel| {
+        let (w, h, _, bits) = spec.layout(channel)?;
+        limits
+            .plane_layout(w, h, (bits / 8) as u64)
+            .map(|(_, size)| size)
+    }))
 }
 
 /// Validate the actual result against the requested state, independently of
@@ -226,13 +262,7 @@ struct OutputSpec {
     alpha: Option<u8>,
 }
 impl OutputSpec {
-    fn check(&self, output: Option<&Output>) -> Result<(), Failure> {
-        let output = output.ok_or(Failure::Conversion)?;
-        let (w, h) = self.size;
-        if (output.colorspace, output.chroma) != (self.colorspace, self.chroma) || w == 0 || h == 0
-        {
-            return Err(Failure::Conversion);
-        }
+    fn channels(&self) -> Result<&'static [i32], Failure> {
         let channels: &[i32] = match (self.colorspace, self.chroma) {
             (YUV, 1..=3) => &[0, 1, 2],
             (RGB, 3) => &[3, 4, 5],
@@ -240,24 +270,41 @@ impl OutputSpec {
             (MONO, 0) => &[0],
             _ => return Err(Failure::Conversion),
         };
+        Ok(channels)
+    }
+
+    fn layout(&self, channel: i32) -> Result<(u32, u32, u8, i32), Failure> {
+        let (w, h) = self.size;
+        let range = if channel == 6 {
+            self.alpha.ok_or(Failure::Conversion)?
+        } else {
+            self.range
+        };
+        let count = if channel == 10 {
+            3 + (self.chroma & 1)
+        } else {
+            1
+        };
+        let bits = count * if range > 8 { 16 } else { 8 };
+        let (width, height) = crate::image::channel_dimensions(self.chroma, channel, w, h);
+        Ok((width, height, range, bits))
+    }
+
+    fn check(&self, output: Option<&Output>) -> Result<(), Failure> {
+        let output = output.ok_or(Failure::Conversion)?;
+        let (w, h) = self.size;
+        if (output.colorspace, output.chroma) != (self.colorspace, self.chroma) || w == 0 || h == 0
+        {
+            return Err(Failure::Conversion);
+        }
+        let channels = self.channels()?;
         let alpha = self.alpha.filter(|_| self.chroma < 10);
         if output.planes.len() != channels.len() + usize::from(alpha.is_some()) {
             return Err(Failure::Conversion);
         }
         for (i, p) in output.planes.iter().enumerate() {
             let channel = channels.get(i).copied().unwrap_or(6);
-            let range = if channel == 6 {
-                alpha.ok_or(Failure::Conversion)?
-            } else {
-                self.range
-            };
-            let count = if channel == 10 {
-                3 + (self.chroma & 1)
-            } else {
-                1
-            };
-            let bits = count * if range > 8 { 16 } else { 8 };
-            let (width, height) = crate::image::channel_dimensions(self.chroma, channel, w, h);
+            let (width, height, range, bits) = self.layout(channel)?;
             let len = (width as usize)
                 .checked_mul(height as usize)
                 .and_then(|n| n.checked_mul(bits as usize / 8))
