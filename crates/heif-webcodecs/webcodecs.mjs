@@ -18,13 +18,30 @@ function byteLimit(value, kind) {
     throw new RangeError("Invalid HEIC " + kind + " budget");
 }
 
-function demux(module, input, {
-  movie = false, hardwareAcceleration = "prefer-hardware", maxInputBytes = limit,
-} = {}) {
+function checkInput(input, maxInputBytes = limit) {
   byteLimit(maxInputBytes, "input");
   if (!(input instanceof Uint8Array)) throw new TypeError("Expected a Uint8Array");
   if (!input.length) throw error("invalid", "Empty HEIC file");
   if (input.length > maxInputBytes) throw error("limit", "File exceeds HEIC input budget");
+}
+
+// Subscribe before invoking user code. A consumer may abort synchronously,
+// throw, or return a promise that settles long after the caller cancels.
+function abortable(signal, run) {
+  if (!signal) return run();
+  signal.throwIfAborted();
+  let cancel;
+  return new Promise((resolve, reject) => {
+    cancel = () => reject(signal.reason);
+    signal.addEventListener("abort", cancel, { once: true });
+    Promise.resolve(run()).then(resolve, reject);
+  }).finally(() => signal.removeEventListener("abort", cancel));
+}
+
+function demux(module, input, {
+  movie = false, hardwareAcceleration = "prefer-hardware", maxInputBytes = limit,
+} = {}) {
+  checkInput(input, maxInputBytes);
   const wasm = new WebAssembly.Instance(module).exports;
   const ptr = wasm.heif_input(input.length);
   if (!ptr) throw error("limit", "Could not reserve HEIC input");
@@ -110,6 +127,12 @@ export async function createHeicReader(source) {
       if (softwareFallback !== undefined && typeof softwareFallback !== "function")
         throw new TypeError("Expected a software still decoder");
       options.signal?.throwIfAborted();
+      if (softwareFallback) {
+        // The owner may grow its Wasm memory or recycle a Node Buffer
+        // while capability queries and native decoding are outstanding.
+        checkInput(input, options.maxInputBytes);
+        input = new Uint8Array(input);
+      }
       let frame;
       try {
         const segments = parse(input, { ...options, movie: false });
@@ -121,7 +144,7 @@ export async function createHeicReader(source) {
             !["unsupported-container", "unavailable", "unsupported", "config", "decode",
               "missing", "copy", "surface"].includes(cause.code))
           throw cause;
-        const result = await softwareFallback(input, options);
+        const result = await abortable(options.signal, () => softwareFallback(input, options));
         options.signal?.throwIfAborted();
         return { ...result, nativeFailure: cause.code };
       }
@@ -392,7 +415,10 @@ function softwareFile(module, input, {
 
 export async function createHeicStillDecoder(source) {
   const module = await softwareModule(source);
-  return (input, options) => softwareFile(module, input, options).still();
+  return (input, options) => {
+    options?.signal?.throwIfAborted();
+    return softwareFile(module, input, options).still();
+  };
 }
 
 async function appendFragments(input, file, signal) {
@@ -408,18 +434,7 @@ async function appendFragments(input, file, signal) {
   const reader = input[Symbol.asyncIterator]();
   try {
     for (;;) {
-      signal.throwIfAborted();
-      let cancel;
-      const aborted = new Promise((_, reject) => {
-        cancel = () => reject(signal.reason);
-        signal.addEventListener("abort", cancel, { once: true });
-      });
-      let chunk;
-      try {
-        chunk = await Promise.race([reader.next(), aborted]);
-      } finally {
-        signal.removeEventListener("abort", cancel);
-      }
+      const chunk = await abortable(signal, () => reader.next());
       signal.throwIfAborted();
       if (chunk.done) return;
       file.append(chunk.value);
@@ -450,7 +465,7 @@ export async function createHeicAnimationDecoder(source) {
       signal?.throwIfAborted();
       const frame = file.next();
       if (!frame) return count;
-      await onFrame(frame, count);
+      await abortable(signal, () => onFrame(frame, count));
     }
   }
   const decodeAnimation = (input, options) => play(input, false, options);

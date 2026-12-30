@@ -371,6 +371,23 @@ if (process.env.HEIC_SOFTWARE_WASM && process.env.HEIC_SOFTWARE_FIXTURE) {
 if (process.env.HEIC_SOFTWARE_WASM && process.env.HEIC_SOFTWARE_ANIMATION) {
   const decoder = async () => createHeicAnimationDecoder(await readFile(process.env.HEIC_SOFTWARE_WASM));
 
+  test("cancellation interrupts a stalled consumer, including synchronous abort", { timeout: 15000 }, async () => {
+    const decode = await decoder();
+    const bytes = await readFile(process.env.HEIC_SOFTWARE_ANIMATION);
+    for (const synchronous of [true, false]) {
+      let delivered = 0;
+      const cancel = new AbortController();
+      const stop = () => cancel.abort(new Error("display stopped"));
+      await assert.rejects(decode(bytes, { signal: cancel.signal, onFrame() {
+        delivered++;
+        if (synchronous) stop();
+        else setImmediate(stop);
+        return blocked();
+      } }), e => e === cancel.signal.reason);
+      assert.equal(delivered, 1);
+    }
+  });
+
   test("software animation drains 24 frames in order and waits for its consumer", async t => {
     replace(t, "VideoDecoder", undefined);
     const decode = await decoder();
@@ -509,6 +526,37 @@ if (process.env.HEIC_SOFTWARE_WASM && process.env.HEIC_SOFTWARE_ANIMATION) {
 }
 
 if (process.env.HEIC_WASM && process.env.HEIC_NATIVE_FIXTURE) {
+  test("still fallback survives detached memory and reused Node buffers", async t => {
+    browser(t, { support: () => ({ supported: false }) });
+    const reader = await createHeicReader(await readFile(process.env.HEIC_WASM));
+    const bytes = await readFile(process.env.HEIC_NATIVE_FIXTURE);
+    const memory = new WebAssembly.Memory({ initial: Math.ceil(bytes.length / 65536) });
+    for (const input of [new Uint8Array(memory.buffer, 0, bytes.length), Buffer.alloc(bytes.length)]) {
+      input.set(bytes);
+      const result = reader.decodeStill(input, { softwareFallback: async snapshot => {
+        await turn();
+        assert.deepEqual(Buffer.from(snapshot), bytes);
+        return { backend: "software" };
+      } });
+      if (Buffer.isBuffer(input)) input.fill(0);
+      else memory.grow(1);
+      assert.deepEqual(await result, { backend: "software", nativeFailure: "unsupported" });
+    }
+  });
+
+  test("cancellation interrupts an outstanding software still fallback", { timeout: 15000 }, async t => {
+    browser(t, { support: () => ({ supported: false }) });
+    const reader = await createHeicReader(await readFile(process.env.HEIC_WASM));
+    const bytes = await readFile(process.env.HEIC_NATIVE_FIXTURE);
+    const cancel = new AbortController();
+    await assert.rejects(reader.decodeStill(bytes, {
+      signal: cancel.signal, softwareFallback() {
+        setImmediate(() => cancel.abort(new Error("stop")));
+        return blocked();
+      },
+    }), e => e === cancel.signal.reason);
+  });
+
   test("native still limits, timeout and cancellation never retry", async t => {
     const input = await readFile(process.env.HEIC_NATIVE_FIXTURE);
     const reader = await createHeicReader(await readFile(process.env.HEIC_WASM));
