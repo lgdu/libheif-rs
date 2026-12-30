@@ -58,8 +58,13 @@ fn coverage_impl<const CODED_RANGE: bool>(
             tile.color = None;
         }
     }
-    let mut out = grid::render(alpha, threads, timing, Target::Alpha)?;
-    let (w, h) = color.display_dimensions().map_err(Container)?;
+    let out = grid::render(alpha, threads, timing, Target::Alpha)?;
+    let out = fit(out, color.display_dimensions().map_err(Container)?)?;
+    color.has_alpha = false;
+    Ok(Some(out))
+}
+
+pub(super) fn fit(mut out: Output, (w, h): (u32, u32)) -> Result<Output> {
     if (out.width, out.height) != (w, h) {
         // Resample a single plane after the mask's own transforms. Do this
         // at native precision before either association or gain is applied.
@@ -72,8 +77,7 @@ fn coverage_impl<const CODED_RANGE: bool>(
             color: mask.source_color,
         };
     }
-    color.has_alpha = false;
-    Ok(Some(out))
+    Ok(out)
 }
 
 /// Resolve geometry without decoding any coded samples. AVIF permits
@@ -90,6 +94,7 @@ pub(super) fn resolve<'a>(
     let mut alpha = mask
         .map_err(Container)?
         .ok_or(Invalid("missing alpha grid"))?;
+    let clipped = transform && alpha.aperture_is_clipped().map_err(Container)?;
     if transform {
         #[cfg(not(heif_av1))]
         crate::apply_coded_aperture(&mut alpha)?;
@@ -110,8 +115,18 @@ pub(super) fn resolve<'a>(
     let base_size = color.display_dimensions().map_err(Container)?;
     // A synthetic per-tile grid or shared AV1 tiles cannot specify a
     // second resolution. Only independently coded coverage can be scaled.
-    if (shared || alpha.id == color.id) && mask_size != base_size {
-        return Err(Unsupported("dependent alpha dimensions"));
+    if mask_size != base_size {
+        // An aligned coded mask on a grid with only one quarter-turn
+        // missing has the original canvas, but transposed display axes.
+        // Stretching that image (or an overhanging aperture) cannot
+        // recover its registration. Preserve the aligned-grid error.
+        let transposed = alpha.id == alpha.tiles[0].id
+            && color.id != color.tiles[0].id
+            && (alpha.width, alpha.height) == (color.width, color.height)
+            && mask_size == (base_size.1, base_size.0);
+        if shared || alpha.id == color.id || transposed || clipped {
+            return Err(Unsupported("alpha dimensions or sampling"));
+        }
     }
     Ok((alpha, shared))
 }

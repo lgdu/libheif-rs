@@ -461,7 +461,12 @@ impl<'a> GridDecoder<'a> {
                 if !self.shared_alpha && format.plane_count() != 1 {
                     return Err(Unsupported("alpha sampling"));
                 }
-                alpha.render(at, Target::Alpha)
+                let plane = alpha.render(at, Target::Alpha)?;
+                if at.whole {
+                    alpha_grid::fit(plane, self.color.tiling.visible_size())
+                } else {
+                    Ok(plane)
+                }
             })
             .transpose()
     }

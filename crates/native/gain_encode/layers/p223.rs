@@ -73,6 +73,13 @@ fn p223_forward_independent_coverage_and_packet_writer() {
         assert_eq!(mask.unwrap().root().display_size, (A as u32, B as u32));
         assert_eq!(flag, prem);
         let out = decode_rgba(file).unwrap();
+        let decoder = crate::GridDecoder::new(file, true).unwrap();
+        assert_eq!(decoder.tiling().visible_size(), (W as u32, H as u32));
+        let whole = decoder.decode_visible_tile_rgba(0, 0).unwrap();
+        assert!(whole.rgba == out.rgba);
+        let native = decoder.decode_tile_planar_with_alpha(0, 0).unwrap();
+        assert_eq!(native.alpha.len(), W * H);
+        assert!(decoder.decode_tile_planar_with_alpha(1, 0).is_err());
         assert_eq!(
             (out.width, out.height, out.premultiplied),
             (W as u32, H as u32, prem)

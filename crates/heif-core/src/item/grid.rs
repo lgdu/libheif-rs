@@ -109,6 +109,26 @@ impl<'a> Grid<'a> {
         )
     }
 
+    /// Whether the nominal clean aperture extends beyond the image at
+    /// the point where the crop is applied. Decoding normally intersects
+    /// it with the image. Coverage consumers can distinguish this case
+    /// from an intentionally smaller raster before scaling a mask.
+    pub fn aperture_is_clipped(&self) -> Result<bool> {
+        let Some(clap) = self.clean_aperture else {
+            return Ok(false);
+        };
+        let before = self
+            .orientation
+            .get(..self.crop_index)
+            .ok_or(Error::Invalid("grid transform order"))?;
+        let (w, h) = presented((self.width, self.height), before, 0, None)?;
+        let (left, top, width, height) = region_crop(w, h, clap, false)?;
+        Ok(left < 0
+            || top < 0
+            || left + i64::from(width) > i64::from(w)
+            || top + i64::from(height) > i64::from(h))
+    }
+
     /// Common size of a decoded tile after its own transforms and before
     /// clipping to the canvas. Grid transforms are applied to the canvas.
     pub fn tile_dimensions(&self) -> Result<(u32, u32)> {
