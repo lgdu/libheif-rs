@@ -52,14 +52,16 @@ xcrun simctl bootstatus "$udid" -b
 trap 'xcrun simctl shutdown "$udid" || true' EXIT
 heic=$upstream/examples/example.heic
 avif=$upstream/tests/data/clap_cropped_irot_imir.avif
+alpha=$upstream/tests/data/with-alpha-512x512.heic
 for form in dynamic static; do
     dest=$verify/$form/aarch64-apple-ios-sim
     for mode in c cpp; do
         xcrun simctl spawn "$udid" "$dest/$mode" libde265 "$heic" |grep -Fx 'libde265 1280x854 9563ad71245621e0'
         xcrun simctl spawn "$udid" "$dest/$mode" dav1d "$avif" |grep -Fx 'dav1d 64x64 9a67e30862ebb142'
+        xcrun simctl spawn "$udid" "$dest/$mode" libde265 "$alpha" |grep -Fx 'libde265 512x512 d89e046c853540e3'
     done
     xcrun simctl spawn "$udid" "$dest/roundtrip" "$dest/test.avif"
-    xcrun simctl spawn "$udid" "$dest/swift" "$heic" "$avif" | tee "$dest/swift.log"
+    xcrun simctl spawn "$udid" "$dest/swift" "$heic" "$avif" "$alpha" | tee "$dest/swift.log"
     grep -F 'Swift reader passed' "$dest/swift.log"
     echo "iOS simulator $form passed"
 done

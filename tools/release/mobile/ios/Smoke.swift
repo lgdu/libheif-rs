@@ -4,8 +4,11 @@ import CoreGraphics
 
 @main enum Smoke {
     static func main() throws {
-        let inputs: [(Int, Int, UInt64)] = [(1280, 854, 0x9563ad71245621e0), (64, 64, 0x9a67e30862ebb142)]
-        precondition(CommandLine.arguments.count == 3)
+        let inputs: [(Int, Int, UInt64)] = [
+            (1280, 854, 0x9563ad71245621e0), (64, 64, 0x9a67e30862ebb142),
+            (512, 512, 0xd89e046c853540e3)
+        ]
+        precondition(CommandLine.arguments.count == inputs.count + 1)
         for (i, path) in CommandLine.arguments.dropFirst().enumerated() {
             let image = try HeifReader.decode(Data(contentsOf: URL(fileURLWithPath: path)))
             precondition(image.width == inputs[i].0 && image.height == inputs[i].1)

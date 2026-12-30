@@ -3,6 +3,7 @@ package io.github.lgdu.heif.example
 
 import android.app.Activity
 import android.content.Intent
+import android.graphics.Color
 import android.net.Uri
 import android.os.Bundle
 import android.util.Log
@@ -82,9 +83,17 @@ class MainActivity : Activity() {
         for ((name, w, h) in listOf(Triple("test.heic", 1280, 854), Triple("test.avif", 64, 64))) {
             val image = Heif.decode(assets.open(name).use { it.readBytes() })
             check(image.width == w && image.height == h)
-            check(image.getPixel(w/2, h/2) != 0)
+            val center = if (w == 1280) Color.rgb(143, 135, 90) else Color.rgb(131, 149, 15)
+            check(image.getPixel(w / 2, h / 2) == center)
             image.recycle()
         }
+        val alpha = Heif.decode(assets.open("alpha.heic").use { it.readBytes() })
+        check(alpha.isPremultiplied && alpha.getPixel(0, 0) == Color.TRANSPARENT)
+        val partial = alpha.getPixel(400, 98)
+        // Bitmap.getPixel unpremultiplies the stored pixel, with one rounding step.
+        check(Color.alpha(partial) == 150 && Color.red(partial) in 79..81 &&
+            Color.green(partial) in 37..39 && Color.blue(partial) in 25..27)
+        alpha.recycle()
         for (bad in listOf(byteArrayOf(), byteArrayOf(1, 2, 3))) {
             check(runCatching { Heif.decode(bad) }.exceptionOrNull() is IllegalArgumentException)
         }

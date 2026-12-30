@@ -29,7 +29,7 @@ adb shell getprop ro.build.version.release
 adb shell getconf PAGE_SIZE
 adb shell mkdir -p /data/local/tmp/heif
 cd "$work/build/x86_64-linux-android"
-adb push libheif.so {c,cpp,roundtrip}-{shared,static} "$work"/app/src/debug/assets/test.{heic,avif} \
+adb push libheif.so {c,cpp,roundtrip}-{shared,static} "$work"/app/src/debug/assets/{test.heic,test.avif,alpha.heic} \
     /data/local/tmp/heif/
 adb shell 'cd /data/local/tmp/heif && chmod 755 c-* cpp-* roundtrip-*'
 for mode in shared static; do
@@ -37,6 +37,7 @@ for mode in shared static; do
     for client in c cpp; do
         adb shell "$prefix ./$client-$mode libde265 test.heic" | tr -d '\r' | grep -Fx 'libde265 1280x854 9563ad71245621e0'
         adb shell "$prefix ./$client-$mode dav1d test.avif" | tr -d '\r' | grep -Fx 'dav1d 64x64 9a67e30862ebb142'
+        adb shell "$prefix ./$client-$mode libde265 alpha.heic" | tr -d '\r' | grep -Fx 'libde265 512x512 d89e046c853540e3'
     done
     adb shell "$prefix ./roundtrip-$mode $mode.avif"
     adb pull "/data/local/tmp/heif/$mode.avif" "$work/$mode.avif"

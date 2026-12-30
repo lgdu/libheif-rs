@@ -3,9 +3,17 @@
 # Fetch once per clean workspace. Compilation below runs with Cargo offline.
 source "$(dirname "$0")/env.sh"
 mkdir -p "$cache" "$out" "$src" "$work/headers/libheif" "$work/wrapper/.cargo"
+bundle=$here/offline
+if [[ -d $bundle ]]; then
+    # The optional release source bundle is self-contained. Never fall back to a
+    # download if a local file is missing or corrupted.
+    (cd "$bundle"; "${digest[@]}" -c SHA256SUMS > /dev/null)
+    cp "$bundle"/cache/* "$cache/"
+fi
 fetch() {
     local url=$1 file=$2
     if [[ ! -s "$cache/$file" ]]; then
+        if [[ -d $bundle ]]; then echo "Missing source archive: $file" >&2; exit 1; fi
         curl -q -fLsS --retry 3 --proto '=https' --proto-redir '=https' "$url" -o "$cache/$file.part"
         mv "$cache/$file.part" "$cache/$file"
     fi
@@ -20,13 +28,20 @@ for archive in dav1d-1.5.3.tar.xz libaom-3.13.1.tar.gz libde265-rs-0.1.2-source.
     tar -xf "$cache/$archive" -C "$work"
 done
 tar -xf "$cache/x265_3.5.orig.tar.gz" -C "$work" x265_3.5/source/x265.h x265_3.5/source/x265_config.h.in
-repo=$(git -C "$here" rev-parse --show-toplevel)
-test "$(git -C "$repo" rev-parse "$source_rev^{commit}")" = "$source_rev"
-git -C "$repo" archive "$source_rev" | tar -x -C "$src"
+if [[ -d $bundle ]]; then
+    (cd "$bundle"; "${digest[@]}" -c "$here/core.sha256")
+    tar -xf "$bundle/$sdk-source.tar.gz" -C "$work"
+    cp -R "$bundle/vendor" "$work/"
+    cp "$bundle/config.toml" "$work/wrapper/.cargo/config.toml"
+else
+    repo=$(git -C "$here" rev-parse --show-toplevel)
+    test "$(git -C "$repo" rev-parse "$source_rev^{commit}")" = "$source_rev"
+    git -C "$repo" archive "$source_rev" | tar -x -C "$src"
+    (cd "$src"; cargo vendor --locked --versioned-dirs "$work/vendor" >"$work/wrapper/.cargo/config.toml")
+fi
 echo "$source_rev" > "$work/COMMIT"
 # Use single copies of the Rust runtime and allocator, including for static clients.
 # The wrapper changes only the crate types in two extracted manifests.
-(cd "$src"; cargo vendor --locked --versioned-dirs "$work/vendor" >"$work/wrapper/.cargo/config.toml")
 python3 "$here/prepare.py" "$work"
 (
     cd "$work/wrapper"
