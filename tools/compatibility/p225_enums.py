@@ -1,0 +1,162 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: LGPL-3.0-or-later
+"""Compile exhaustive downstream matches at public enum paths, including re-exports."""
+
+import argparse
+import csv
+import json
+from pathlib import Path
+import subprocess
+
+
+def require(value, reason):
+    if not value:
+        raise ValueError(reason)
+
+
+def enums(root):
+    docs = {p.stem: json.loads(p.read_bytes()) for p in (root / "target/doc").glob("heif*.json")}
+    require(
+        len(docs) == 11 and {doc["format_version"] for doc in docs.values()} == {37},
+        "expected all Rust 1.85 rustdoc JSON files",
+    )
+    out = {}
+
+    def register(path, doc, item):
+        shape = item["inner"]["enum"]
+        require(not shape["has_stripped_variants"], f"hidden variants at {path}")
+        variants = []
+        for key in shape["variants"]:
+            variant = doc["index"][str(key)]
+            kind = variant["inner"]["variant"]["kind"]
+            if kind == "plain":
+                pattern = ""
+            elif "tuple" in kind:
+                pattern = "(..)"
+            else:
+                require("struct" in kind, "unknown enum shape")
+                pattern = " { .. }"
+            variants.append(variant["name"] + pattern)
+        require(path not in out and variants, f"ambiguous enum {path}")
+        out[path] = (tuple(variants), "#[non_exhaustive]" in item["attrs"])
+
+    def walk(prefix, doc, module):
+        index = doc["index"]
+        for key in module["items"]:
+            item = index[str(key)]
+            if item["visibility"] != "public":
+                continue
+            name = item["name"]
+            glob = False
+            if "use" in item["inner"]:
+                use = item["inner"]["use"]
+                name = use["name"]
+                glob = use["is_glob"]
+                target = str(use["id"])
+                if target not in index:
+                    other = doc["paths"].get(target, {})
+                    if other.get("kind") == "enum":
+                        crate, *_, typ = other["path"]
+                        owner = docs[crate]
+                        [original] = [
+                            v
+                            for v in owner["index"].values()
+                            if v["crate_id"] == 0 and v["name"] == typ and "enum" in v["inner"]
+                        ]
+                        register(prefix + "::" + name, owner, original)
+                    continue
+                item = index[target]
+            path = prefix if glob else prefix + "::" + name
+            if "module" in item["inner"]:
+                walk(path, doc, item["inner"]["module"])
+            elif "enum" in item["inner"]:
+                register(path, doc, item)
+
+    for name, doc in docs.items():
+        walk(name, doc, doc["index"][str(doc["root"])]["inner"]["module"])
+    return out
+
+
+def compile_client(root, source, label, missing=()):
+    metadata = [json.loads(line) for line in (root / "metadata.jsonl").read_text().splitlines()]
+    args = [
+        "rustc",
+        "--edition=2024",
+        "--crate-type=lib",
+        "--emit=metadata",
+        "--error-format=json",
+        "-L",
+        f"dependency={root}/target/debug/deps",
+        "-o",
+        root / f"client-{label}.rmeta",
+        "-",
+    ]
+    for obj in metadata:
+        name = obj.get("target", {}).get("name", "")
+        if obj["reason"] == "compiler-artifact" and name.startswith("heif_"):
+            [file] = [p for p in obj["filenames"] if p.endswith(".rmeta")]
+            args += ["--extern", name + "=" + file]
+    result = subprocess.run(args, input=source, capture_output=True, text=True, timeout=90)
+    if result.returncode == 0:
+        require(not missing, "expected a source migration")
+        return
+    errors = [
+        x for x in map(json.loads, result.stderr.splitlines()) if x["level"] == "error" and x.get("code")
+    ]
+    if not missing or not errors or any(x["code"]["code"] != "E0004" for x in errors):
+        raise ValueError(result.stderr[:1100])
+    found = [s["line_start"] for e in errors for s in e["spans"] if s["is_primary"]]
+    require(
+        sorted(found) == sorted(missing) and all("AbsoluteColorimetric" in e["message"] for e in errors),
+        "wrong compile-fail diagnostics",
+    )
+
+
+def client(catalog):
+    rows = []
+    for n, (path, (variants, open_)) in enumerate(sorted(catalog.items())):
+        arms = [f"{path}::{p} => ()," for p in variants]
+        if open_:
+            arms.append("_ => (),")
+        rows.append(f"pub fn client_{n}(input: &{path}) {{ match input {{ {' '.join(arms)} }} }}")
+    return "\n".join(rows) + "\n"
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("work", type=Path)
+    parser.add_argument("output", type=Path)
+    args = parser.parse_args()
+    v2, dev, current = [enums(args.work / d) for d in ("base", "p214", "candidate")]
+    require(v2 and v2.items() <= current.items(), "a released enum path or pattern changed")
+    diff = {key for key, value in dev.items() if current.get(key) != value}
+    require(diff == {"heif_heic::IccIntent", "heif_avif::IccIntent"}, "review development changes")
+    replaced = {**dev, **{k: current[k] for k in diff}}
+    for label, items in [("base", v2), ("p214", dev), ("candidate", current)]:
+        source = client(items)
+        compile_client(args.work / label, source, label)
+        if label != "candidate":
+            missing = [i + 1 for i, k in enumerate(sorted(items)) if k in diff]
+            compile_client(args.work / "candidate", source, label, missing)
+    compile_client(args.work / "candidate", client(replaced), "upgrade")
+    args.output.parent.mkdir(exist_ok=True, parents=True)
+    with args.output.open("w", newline="") as f:
+        writer = csv.writer(f, lineterminator="\n")
+        writer.writerow("path v020 p214 candidate non_exhaustive patterns".split())
+        for path, (patterns, open_) in sorted(current.items()):
+
+            def status(old):
+                if path not in old:
+                    return "absent"
+                return "E0004" if old[path] != current[path] else "compiled"
+
+            writer.writerow(
+                [path, status(v2), status(dev), "compiled", int(open_), " | ".join(patterns)]
+            )
+    print(
+        f"{len(v2)} release, {len(dev)} development, {len(current)} current enum paths. Migration checked."
+    )
+
+
+if __name__ == "__main__":
+    main()

@@ -46,7 +46,7 @@ dependencies = [
 
 [[package]]
 name = "heif-avc"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "heif-core",
  "heif-pixels",
@@ -54,7 +54,7 @@ dependencies = [
 
 [[package]]
 name = "heif-avif"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "heif-core",
  "heif-pixels",
@@ -62,7 +62,7 @@ dependencies = [
 
 [[package]]
 name = "heif-capi"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "heif-avif",
  "heif-core",
@@ -73,7 +73,7 @@ dependencies = [
 
 [[package]]
 name = "heif-core"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "brotli",
  "miniz_oxide",
@@ -81,7 +81,7 @@ dependencies = [
 
 [[package]]
 name = "heif-heic"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "heif-core",
  "heif-pixels",
@@ -89,7 +89,7 @@ dependencies = [
 
 [[package]]
 name = "heif-j2k"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "heif-core",
  "heif-pixels",
@@ -97,7 +97,7 @@ dependencies = [
 
 [[package]]
 name = "heif-jpeg"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "heif-core",
  "heif-pixels",
@@ -105,7 +105,7 @@ dependencies = [
 
 [[package]]
 name = "heif-pixels"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "heif-core",
  "sharpyuv-rs",
@@ -113,7 +113,7 @@ dependencies = [
 
 [[package]]
 name = "heif-sequence"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "heif-avc",
  "heif-avif",
@@ -127,7 +127,7 @@ dependencies = [
 
 [[package]]
 name = "heif-vvc"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "heif-core",
  "heif-pixels",
@@ -135,7 +135,7 @@ dependencies = [
 
 [[package]]
 name = "heif-webcodecs"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "heif-core",
 ]

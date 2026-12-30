@@ -13,7 +13,7 @@ dependencies = [
 
 [[package]]
 name = "heif-avif"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "heif-core",
  "heif-pixels",
@@ -21,11 +21,11 @@ dependencies = [
 
 [[package]]
 name = "heif-core"
-version = "0.2.0"
+version = "0.3.0"
 
 [[package]]
 name = "heif-heic"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "heif-core",
  "heif-pixels",
@@ -33,7 +33,7 @@ dependencies = [
 
 [[package]]
 name = "heif-pixels"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "heif-core",
  "sharpyuv-rs",

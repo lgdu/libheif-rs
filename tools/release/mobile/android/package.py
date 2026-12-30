@@ -9,7 +9,8 @@ from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
 from elf import verify
 
 work = Path(sys.argv[1])
-target = work / "dist/libheif-rs-0.2.0-android.aar"
+version = (work / "VERSION").read_text().strip()
+target = work / f"dist/libheif-rs-{version}-android.aar"
 abis = {"arm64-v8a": "aarch64-linux-android", "x86_64": "x86_64-linux-android"}
 
 
@@ -39,7 +40,7 @@ with ZipFile(target, "w") as aar:
     add("proguard.txt", "-keep class io.github.lgdu.heif.Heif { *; }\n")
     add("R.txt", "")
     copy(work / "classes.jar", "classes.jar")
-    config("prefab/prefab.json", name="libheif", schema_version=2, version="0.2.0", dependencies=[])
+    config("prefab/prefab.json", name="libheif", schema_version=2, version=version, dependencies=[])
     for module, filename in (("heif", "libheif.so"), ("heif_static", "libheif_static.a")):
         prefix = "prefab/modules/" + module
         static = filename.endswith(".a")

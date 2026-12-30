@@ -26,5 +26,6 @@ android {
     kotlinOptions { jvmTarget = '17' }
 }
 dependencies {
-    implementation files('libs/libheif-rs-0.2.0-android.aar')
+    def sdk = fileTree(dir: 'libs', include: 'libheif-rs-*-android.aar')
+    implementation files(sdk.singleFile)
 }

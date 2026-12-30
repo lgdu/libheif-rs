@@ -31,7 +31,7 @@ for platform in iphoneos iphonesimulator; do
 <key>CFBundleIdentifier</key><string>io.github.lgdu.libheif</string>
 <key>CFBundlePackageType</key><string>FMWK</string>
 <key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
-<key>CFBundleShortVersionString</key><string>0.2.0</string>
+<key>CFBundleShortVersionString</key><string>$version</string>
 <key>CFBundleVersion</key><string>1</string>
 <key>MinimumOSVersion</key><string>$ios_min</string>
 <key>CFBundleSupportedPlatforms</key><array><string>$display</string></array>

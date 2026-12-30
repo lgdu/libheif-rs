@@ -2,6 +2,14 @@
 # SPDX-License-Identifier: LGPL-3.0-or-later
 # Fetch once per clean workspace. Compilation below runs with Cargo offline.
 source "$(dirname "$0")/env.sh"
+for field in COMMIT VERSION; do
+    expected=$source_rev
+    if [[ $field == VERSION ]]; then expected=$version; fi
+    if [[ -e "$work/$field" && $(cat "$work/$field") != "$expected" ]]; then
+        echo "Use a fresh MOBILE_WORK for a different SDK" >&2
+        exit 1
+    fi
+done
 mkdir -p "$cache" "$out" "$src" "$work/headers/libheif" "$work/wrapper/.cargo"
 bundle=$here/offline
 if [[ -d $bundle ]]; then
@@ -40,6 +48,7 @@ else
     (cd "$src"; cargo vendor --locked --versioned-dirs "$work/vendor" >"$work/wrapper/.cargo/config.toml")
 fi
 echo "$source_rev" > "$work/COMMIT"
+echo "$version" > "$work/VERSION"
 # Use single copies of the Rust runtime and allocator, including for static clients.
 # The wrapper changes only the crate types in two extracted manifests.
 python3 "$here/prepare.py" "$work"

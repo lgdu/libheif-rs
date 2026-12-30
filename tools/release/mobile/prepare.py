@@ -19,7 +19,10 @@ def packages(root):
 
 
 def assemble(work):
-    src = work / "libheif-rs-0.2.0"
+    version = (work / "VERSION").read_text().strip()
+    src = work / f"libheif-rs-{version}"
+    require(tomllib.loads((src / "Cargo.toml").read_text())["workspace"]["package"]["version"] == version,
+            "Workspace version disagrees with SDK name")
     de = work / "libde265-rs-0.1.2"
     project = work / "wrapper"
     if "--check-lock" in sys.argv:
@@ -42,11 +45,11 @@ def assemble(work):
         needle = "crate-type = " + forms
         require(text.count(needle) == 1, f"Unexpected crate types in {path}")
         path.write_text(text.replace(needle, 'crate-type = ["rlib"]'))
-    (project / "Cargo.toml").write_text("""[workspace]
+    (project / "Cargo.toml").write_text(f"""[workspace]
 resolver = "3"
 [package]
 name = "heif-mobile"
-version = "0.2.0"
+version = "{version}"
 edition = "2024"
 license = "LGPL-3.0-or-later"
 publish = false
@@ -54,8 +57,8 @@ publish = false
 path = "lib.rs"
 crate-type = ["staticlib"]
 [dependencies]
-heif-capi = { path = "../libheif-rs-0.2.0/crates/heif-capi", default-features = false }
-de265-ffi = { path = "../libde265-rs-0.1.2/crates/de265-ffi" }
+heif-capi = {{ path = "../{src.name}/crates/heif-capi", default-features = false }}
+de265-ffi = {{ path = "../libde265-rs-0.1.2/crates/de265-ffi" }}
 [profile.release.package.de265-ffi]
 overflow-checks = true
 [profile.release.package.de265-core]

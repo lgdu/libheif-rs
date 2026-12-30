@@ -10,7 +10,10 @@ import shutil
 import sys
 from zipfile import ZipFile
 
-SDK = "libheif-rs-0.2.0"
+def version(work):
+    # Earlier v0.2.0 work folders predate VERSION.
+    stamp = work / "VERSION"
+    return stamp.read_text().strip() if stamp.is_file() else "0.2.0"
 
 
 def check(ok, reason):
@@ -20,6 +23,8 @@ def check(ok, reason):
 
 def check_zip(archive, work, platform, form):
     commit = (work / "COMMIT").read_bytes().strip()
+    sdk_version = version(work)
+    check(archive.name.startswith(f"libheif-rs-{sdk_version}-"), "Wrong package version")
     headers = {p.name: p.read_bytes() for p in (work / "headers/libheif").glob("*.h")}
     check(len(headers) == 28, "Missing reference headers")
     with ZipFile(archive) as z:
@@ -34,6 +39,8 @@ def check_zip(archive, work, platform, form):
             check(actual == headers, "SDK headers differ from checked upstream headers")
 
         if platform == "android":
+            check(json.loads(z.read("prefab/prefab.json"))["version"] == sdk_version,
+                  "Wrong Android Prefab version")
             base = "META-INF/libheif-rs/"
             notices = base + "notices/"
             check(b'android:minSdkVersion="24"' in z.read("AndroidManifest.xml"), "Android platform")
@@ -74,6 +81,7 @@ def check_zip(archive, work, platform, form):
                     folder += "libheif.framework/"
                     api(folder + "Headers/")
                     plist = plistlib.loads(z.read(folder + "Info.plist"))
+                    check(plist["CFBundleShortVersionString"] == sdk_version, "Wrong framework version")
                     check(plist["MinimumOSVersion"] == "14.0" and plist["CFBundleExecutable"] == "libheif",
                           "Deployment version")
                     check(z.getinfo(folder + "libheif").file_size > 0 and
@@ -92,9 +100,10 @@ def check_zip(archive, work, platform, form):
 
 
 def stage(work, packages, out):
+    sdk = "libheif-rs-" + version(work)
     out.mkdir(exist_ok=False)
-    for platform, forms in (("android", {"aar": SDK + "-android.aar"}),
-                            ("ios", {k: f"{SDK}-ios-{k}.xcframework.zip" for k in ("dynamic", "static")})):
+    for platform, forms in (("android", {"aar": sdk + "-android.aar"}),
+                            ("ios", {k: f"{sdk}-ios-{k}.xcframework.zip" for k in ("dynamic", "static")})):
         folder = packages / platform
         manifest = "SHA256SUMS-" + platform
         check({p.name for p in folder.iterdir()} == {*forms.values(), manifest}, "Unexpected files")

@@ -19,7 +19,6 @@ RELEASE = DOCS.parent / "tools/release"
 DESKTOP = runpy.run_path(str(RELEASE / "stage-sdks.py"))
 MOBILE = runpy.run_path(str(RELEASE / "stage-mobile.py"))
 ELF = runpy.run_path(str(RELEASE / "mobile/android/elf.py"))
-BASENAME = MOBILE["SDK"]
 APPLE_CPU = {0x0100000C: "arm64", 0x01000007: "x86_64"}
 
 
@@ -167,7 +166,7 @@ def encoder_sonames(manifest, binary):
     return " ".join(sorted(name.decode("ascii") for _, name in names))
 
 
-def desktop(work, archive, platform, arch, revision):
+def desktop(work, archive, platform, arch, revision, version):
     linux = platform == "linux"
     name = (
         f"linux-{arch}-gnu"
@@ -176,7 +175,7 @@ def desktop(work, archive, platform, arch, revision):
         if platform == "windows"
         else "macos-arm64"
     )
-    sdk = work / f"{BASENAME}-{name}-sdk.tar.gz"
+    sdk = work / f"libheif-rs-{version}-{name}-sdk.tar.gz"
     with ZipFile(archive) as z:
         sha = unpack(z, sdk.name if linux else "dist/" + sdk.name, sdk)
         if not linux:
@@ -197,7 +196,7 @@ def desktop(work, archive, platform, arch, revision):
         DESKTOP["verify"](
             sdk,
             revision,
-            f"libheif-rs 0.2.0 Linux {arch} GNU",
+            f"libheif-rs {version} Linux {arch} GNU",
             {lib, decoder, "verify-sdk.sh", DESKTOP["DECODER"]},
         )
         data = members(sdk, [lib, static, decoder, "BUILD.txt"])
@@ -222,7 +221,7 @@ def desktop(work, archive, platform, arch, revision):
             "incomplete SDK replay",
         )
     else:
-        DESKTOP["verify"](sdk, revision, f"libheif-rs 0.2.0 {name}", DESKTOP["NATIVE"][name])
+        DESKTOP["verify"](sdk, revision, f"libheif-rs {version} {name}", DESKTOP["NATIVE"][name])
         lib = "bin/heif.dll" if platform == "windows" else "lib/libheif.dylib"
         forms = [lib, static]
         if platform == "macos":
@@ -263,6 +262,7 @@ def apple_slices(data):
 
 
 def mobile(work, archive, platform, prepared):
+    basename = "libheif-rs-" + MOBILE["version"](prepared)
     revision = (prepared / "COMMIT").read_text().strip()
     require(
         re.fullmatch("[0-9a-f]{40}", revision)
@@ -271,9 +271,9 @@ def mobile(work, archive, platform, prepared):
         "prepare mobile notices and headers from the checked-out source",
     )
     forms = (
-        {"aar": f"{BASENAME}-android.aar"}
+        {"aar": f"{basename}-android.aar"}
         if platform == "android"
-        else {kind: f"{BASENAME}-ios-{kind}.xcframework.zip" for kind in ("dynamic", "static")}
+        else {kind: f"{basename}-ios-{kind}.xcframework.zip" for kind in ("dynamic", "static")}
     )
     with ZipFile(archive) as z:
         manifest = z.read("SHA256SUMS-" + platform).decode().splitlines()
@@ -315,20 +315,43 @@ def main():
         "--ios-prepared", type=Path, help="Independent iOS preparation directory for a separate checkout"
     )
     p.add_argument("--revision", required=True, help="40-character commit of the desktop SDKs")
+    p.add_argument(
+        "--version", default="0.2.0", help="desktop version, also checked on mobile with --candidate"
+    )
+    p.add_argument(
+        "--candidate",
+        action="store_true",
+        help="require both mobile SDKs to use the same revision as desktop",
+    )
     args = p.parse_args()
+    require(re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", args.version), "numeric SDK version required")
     require(re.fullmatch("[a-f0-9]{40}", args.revision), "full commit required")
     rows = []
     with tempfile.TemporaryDirectory() as tmp:
         folder = Path(tmp)
         for arch in ARCHES:
-            rows.extend(desktop(folder, args.linux / f"sdk-{arch}.zip", "linux", arch, args.revision))
+            rows.extend(
+                desktop(
+                    folder, args.linux / f"sdk-{arch}.zip", "linux", arch, args.revision, args.version
+                )
+            )
         for key, platform, arch in [
             ("macos-arm64", "macos", "arm64"),
             ("windows-x86_64-gnu", "windows", "x86_64"),
         ]:
-            rows.extend(desktop(folder, args.native / f"sdk-{key}.zip", platform, arch, args.revision))
+            rows.extend(
+                desktop(
+                    folder, args.native / f"sdk-{key}.zip", platform, arch, args.revision, args.version
+                )
+            )
         for platform in ("android", "ios"):
             prepared = args.ios_prepared if platform == "ios" and args.ios_prepared else args.prepared
+            if args.candidate:
+                require(
+                    MOBILE["version"](prepared) == args.version
+                    and (prepared / "COMMIT").read_text().strip() == args.revision,
+                    "candidate mobile SDK differs from desktop",
+                )
             rows.extend(mobile(folder, getattr(args, platform), platform, prepared))
     require(
         len(rows) == len({(r["platform"], r["arch"], r["form"]) for r in rows}) == 19,

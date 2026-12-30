@@ -52,6 +52,7 @@ pub struct Header {
 /// Coded components, independent of the layout returned by the decoder.
 /// Four-channel JPEG is color, never an implicit opacity plane.
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum ColorModel {
     Grayscale,
     YCbCr,
