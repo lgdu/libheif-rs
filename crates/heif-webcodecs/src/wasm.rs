@@ -21,12 +21,15 @@ fn span(bytes: &[u8]) -> [u32; 2] {
 
 impl State {
     fn prepare(&mut self, movie: bool) -> Result<(), heif_core::ItemError> {
-        let plan = super::plan(&self.input, movie)?;
+        let plan = super::prepared_plan(&self.input, movie)?;
         self.index.push(plan.segments.len() as u32);
         for segment in plan.segments {
             self.index.extend(span(segment.codec.as_bytes()));
             self.retained.push(segment.codec.into_bytes());
-            self.index.extend(span(segment.description));
+            self.index.extend(span(&segment.description));
+            if let Cow::Owned(bytes) = segment.description {
+                self.retained.push(bytes);
+            }
             let (w, h) = segment.crop.unwrap_or_default();
             self.index.extend([
                 segment.width,

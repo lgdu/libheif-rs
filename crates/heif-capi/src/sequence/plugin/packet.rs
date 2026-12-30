@@ -7,7 +7,7 @@ use std::borrow::Cow;
 
 pub(super) fn assemble<'a>(
     entry: &VisualEntry<'a>,
-    sample: &'a [u8],
+    mut sample: &'a [u8],
     dimensions: (u32, u32),
     first: bool,
     limits: &Limits,
@@ -18,6 +18,8 @@ pub(super) fn assemble<'a>(
     match entry {
         VisualEntry::Av1(v) => prefix = v.av1_config.get(4..).ok_or(BAD)?,
         VisualEntry::Hevc(v) => {
+            // Configuration is submitted separately at the start of each run.
+            sample = v.sample_parts(sample).map_err(Failure::from)?.1;
             nals = v.config_nals();
             length = v.nal_length_size;
         }

@@ -40,7 +40,9 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends build-essential binutils cmake pkg-config curl git python3 python3-pil python3-numpy ffmpeg \
             libaom-dev libdav1d-dev libx265-dev libssl-dev libbrotli-dev zlib1g-dev libnuma-dev \
-            libjpeg-dev libpng-dev liblcms2-2 icc-profiles-free libwebp-dev libtiff-dev libsdl2-dev
+            libjpeg-dev libpng-dev liblcms2-2 icc-profiles-free libwebp-dev libtiff-dev libsdl2-dev \
+            python3-gi gir1.2-gstreamer-1.0 gir1.2-gst-plugins-base-1.0 \
+            gstreamer1.0-plugins-base gstreamer1.0-plugins-good gstreamer1.0-plugins-bad
           python3 -m pip install --no-deps --require-hashes --target target/compat-tools -r tools/compatibility/requirements.txt
           echo "PYTHONPATH=$PWD/target/compat-tools" >> "$GITHUB_ENV"
           node_include="$(dirname "$(dirname "$(realpath "$(command -v node)")")")/include/node"
@@ -72,7 +74,9 @@ jobs:
         env:
           CARGO_PROFILE_DEV_DEBUG: '0'
           CARGO_INCREMENTAL: '0'
-        run: bash benchmarks/sequence/p221/run.sh --fetch
+        run: |
+          bash benchmarks/sequence/p221/run.sh --fetch
+          bash benchmarks/sequence/p232/run.sh --gst
       - name: Verify relocation of the exact candidate library
         run: bash benchmarks/c-api/native.sh candidate
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
@@ -164,6 +168,7 @@ jobs:
             target/c-api/p21/*.csv
             target/c-api/p219/*.csv
             target/c-api/p22/*.csv
+            target/c-api/p23/*.csv
             target/c-api/capi.txt
             target/c-api/p155-*.txt
             target/c-api/p155-ports.csv

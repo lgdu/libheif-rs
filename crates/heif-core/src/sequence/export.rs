@@ -5,7 +5,8 @@ use super::{
     SequenceTrackKind, SequenceWriter, VisualHandler, VisualTrack, packets,
 };
 
-use super::{SequenceMovie, write::AudioPlan};
+use super::{SampleEntry, SequenceMovie, write::AudioPlan};
+mod hevc;
 
 /// Packet-preserving export of one visual group with its Alpha, depth,
 /// static or timed depth calibration and independent MPEG-4 audio. No stills,
@@ -64,7 +65,7 @@ impl AvifTrack<'_> {
     /// declared sync samples must also pass AV1 header checks to be reused
     /// as restart points. This checks framing, not full decoder validity.
     pub fn export_for_player(&self, options: PlayerExportOptions) -> Result<PlayerExport> {
-        export(self, options, None)
+        export(self, options, None, false)
     }
 
     /// Fill otherwise empty display intervals with a caller-selected frame.
@@ -79,18 +80,30 @@ impl AvifTrack<'_> {
         options: PlayerExportOptions,
         sample: usize,
     ) -> Result<PlayerExport> {
-        export(self, options, Some(sample))
+        export(self, options, Some(sample), false)
     }
 }
 
 impl HeicTrack<'_> {
+    /// Write a single hev1 video description and repeat VPS/SPS/PPS at
+    /// each independent IDR. Useful when fragment readers ignore changes
+    /// to tfhd.sample_description_index. The primary video may change size,
+    /// but not NAL length width, profile, chroma or depth. Auxiliary tracks
+    /// retain their own descriptions. Added bytes count against max_media_bytes.
+    pub fn export_for_player_in_band(&self, options: PlayerExportOptions) -> Result<PlayerExport> {
+        if options.handler != VisualHandler::Video {
+            return Err(Error::Unsupported("hev1 requires a video handler"));
+        }
+        export(self, options, None, true)
+    }
+
     /// Expand the selected group with Alpha, depth and audio into a single-pass HEIC.
     /// Requires stable color. Reverse edits can select independent IDRs
     /// on all visual tracks. Forward B pictures and decode-only samples
     /// stay in decode order.
     /// Only declared IDRs can restart a run. A CRA may need leading pictures.
     pub fn export_for_player(&self, options: PlayerExportOptions) -> Result<PlayerExport> {
-        export(self, options, None)
+        export(self, options, None, false)
     }
 
     /// Fill otherwise empty display intervals with a caller-selected frame.
@@ -105,11 +118,11 @@ impl HeicTrack<'_> {
         options: PlayerExportOptions,
         sample: usize,
     ) -> Result<PlayerExport> {
-        export(self, options, Some(sample))
+        export(self, options, Some(sample), false)
     }
 }
 
-pub(super) trait PlayerEntry<'a> {
+pub(super) trait PlayerEntry<'a>: SampleEntry<'a> {
     fn config(&self) -> SequenceConfig<'a>;
     fn restart(&self, bytes: &[u8]) -> bool;
 }
@@ -202,12 +215,13 @@ struct Track<'a> {
     sync: Vec<bool>,
     // Bytes carried from the preceding packet. No table on normal tracks.
     carry: Vec<u32>,
+    placement: hevc::Placement,
     configs: Vec<SequenceConfig<'a>>,
     indices: Vec<u32>,
 }
 
 impl<'a> Track<'a> {
-    fn new<E: PlayerEntry<'a>>(t: &VisualTrack<'a, E>) -> Result<Self> {
+    fn new<E: PlayerEntry<'a>>(t: &VisualTrack<'a, E>, inline: bool) -> Result<Self> {
         let mut configs = Vec::with_capacity(t.descriptions.len());
         for d in &t.descriptions {
             if d.color != t.color {
@@ -256,12 +270,13 @@ impl<'a> Track<'a> {
                 lengths[i + 1] = carry.len() as u32;
             }
             prefix = carry;
-            if !restart && i > 0 && t.samples[i - 1].description_index != s.description_index {
+            if !restart && i > 0 && t.config_index(i - 1) != t.config_index(i) {
                 return Err(Error::Unsupported("dependent player description switch"));
             }
             sync.push(restart);
         }
         Ok(Self {
+            placement: hevc::Placement::prepare(t, &sync, inline)?,
             sync,
             configs,
             carry: lengths,
@@ -269,10 +284,13 @@ impl<'a> Track<'a> {
         })
     }
 
-    fn fragments<E>(&self, t: &VisualTrack<'a, E>, i: usize) -> (&'a [u8], &'a [u8]) {
+    fn fragments<E>(&self, t: &VisualTrack<'a, E>, i: usize) -> (&'a [u8], &[u8], &'a [u8]) {
+        if let Some(parts) = self.placement.split(t, i, self.sync[i]) {
+            return parts;
+        }
         let bytes = t.samples[i].bytes;
         if self.carry.is_empty() {
-            return (&[], bytes);
+            return (&[], &[], bytes);
         }
         let prefix = match self.carry[i] {
             0 => &[][..],
@@ -282,18 +300,19 @@ impl<'a> Track<'a> {
             }
         };
         let next = self.carry.get(i + 1).copied().unwrap_or(0) as usize;
-        (prefix, &bytes[..bytes.len() - next])
+        (prefix, &[], &bytes[..bytes.len() - next])
     }
 
     fn packet<E>(&self, t: &VisualTrack<'a, E>, i: usize) -> Result<std::borrow::Cow<'a, [u8]>> {
-        let (prefix, payload) = self.fragments(t, i);
-        if prefix.is_empty() {
+        let (prefix, insert, payload) = self.fragments(t, i);
+        if prefix.is_empty() && insert.is_empty() {
             return Ok(std::borrow::Cow::Borrowed(payload));
         }
         let mut unit = Vec::new();
-        unit.try_reserve_exact(prefix.len() + payload.len())
+        unit.try_reserve_exact(prefix.len() + insert.len() + payload.len())
             .map_err(|_| Error::Limit)?;
         unit.extend_from_slice(prefix);
+        unit.extend_from_slice(insert);
         unit.extend_from_slice(payload);
         Ok(std::borrow::Cow::Owned(unit))
     }
@@ -369,7 +388,7 @@ impl Plan {
         }
         for (tr, table) in tracks(t).zip(tables) {
             let packet = slot.packet(tr);
-            let (prefix, payload) = table.fragments(tr, packet);
+            let (prefix, insert, payload) = table.fragments(tr, packet);
             if slot.direct {
                 let s = tr.samples[packet];
                 let av1 = matches!(
@@ -380,15 +399,17 @@ impl Plan {
                 // HEVC restart() has already checked the IDR NAL units.
                 if !table.sync[packet]
                     || s.duration == 0
-                    || !prefix.is_empty()
-                    || (av1 && (payload.len() != s.bytes.len() || !self_contained_av1(payload)))
+                    || (av1
+                        && (!prefix.is_empty()
+                            || payload.len() != s.bytes.len()
+                            || !self_contained_av1(payload)))
                 {
                     return Err(Error::Unsupported("dependent direct player frame"));
                 }
             }
             self.bytes = self
                 .bytes
-                .checked_add(prefix.len() + payload.len())
+                .checked_add(prefix.len() + insert.len() + payload.len())
                 .filter(|&n| n <= limit && n < u32::MAX as usize)
                 .ok_or(Error::Limit)?;
         }
@@ -663,7 +684,9 @@ fn append_tracks<E>(
                     writer.push_depth_at(&bytes, table.sync[packet], display)?
                 }
             }
-            table.indices.push(sample.description_index);
+            table
+                .indices
+                .push(tr.config_index(packet).unwrap() as u32 + 1);
         }
     }
     Ok(())
@@ -673,6 +696,7 @@ fn export<'a, E: PlayerEntry<'a>>(
     t: &VisualTrack<'a, E>,
     options: PlayerExportOptions,
     gap_sample: Option<usize>,
+    inline: bool,
 ) -> Result<PlayerExport> {
     if t.kind != SequenceTrackKind::Picture {
         return Err(Error::Unsupported("player requires a main visual track"));
@@ -692,7 +716,10 @@ fn export<'a, E: PlayerEntry<'a>>(
         return Err(Error::Limit);
     }
     let plays = count as u32;
-    let mut tables = tracks(t).map(Track::new).collect::<Result<Vec<_>>>()?;
+    let mut tables = tracks(t)
+        .enumerate()
+        .map(|(i, tr)| Track::new(tr, inline && i == 0))
+        .collect::<Result<Vec<_>>>()?;
     let scale = t.presentation_timescale();
     // Represent all edit boundaries without rounding the visual clock.
     let mut movie_scale = scale;
@@ -768,8 +795,35 @@ fn export<'a, E: PlayerEntry<'a>>(
     }
     writer.set_premultiplied(t.is_premultiplied());
     append_tracks(t, &mut tables, &plan, &mut writer)?;
-    let mut desc = tables.iter().map(Track::descriptions);
-    let pictures = desc.next().unwrap();
+    writer.in_band_hevc = inline;
+    // Rewrite only the primary video. Keep the physical descriptions and
+    // sample indices of auxiliary lanes independent of any in-band change.
+    let (main, auxiliary) = tables.split_first_mut().unwrap();
+    let mut desc = auxiliary.iter().map(Track::descriptions);
+    let mut configs = Vec::new();
+    if inline {
+        configs.push(
+            main.placement
+                .config(main.configs[t.initial], t.initial, true)?,
+        );
+        main.indices.fill(1);
+    } else if !main.placement.rewrites() {
+        configs.extend_from_slice(&main.configs);
+    } else {
+        let mut remap = vec![0; main.configs.len()];
+        for index in &mut main.indices {
+            let i = *index as usize - 1;
+            if remap[i] == 0 {
+                configs.push(main.placement.config(main.configs[i], i, false)?);
+                remap[i] = configs.len() as u32;
+            }
+            *index = remap[i];
+        }
+    }
+    let pictures = SequenceDescriptions {
+        configs: &configs,
+        indices: &main.indices,
+    };
     let alpha = t.alpha_track().and_then(|_| desc.next());
     let depth = desc.next();
     let id = writer.finish_into(&mut mux, options.handler, pictures, alpha, depth)?;

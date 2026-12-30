@@ -2,8 +2,8 @@
 //! Pull one display-order frame at a time. Keep only file offsets across
 //! Wasm calls. A fresh decoder starts after the preceding run has drained.
 use super::{
-    BAD, Decoder, Error, HevcEntry, InputTag, NalParser, Nclx, Options, Picture, Raster, Result,
-    Size, area, color, edits, plan, push_nal, scan_nal_units,
+    BAD, Decoder, Error, InputTag, NalParser, Nclx, Options, Picture, Raster, Result, Size, area,
+    color, edits, plan, push_nal, scan_nal_units,
 };
 use heif_core::{Boxes, FileType, HeicTrack, SequenceMovie, SequenceTrack};
 use std::{collections::VecDeque, ops::Range};
@@ -15,7 +15,8 @@ struct Packet {
 }
 
 struct Run {
-    description: Range<usize>,
+    parameters: Vec<Range<usize>>,
+    length_size: usize,
     size: Size,
     color: Option<Nclx>,
     profile: Option<Range<usize>>,
@@ -43,7 +44,10 @@ fn primary(track: &SequenceTrack<'_>) -> bool {
             .iter()
             .any(|r| matches!(&r.kind, b"thmb" | b"auxl"))
         && !track.descriptions().is_empty()
-        && track.descriptions().iter().all(|d| &d.kind == b"hvc1")
+        && track
+            .descriptions()
+            .iter()
+            .all(|d| matches!(&d.kind, b"hvc1" | b"hev1"))
 }
 
 pub(super) fn tracks(file: &[u8]) -> Result<Vec<u8>> {
@@ -223,7 +227,6 @@ struct Channel {
     options: Options,
     decoder: Decoder,
     parser: NalParser,
-    length_size: usize,
     sent: usize,
     shown: usize,
     drained: bool,
@@ -261,9 +264,16 @@ impl Channel {
             let start = window.input.start;
             let size = track.sample_dimensions(start).ok_or(BAD)?;
             let entry = track.sample_entry(start).ok_or(BAD)?;
-            *remaining = remaining
-                .checked_sub(entry.hevc_config.len())
-                .ok_or(Error::Limit)?;
+            // In-band updates can reference NALs outside the chosen
+            // window. Charge and retain offsets of exactly the active set.
+            let mut parameters = Vec::new();
+            parameters
+                .try_reserve_exact(entry.config_nals().len())
+                .map_err(|_| Error::Limit)?;
+            for &unit in entry.config_nals() {
+                *remaining = remaining.checked_sub(unit.len() + 2).ok_or(Error::Limit)?;
+                parameters.push(span(unit)?);
+            }
             options.check_size(size)?;
             let profile = if options.srgb && !alpha {
                 let properties = track.sample_properties(start).ok_or(BAD)?;
@@ -280,14 +290,15 @@ impl Channel {
                 .map_err(|_| Error::Limit)?;
             for i in window.input {
                 let bytes = track.samples()[i].bytes;
-                *remaining = remaining.checked_sub(bytes.len()).ok_or(Error::Limit)?;
+                let (_, payload) = entry.sample_parts(bytes)?;
+                *remaining = remaining.checked_sub(payload.len()).ok_or(Error::Limit)?;
                 if !entry.is_irap(bytes)? && i == start {
                     return Err(Error::Invalid("dependent HEVC decoder start"));
                 }
                 // Zero duration denotes a required reference outside the
                 // chosen display interval. Validate it, but never render it.
                 packets.push(Packet {
-                    data: span(bytes)?,
+                    data: span(payload)?,
                     timestamp: 0,
                     duration: 0,
                 });
@@ -319,7 +330,8 @@ impl Channel {
             ordered.sort_unstable_by_key(|&i| track.output_index(start + i));
             runs.try_reserve(1).map_err(|_| Error::Limit)?;
             runs.push_back(Run {
-                description: span(entry.hevc_config)?,
+                parameters,
+                length_size: entry.nal_length_size,
                 size,
                 color,
                 profile,
@@ -337,7 +349,6 @@ impl Channel {
             options,
             decoder: Decoder::default(),
             parser: NalParser::default(),
-            length_size: 0,
             sent: 0,
             shown: 0,
             drained: false,
@@ -384,9 +395,8 @@ impl Channel {
                 continue;
             }
             if self.sent == 0 {
-                let entry = HevcEntry::parse(&file[run.description.clone()])?;
-                self.length_size = entry.nal_length_size;
-                for &nal in entry.config_nals() {
+                for range in &run.parameters {
+                    let nal = &file[range.clone()];
                     push_nal(
                         &mut self.parser,
                         &mut self.decoder,
@@ -401,7 +411,7 @@ impl Channel {
                     pts: packet.timestamp,
                     user_data: self.sent,
                 };
-                scan_nal_units(&file[packet.data.clone()], self.length_size, |nal| {
+                scan_nal_units(&file[packet.data.clone()], run.length_size, |nal| {
                     push_nal(&mut self.parser, &mut self.decoder, run.size, nal, tag)
                 })?;
                 self.sent += 1;

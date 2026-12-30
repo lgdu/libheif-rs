@@ -122,7 +122,11 @@ pub struct VisualTrack<'a, Entry> {
     /// Physical media duration before any edits, in media ticks.
     pub duration: u64,
     descriptions: Vec<Description<'a, Entry>>,
-    switches: Vec<usize>,
+    // Preserve the physical stsd indices on SequenceSample. Decoder runs
+    // also split at complete in-band HEVC changes, without copying samples.
+    stsd_count: usize,
+    initial: usize,
+    switches: Vec<(u32, u32)>,
     pub color: Option<Nclx>,
     presentation: edits::Presentation,
     composition: std::sync::Arc<composition::Composition>,
@@ -141,7 +145,7 @@ pub struct VisualTrack<'a, Entry> {
 impl<Entry> std::ops::Deref for VisualTrack<'_, Entry> {
     type Target = Entry;
     fn deref(&self) -> &Entry {
-        &self.descriptions[self.samples[0].description_index as usize - 1].entry
+        &self.descriptions[self.initial].entry
     }
 }
 
@@ -156,6 +160,9 @@ trait SampleEntry<'a>: Sized {
     }
     fn hevc(&self) -> Option<&HevcEntry<'a>> {
         None
+    }
+    fn from_hevc(_entry: HevcEntry<'a>) -> Result<Self> {
+        Err(Error::Unsupported("in-band HEVC in a different codec"))
     }
     fn check_dimensions(&self, _size: (u32, u32)) -> Result<()> {
         Ok(())
@@ -227,20 +234,35 @@ impl<'a> AvifTrack<'a> {
 }
 
 impl<'a, E> VisualTrack<'a, E> {
-    /// Number of sample descriptions in this track.
+    /// Number of physical sample descriptions in this track's stsd.
     pub fn description_count(&self) -> usize {
-        self.descriptions.len()
+        self.stsd_count
+    }
+
+    fn config_index(&self, index: usize) -> Option<usize> {
+        let s = self.samples.get(index)?;
+        if self.descriptions.len() == self.stsd_count {
+            return Some(s.description_index as usize - 1);
+        }
+        let i = self
+            .switches
+            .partition_point(|&(start, _)| start as usize <= index);
+        Some(
+            self.switches[..i]
+                .last()
+                .map_or(self.initial, |&(_, d)| d as usize),
+        )
     }
 
     /// Decoder configuration for a physical sample.
     pub fn sample_entry(&self, index: usize) -> Option<&E> {
-        Some(&self.descriptions[self.samples.get(index)?.description_index as usize - 1].entry)
+        Some(&self.descriptions[self.config_index(index)?].entry)
     }
 
     /// Native dimensions of a physical sample. The track header describes
     /// the containing canvas, which can be larger than this sample.
     pub fn sample_dimensions(&self, index: usize) -> Option<(u32, u32)> {
-        let d = &self.descriptions[self.samples.get(index)?.description_index as usize - 1];
+        let d = &self.descriptions[self.config_index(index)?];
         Some((d.width, d.height))
     }
 
@@ -269,13 +291,16 @@ impl<'a, E> VisualTrack<'a, E> {
         }
     }
 
-    /// Maximal contiguous range sharing the sample's description.
+    /// Maximal contiguous decoder run with the same physical description and parameter sets.
     pub fn description_range(&self, index: usize) -> Option<Range<usize>> {
         self.samples.get(index)?;
-        let i = self.switches.partition_point(|&s| s <= index);
+        let i = self.switches.partition_point(|&(s, _)| s as usize <= index);
         Some(
-            self.switches[..i].last().copied().unwrap_or(0)
-                ..self.switches.get(i).copied().unwrap_or(self.samples.len()),
+            self.switches[..i].last().map_or(0, |&(s, _)| s as usize)
+                ..self
+                    .switches
+                    .get(i)
+                    .map_or(self.samples.len(), |&(s, _)| s as usize),
         )
     }
 
@@ -593,15 +618,18 @@ fn description<'a, E: SampleEntry<'a>>(
     } else {
         E::parse_entry(kind, entry.0)?
     };
-    let (width, height) =
-        if !plugin && dynamic && &track.handler == b"vide" && (width, height) == canvas {
-            // An MP4 muxer may store the maximum canvas in all entries.
-            description
-                .hevc()
-                .map_or(Ok(canvas), |e| e.video_size(canvas))?
-        } else {
-            (width, height)
-        };
+    let (width, height) = if ((!plugin && dynamic) || &kind == b"hev1")
+        && &track.handler == b"vide"
+        && (width, height) == canvas
+    {
+        // An MP4 muxer may store the maximum canvas in all entries.
+        description
+            .hevc()
+            .filter(|e| !e.config_nals().is_empty())
+            .map_or(Ok(canvas), |e| e.video_size(canvas))?
+    } else {
+        (width, height)
+    };
     description.check_dimensions((width, height))?;
     let pixel_aspect_ratio = if let Some(pasp) = optional(entry.0, b"pasp")? {
         let mut r = Reader(pasp);

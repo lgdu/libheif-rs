@@ -75,11 +75,15 @@ impl HevcSps {
     /// Parse a single SPS payload without its two-byte NAL header.
     /// The chroma ID and uniform bit depth must agree with hvcC.
     pub fn parse(payload: &[u8], chroma_id: u8, depth_minus_8: u8) -> Result<Self> {
+        Self::with_ids(payload, chroma_id, depth_minus_8).map(|(sps, _, _)| sps)
+    }
+
+    fn with_ids(payload: &[u8], chroma_id: u8, depth_minus_8: u8) -> Result<(Self, u32, u32)> {
         let mut bits = Bits {
             src: payload,
             ..Bits::default()
         };
-        bits.read(4)?; // sps_video_parameter_set_id
+        let vps_id = bits.read(4)?;
         let layers = bits.read(3)? as usize;
         if layers > 6 {
             return Err(Invalid("SPS sublayers"));
@@ -104,7 +108,8 @@ impl HevcSps {
                 }
             }
         }
-        if bits.ue()? > 15 {
+        let sps_id = bits.ue()?;
+        if sps_id > 15 {
             return Err(Invalid("SPS id"));
         }
         let chroma = bits.ue()?;
@@ -151,11 +156,44 @@ impl HevcSps {
         if bits.ue()? != depth_minus_8 || bits.ue()? != depth_minus_8 {
             return Err(Invalid("SPS and hvcC bit depth"));
         }
-        Ok(Self {
-            profile,
-            coded: (w, h),
-            visible: (visible[0], visible[1]),
-        })
+        Ok((
+            Self {
+                profile,
+                coded: (w, h),
+                visible: (visible[0], visible[1]),
+            },
+            vps_id,
+            sps_id,
+        ))
+    }
+
+    pub(crate) fn idr_pps(nal: &[u8]) -> Result<u32> {
+        let mut slice = Bits {
+            src: &nal[2..],
+            ..Bits::default()
+        };
+        slice.read(2)?; // first_slice_segment_in_pic_flag, no_output_of_prior_pics_flag
+        slice.ue()
+    }
+
+    // A self-contained switch must identify the same VPS, SPS and PPS all
+    // the way through the IDR slice. Never borrow an ID from a previous GOP.
+    pub(crate) fn replacement(
+        [vps, sps, pps]: [&[u8]; 3],
+        idr_pps: u32,
+        config: &[u8],
+    ) -> Result<Self> {
+        let (header, vps_id, sps_id) = Self::with_ids(&sps[2..], config[16] & 3, config[17] & 7)?;
+        let mut p = Bits {
+            src: &pps[2..],
+            ..Bits::default()
+        };
+        let pps_id = p.ue()?;
+        if vps_id != u32::from(vps[2] >> 4) || p.ue()? != sps_id || pps_id > 63 || idr_pps != pps_id
+        {
+            return Err(Invalid("unlinked in-band HEVC parameter sets"));
+        }
+        Ok(header)
     }
 }
 

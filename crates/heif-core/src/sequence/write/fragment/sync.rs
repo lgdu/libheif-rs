@@ -183,6 +183,7 @@ fn visit_samples<'a>(
     // RADL/RASL access units after its nominal random-access picture.
     let mut pending = None;
     let mut previous = 0;
+    let mut changed = false;
     let mut display_end = 0;
     let mut visible_ticks = 0;
     for sample in input {
@@ -202,7 +203,10 @@ fn visit_samples<'a>(
             .ok_or(Error::Missing("sample dependency"))?;
         let independent = dep & 0x50 == 0 && dependencies.peek().is_none_or(|d| d & 0x40 == 0);
         let required = sample.description_index != previous;
-        let candidate = ordered && independent && sample.is_sync;
+        let mut candidate = ordered && independent && sample.is_sync;
+        if required {
+            changed = false;
+        }
         // A detached group derives its last display duration from the
         // sum of visible decode deltas. At a VFR clock mismatch retain
         // the next picture in this group, including a legal description
@@ -212,7 +216,17 @@ fn visit_samples<'a>(
             visible_ticks += u64::from(sample.decode_duration);
         }
         let kind = if let VisualEntry::Hevc(e) = entry {
-            Some(e.picture_nal_type(sample.bytes)?)
+            let (nal, update) = e.change(sample.bytes)?;
+            if let Some(replacement) = update {
+                if !sample.is_sync {
+                    return Err(Error::Invalid("non-sync hev1 parameters"));
+                }
+                changed = replacement;
+            } else if changed {
+                // Splitting here would restart from the obsolete stsd SPS.
+                candidate = false;
+            }
+            Some(nal)
         } else {
             None
         };

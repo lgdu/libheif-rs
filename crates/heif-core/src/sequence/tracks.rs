@@ -218,10 +218,8 @@ impl<'a> SequenceMovie<'a> {
         .into_iter()
         .flatten()
         {
-            for sample in lane.samples() {
-                let super::VisualEntry::Hevc(v) =
-                    &lane.descriptions[sample.description_index as usize - 1].entry
-                else {
+            for (i, sample) in lane.samples().iter().enumerate() {
+                let Some(super::VisualEntry::Hevc(v)) = lane.sample_entry(i) else {
                     continue;
                 };
                 if v.config_nals().is_empty() {
@@ -341,36 +339,29 @@ fn select_inner<'a, E: SampleEntry<'a>>(
             return Err(Error::Unsupported("non-monochrome auxiliary track"));
         }
         let (samples, composition) = movie.sample_index(t, 0, true)?;
-        // The player writer produces hvc1. Never relabel an hev1 access
-        // unit carrying a parameter-set change as a self-contained sample.
-        if t.descriptions().iter().any(|e| &e.kind == b"hev1") {
-            for sample in &samples {
-                let index = sample.description_index as usize - 1;
-                if &t.descriptions()[index].kind == b"hev1" {
-                    desc[index]
-                        .entry
-                        .hevc()
-                        .ok_or(Error::Missing("HEVC entry"))?
-                        .picture_nal_type(sample.bytes)?;
-                }
-            }
-        }
-        let initial = samples[0].description_index as usize - 1;
+        let stsd_count = desc.len();
+        let mut runs = super::hevc::Runs::default();
+        let initial = runs.select(&mut desc, &samples[0], (width, height))?;
         desc[initial].entry.index_dependencies(table, samples.len());
         let mut switches = Vec::new();
-        for (i, w) in samples.windows(2).enumerate() {
-            if w[0].description_index != w[1].description_index {
-                // Do not feed reordered references from a different configuration.
-                if !w[1].is_sync
-                    || composition.input_end(i) != i + 1
+        let mut previous = initial;
+        for (i, next) in samples.iter().enumerate().skip(1) {
+            let current = runs.select(&mut desc, next, (width, height))?;
+            if previous != current {
+                // Never feed references from a previous configuration to the
+                // new decoder, even if stsd itself still names the same entry.
+                if !next.is_sync
+                    || composition.input_end(i - 1) != i
                     || (matches!(
-                        &t.descriptions()[w[1].description_index as usize - 1].kind,
+                        &t.descriptions()[next.description_index as usize - 1].kind,
                         b"hvc1" | b"hev1" | b"avc1"
-                    ) && composition.rank(i + 1) != i + 1)
+                    ) && composition.rank(i) != i)
                 {
                     return Err(Error::Invalid("dependent sample description switch"));
                 }
-                switches.push(i + 1);
+                switches.try_reserve(1).map_err(|_| Error::Limit)?;
+                switches.push((i as u32, current as u32));
+                previous = current;
             }
         }
         let (plays, presentation) = if matches!(mode, Mode::Media | Mode::Plugin) {
@@ -396,6 +387,8 @@ fn select_inner<'a, E: SampleEntry<'a>>(
             duration,
             color: desc[initial].color,
             descriptions: desc,
+            initial,
+            stsd_count,
             switches,
             samples: std::sync::Arc::new(samples),
             presentation,

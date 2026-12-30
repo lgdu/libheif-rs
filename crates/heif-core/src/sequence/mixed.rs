@@ -198,6 +198,10 @@ impl<'a> SampleEntry<'a> for VisualEntry<'a> {
         }
     }
 
+    fn from_hevc(entry: HevcEntry<'a>) -> Result<Self> {
+        Ok(Self::Hevc(entry))
+    }
+
     fn check_dimensions(&self, size: (u32, u32)) -> Result<()> {
         match self {
             Self::Avc(e) => e.check_dimensions(size),
@@ -312,7 +316,9 @@ impl<'a> MixedTrack<'a> {
                 )
             };
         let presentation = Presentation::plain(self.timescale, duration, &samples, &composition)?;
-        let d = &self.descriptions[self.samples[index].description_index as usize - 1];
+        let d = &self.descriptions[self
+            .config_index(index)
+            .ok_or(Error::Invalid("sample index"))?];
         Ok(VisualTrack {
             id: self.id,
             handler: self.handler,
@@ -335,6 +341,8 @@ impl<'a> MixedTrack<'a> {
                 color: d.color,
                 aux_type: d.aux_type,
             }],
+            stsd_count: 1,
+            initial: 0,
             switches: Vec::new(),
             presentation,
             composition,

@@ -381,6 +381,30 @@ impl<'a> SequenceDecoder<'a> {
         Ok((base, Self::open(track, threads, 1, selection)?))
     }
 
+    /// Enter a complete fragment group at a signed, absolute media PTS
+    /// before edits. The first iterator result is the picture covering the
+    /// requested tick. Earlier packets, including cross-fragment references
+    /// and auxiliary images, are decoded only as required. Add the returned
+    /// origin to local output PTS to recover the original media clock.
+    pub fn from_window_at(
+        window: &'a heif_core::FragmentWindow,
+        id: u32,
+        pts: i64,
+        threads: u32,
+        selection: DecoderBackends,
+    ) -> Result<(i64, Self)> {
+        let (start, track) = window
+            .timed_visual_group(id)
+            .map_err(DecodeError::Container)?;
+        let next = u64::try_from(i128::from(pts) - i128::from(start))
+            .ok()
+            .and_then(|tick| track.frame_at_pts(tick))
+            .ok_or(DecodeError::Invalid("timestamp outside fragment group"))?;
+        let mut decoder = Self::open(track, threads, 1, selection)?;
+        decoder.next = next;
+        Ok((start, decoder))
+    }
+
     fn open(
         track: MixedTrack<'a>,
         threads: u32,

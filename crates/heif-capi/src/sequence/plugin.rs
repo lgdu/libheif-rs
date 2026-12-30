@@ -17,7 +17,7 @@ const EXCEEDED: Error = error(2, 1000, c"Sequence decoder work limit exceeded");
 
 fn format(kind: [u8; 4]) -> Option<usize> {
     Some(match &kind {
-        b"hvc1" => 1,
+        b"hvc1" | b"hev1" => 1,
         b"avc1" => 2,
         b"mjpg" => 3,
         b"av01" => 4,
@@ -29,7 +29,7 @@ fn format(kind: [u8; 4]) -> Option<usize> {
 
 struct Active {
     stream: Stream,
-    description: u32,
+    run_start: usize,
     format: usize,
     flushed: bool,
 }
@@ -64,9 +64,8 @@ impl Lane {
             plugins,
             chunks,
             split: t
-                .samples()
-                .windows(2)
-                .any(|w| w[0].description_index != w[1].description_index),
+                .description_range(0)
+                .is_some_and(|run| run.end < t.samples().len()),
             active: None,
             debt: [0; 8],
             input: 0,
@@ -137,6 +136,7 @@ impl Lane {
             let index = (self.input % t.samples().len() as u64) as usize;
             let sample = &t.samples()[index];
             let done = self.input >= end;
+            let run_start = t.description_range(index).ok_or(BAD)?.start;
             if let Some(a) = &mut self.active {
                 if let Some(frame) = a.stream.poll()? {
                     self.debt[a.format] = self.debt[a.format].saturating_sub(2);
@@ -145,8 +145,7 @@ impl Lane {
                 // Upstream creates one decoder per contiguous run of a
                 // description. A-B-A wraps to a different decoder even though
                 // the last and first description numbers are equal.
-                let switching =
-                    sample.description_index != a.description || (index == 0 && self.split);
+                let switching = run_start != a.run_start || (index == 0 && self.split);
                 if !a.flushed && (done || switching) {
                     a.stream.flush()?;
                     a.flushed = true;
@@ -197,7 +196,7 @@ impl Lane {
             if self.active.is_none() {
                 self.active = Some(Active {
                     stream: Stream::open(plugin.clone(), settings, limits)?,
-                    description: sample.description_index,
+                    run_start,
                     format: *fmt,
                     flushed: false,
                 });

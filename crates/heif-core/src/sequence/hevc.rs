@@ -1,22 +1,27 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
 mod groups;
+mod inband;
+pub(super) use inband::Runs;
 
 use super::{
     Error, FileType, MAX_PACKET, Reader, Result, SampleEntry, SequenceMovie, VisualTrack, optional,
     required, tracks,
 };
 
-/// One enabled HEVC image sequence with self-contained `hvc1` or `hev1` descriptions.
-/// `hev1` must supply complete configuration in hvcC. In-band parameter
-/// replacement is not supported.
+/// One enabled HEVC image sequence. A video `hev1` track can replace
+/// VPS, SPS and PPS together at a declared sync IDR. The physical stsd
+/// and bytes stay intact. [HeicTrack::sample_entry] resolves the active sets.
 pub type HeicTrack<'a> = VisualTrack<'a, HevcEntry<'a>>;
 
 /// An HEVC decoder configuration record. All returned data borrows the file.
 #[derive(Debug, Clone)]
 pub struct HevcEntry<'a> {
+    /// Original hvcC. For a video with in-band changes use [Self::config_nals]
+    /// for the active parameters, or [Self::decoder_configuration] to remux.
     pub hevc_config: &'a [u8],
     /// Bytes in each big-endian NAL length in a media sample (1, 2 or 4).
     pub nal_length_size: usize,
+    in_band: bool,
     independent: Vec<bool>,
     nals: Vec<&'a [u8]>,
 }
@@ -74,7 +79,7 @@ impl<'a> HevcEntry<'a> {
         Ok(count)
     }
 
-    /// Classify one single-layer `hvc1` access unit from its slice NAL headers.
+    /// Classify one single-layer HEVC access unit from its slice NAL headers.
     /// BLA, IDR and CRA are IRAP pictures. This checks framing and slice
     /// boundaries, not the slice payload or dependencies of leading pictures.
     pub fn is_irap(&self, packet: &[u8]) -> Result<bool> {
@@ -82,6 +87,18 @@ impl<'a> HevcEntry<'a> {
     }
 
     pub(super) fn picture_nal_type(&self, packet: &[u8]) -> Result<u8> {
+        self.access_unit(packet).map(|(kind, _)| kind)
+    }
+
+    fn access_unit<'b>(&self, packet: &'b [u8]) -> Result<(u8, Option<inband::Sets<'b>>)> {
+        self.inspect(packet, self.in_band.then(inband::Prefix::default))
+    }
+
+    fn inspect<'b>(
+        &self,
+        packet: &'b [u8],
+        mut sets: Option<inband::Prefix<'b>>,
+    ) -> Result<(u8, Option<inband::Sets<'b>>)> {
         let mut picture = None;
         crate::nal::scan(packet, self.nal_length_size, |unit| {
             let kind = nal_type(unit)?;
@@ -89,6 +106,9 @@ impl<'a> HevcEntry<'a> {
                 return Err(Error::Unsupported("multilayer HEVC"));
             }
             let first_byte = unit.get(2).ok_or(Error::Truncated)?;
+            if let Some(sets) = &mut sets {
+                sets.visit(kind, unit, self.nal_length_size)?;
+            }
             match kind {
                 0..=9 | 16..=21 => {
                     let first_slice = first_byte & 0x80 != 0;
@@ -100,16 +120,24 @@ impl<'a> HevcEntry<'a> {
                     }
                     picture = Some((kind, unit[1]));
                 }
+                32..=34 if self.in_band => (),
                 32..=34 => return Err(Error::Unsupported("in-band hvc1 parameter sets")),
                 35..=40 => (),
                 _ => return Err(Error::Unsupported("reserved HEVC NAL type")),
             }
             Ok(())
         })?;
-        Ok(picture.ok_or(Error::Missing("HEVC slice"))?.0)
+        let kind = picture.ok_or(Error::Missing("HEVC slice"))?.0;
+        Ok((
+            kind,
+            match sets {
+                Some(s) => s.finish(kind, self.hevc_config)?,
+                None => None,
+            },
+        ))
     }
 
-    /// Parameter sets and optional SEI, in record order, without length prefixes.
+    /// Active parameter sets and optional SEI without length prefixes.
     pub fn config_nals(&self) -> &[&'a [u8]] {
         &self.nals
     }
@@ -159,6 +187,7 @@ impl<'a> HevcEntry<'a> {
         }
         Ok(Self {
             hevc_config: config,
+            in_band: false,
             nal_length_size,
             nals,
             independent: Vec::new(),
@@ -174,7 +203,9 @@ impl<'a> SampleEntry<'a> for HevcEntry<'a> {
         if optional(boxes, b"fiel")?.is_some_and(|f| f != [1, 0]) {
             return Err(Error::Unsupported("interlaced HEVC track"));
         }
-        Self::parse(required(boxes, b"hvcC")?)
+        let mut entry = Self::configuration(required(boxes, b"hvcC")?, &kind == b"hev1")?;
+        entry.in_band = &kind == b"hev1";
+        Ok(entry)
     }
 
     fn parse_plugin_entry(kind: [u8; 4], boxes: &'a [u8]) -> Result<Self> {
@@ -182,6 +213,10 @@ impl<'a> SampleEntry<'a> for HevcEntry<'a> {
             return Err(Error::Unsupported("HEVC plugin sample entry"));
         }
         Self::configuration(required(boxes, b"hvcC")?, true)
+    }
+
+    fn from_hevc(entry: HevcEntry<'a>) -> Result<Self> {
+        Ok(entry)
     }
 
     fn hevc(&self) -> Option<&HevcEntry<'a>> {

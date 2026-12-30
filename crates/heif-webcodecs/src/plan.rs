@@ -6,19 +6,19 @@ use std::{borrow::Cow, fmt::Write};
 
 /// A still or the first presentation pass of an opaque HEVC image sequence.
 #[derive(Debug)]
-pub struct Plan<'a> {
+pub struct Plan<'a, D = &'a [u8]> {
     /// Flush and recreate the decoder between segments, even if their codec
     /// strings match. Parameter sets may have changed.
-    pub segments: Vec<Segment<'a>>,
+    pub segments: Vec<Segment<'a, D>>,
 }
 
 /// One decoder configuration and its consecutive access units.
 #[derive(Debug)]
-pub struct Segment<'a> {
+pub struct Segment<'a, D = &'a [u8]> {
     pub codec: String,
     /// The hvcC payload. Pass this to VideoDecoderConfig.description to
     /// select length-prefixed HEVC samples, keeping parameter sets out of band.
-    pub description: &'a [u8],
+    pub description: D,
     /// Expected dimensions after HEVC conformance cropping, before clap.
     pub width: u32,
     pub height: u32,
@@ -55,11 +55,29 @@ pub(crate) const LIMITS: SequenceLimits = SequenceLimits {
 /// This validates the container and NAL framing. The browser must still
 /// support the specified profile and validate the elementary stream.
 pub fn plan(file: &[u8], movie: bool) -> Result<Plan<'_>> {
+    build(file, movie, |record| match record {
+        Cow::Borrowed(h) => Ok(h),
+        Cow::Owned(_) => Err(Unsupported("use prepared_plan for in-band HEVC")),
+    })
+}
+
+/// Like [plan], including video tracks with complete hev1 IDR updates.
+/// The browser always receives hvc1. Only hev1 records need owned
+/// storage. Chunks omit any in-band parameters and their leading delimiter.
+pub fn prepared_plan(file: &[u8], movie: bool) -> Result<Plan<'_, Cow<'_, [u8]>>> {
+    build(file, movie, Ok)
+}
+
+fn build<'a, D: AsRef<[u8]>>(
+    file: &'a [u8],
+    movie: bool,
+    config: impl Fn(Cow<'a, [u8]>) -> Result<D>,
+) -> Result<Plan<'a, D>> {
     if file.len() > MAX_INPUT {
         return Err(Limit);
     }
     if movie {
-        sequence(&HeicTrack::parse_with_limits(file, LIMITS)?)
+        sequence(&HeicTrack::parse_with_limits(file, LIMITS)?, config)
     } else {
         let ty = FileType::parse(file).map_err(|_| Invalid("file type"))?;
         if !std::iter::once(ty.major_brand)
@@ -68,14 +86,13 @@ pub fn plan(file: &[u8], movie: bool) -> Result<Plan<'_>> {
         {
             return Err(Unsupported("HEIC brand"));
         }
-        still(PrimaryItem::parse(file)?)
+        still(PrimaryItem::parse(file)?, config)
     }
 }
 
 // ISO/IEC 14496-15 HEVC codecs parameter. Compatibility flag i is bit i
 // of the printed number, whereas the record stores flag 0 first (MSB).
-fn codec(entry: &HevcEntry<'_>) -> String {
-    let h = entry.hevc_config;
+fn codec(h: &[u8]) -> String {
     let space = ["", "A", "B", "C"][usize::from(h[1] >> 6)];
     let profile = h[1] & 31;
     let flags = u32::from_be_bytes([h[2], h[3], h[4], h[5]]).reverse_bits();
@@ -90,8 +107,8 @@ fn codec(entry: &HevcEntry<'_>) -> String {
     name
 }
 
-impl<'a> Segment<'a> {
-    fn new(entry: &HevcEntry<'a>, (width, height): (u32, u32), count: usize) -> Result<Self> {
+impl<'a, D: AsRef<[u8]>> Segment<'a, D> {
+    fn new(description: D, (width, height): (u32, u32), count: usize) -> Result<Self> {
         match width.checked_mul(height) {
             Some(0) => return Err(Invalid("HEVC image size")),
             Some(1..=142_606_336) => (),
@@ -100,8 +117,8 @@ impl<'a> Segment<'a> {
         let mut chunks = Vec::new();
         chunks.try_reserve_exact(count).map_err(|_| Limit)?;
         Ok(Self {
-            codec: codec(entry),
-            description: entry.hevc_config,
+            codec: codec(description.as_ref()),
+            description,
             width,
             height,
             crop: None,
@@ -127,7 +144,10 @@ fn aperture(width: u32, height: u32, clap: &[u8]) -> Result<(u32, u32)> {
     Ok((w, h))
 }
 
-fn still(item: PrimaryItem<'_>) -> Result<Plan<'_>> {
+fn still<'a, D: AsRef<[u8]>>(
+    item: PrimaryItem<'a>,
+    description: impl Fn(Cow<'a, [u8]>) -> Result<D>,
+) -> Result<Plan<'a, D>> {
     if &item.kind != b"hvc1" {
         return Err(Unsupported("WebCodecs primary item type"));
     }
@@ -143,7 +163,11 @@ fn still(item: PrimaryItem<'_>) -> Result<Plan<'_>> {
         return Err(Limit);
     }
     let entry = HevcEntry::parse(config)?;
-    let mut segment = Segment::new(&entry, (item.width, item.height), 1)?;
+    let mut segment = Segment::new(
+        description(Cow::Borrowed(config))?,
+        (item.width, item.height),
+        1,
+    )?;
     if let Some(clap) = item.clean_aperture {
         segment.crop = Some(aperture(item.width, item.height, clap)?);
     }
@@ -194,7 +218,10 @@ fn timing(track: &HeicTrack<'_>, index: usize) -> Result<(i64, u64)> {
     Ok((start as i64, end - start))
 }
 
-pub(crate) fn sequence<'a>(track: &HeicTrack<'a>) -> Result<Plan<'a>> {
+fn sequence<'a, D: AsRef<[u8]>>(
+    track: &HeicTrack<'a>,
+    config: impl Fn(Cow<'a, [u8]>) -> Result<D>,
+) -> Result<Plan<'a, D>> {
     if track.alpha_track().is_some() || track.depth_track().is_some() {
         return Err(Unsupported("HEVC auxiliary track"));
     }
@@ -213,13 +240,15 @@ pub(crate) fn sequence<'a>(track: &HeicTrack<'a>) -> Result<Plan<'a>> {
         let size = track
             .sample_dimensions(start)
             .ok_or(Missing("HEVC dimensions"))?;
+        let description = config(entry.decoder_configuration()?)?;
         remaining = remaining
-            .checked_sub(entry.hevc_config.len())
+            .checked_sub(description.as_ref().len())
             .ok_or(Limit)?;
-        let mut segment = Segment::new(entry, size, range.len())?;
+        let mut segment = Segment::new(description, size, range.len())?;
         for i in range.clone() {
             let sample = samples[i];
-            remaining = remaining.checked_sub(sample.bytes.len()).ok_or(Limit)?;
+            let (_, payload) = entry.sample_parts(sample.bytes)?;
+            remaining = remaining.checked_sub(payload.len()).ok_or(Limit)?;
             // stss can be absent or inaccurate. Classify every access unit
             // by its actual slices before asking WebCodecs for a fresh start.
             let key = entry.is_irap(sample.bytes)?;
@@ -228,7 +257,7 @@ pub(crate) fn sequence<'a>(track: &HeicTrack<'a>) -> Result<Plan<'a>> {
             }
             let (timestamp, duration) = timing(track, i)?;
             segment.chunks.push(Chunk {
-                data: Cow::Borrowed(sample.bytes),
+                data: Cow::Borrowed(payload),
                 key,
                 timestamp,
                 duration,

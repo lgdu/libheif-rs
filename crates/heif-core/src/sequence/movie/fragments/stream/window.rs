@@ -5,8 +5,9 @@ use super::{Error, FragmentPacket, FragmentReader, FragmentStatus, Result, Seque
 use crate::sequence::{MixedTrack, SequenceMovie, SequenceTrack};
 use std::sync::Arc;
 
-/// A packet boundary captured after draining a complete fragment. Holds
-/// clocks and track descriptions, no compressed bytes or decoder state.
+/// A drained packet boundary or the beginning of an independently decodable
+/// visual group. Holds clocks and track descriptions, no compressed bytes,
+/// decoder state or input file handle.
 #[derive(Clone)]
 pub struct FragmentCheckpoint {
     owner: Arc<()>,
@@ -16,12 +17,54 @@ pub struct FragmentCheckpoint {
     fragments: usize,
     media: usize,
     extents: usize,
+    index_bytes: u64,
+    visual: Option<VisualSpan>,
+}
+
+#[derive(Clone, PartialEq)]
+struct VisualSpan {
+    id: u32,
+    end_offset: u64,
+    base: u64,
+    pts: std::ops::Range<i64>,
+    frames: usize,
 }
 
 impl FragmentCheckpoint {
     /// Seek the same byte source here before resuming after restore.
     pub fn offset(&self) -> u64 {
         self.offset as u64
+    }
+
+    /// Bytes including all prerequisite fragments of a visual checkpoint.
+    /// Ordinary packet checkpoints have no known end.
+    pub fn source_range(&self) -> Option<std::ops::Range<u64>> {
+        Some(self.offset()..self.visual.as_ref()?.end_offset)
+    }
+
+    /// Half-open interval of original, signed media PTS in the main track's
+    /// clock, before movie edits. A packet-only checkpoint has no interval.
+    pub fn presentation_range(&self) -> Option<std::ops::Range<i64>> {
+        Some(self.visual.as_ref()?.pts.clone())
+    }
+
+    /// ID of the selected main track for a visual checkpoint.
+    pub fn track_id(&self) -> Option<u32> {
+        Some(self.visual.as_ref()?.id)
+    }
+
+    fn save(r: &FragmentReader, owner: &Arc<()>) -> Self {
+        Self {
+            owner: Arc::clone(owner),
+            offset: r.discarded + r.pos,
+            states: r.states.clone(),
+            previous: r.previous,
+            fragments: r.fragments,
+            media: r.media,
+            extents: r.extents,
+            index_bytes: r.index_bytes,
+            visual: None,
+        }
     }
 }
 
@@ -42,6 +85,7 @@ pub struct FragmentWindow {
     limit: usize,
     read_in_group: bool,
     extending: bool,
+    beginning: Option<FragmentCheckpoint>,
     owner: Arc<()>,
 }
 
@@ -59,6 +103,7 @@ impl FragmentWindow {
             limit: max_window_bytes,
             read_in_group: false,
             extending: false,
+            beginning: None,
             owner: Arc::new(()),
         }
     }
@@ -142,7 +187,22 @@ impl FragmentWindow {
             }
             r.file.extend_from_slice(&chunk[used..used + n]);
             used += n;
+            // Capture clocks *before* the first moof, not at the requested
+            // packet. An extension must keep the beginning of the entire GOP.
+            if already == 0
+                && r.moov.is_some()
+                && r.file.len() == end
+                && r.file.get(r.pos + 4..r.pos + 8) == Some(b"moof")
+                && r.queue.is_empty()
+                && r.pending.is_empty()
+                && self.beginning.is_none()
+            {
+                self.beginning = Some(FragmentCheckpoint::save(r, &self.owner));
+            }
             r.scan(false, self.limit)?;
+            if r.ready > already {
+                Self::remember_changes(r, already);
+            }
             if r.pending
                 .back()
                 .is_some_and(|v| v.end - r.discarded > self.limit)
@@ -159,6 +219,64 @@ impl FragmentWindow {
         Ok(used)
     }
 
+    // The demuxer also supports opaque tracks. An unknown or unsupported
+    // configuration never prevents raw packet delivery. Record dependencies
+    // only for successfully delimited HEVC video. No media bytes survive a cut.
+    fn remember_changes(r: &mut FragmentReader, from: usize) {
+        if !r.states.iter().any(|s| s.kinds.contains(b"hev1")) {
+            return;
+        }
+        let Some(init) = r.moov.clone() else {
+            return;
+        };
+        let Ok(movie) = SequenceMovie::initial(&r.file, &r.file[init], true, r.limits) else {
+            return;
+        };
+        for state in &mut r.states {
+            if !state.kinds.contains(b"hev1") {
+                continue;
+            }
+            let Some(track) = movie.track(state.id) else {
+                continue;
+            };
+            let mut active = None;
+            for q in r.queue.iter().skip(from).filter(|q| q.id == state.id) {
+                let index = q.run.defaults.description;
+                if state.changed_hev1 != Some(index) {
+                    state.changed_hev1 = None;
+                }
+                if active.as_ref().map(|(i, _)| *i) != Some(index) {
+                    active = track
+                        .visual_description(index)
+                        .ok()
+                        .map(|v| (index, v.entry));
+                }
+                let Some((_, crate::sequence::VisualEntry::Hevc(entry))) = &active else {
+                    continue;
+                };
+                if !entry.allows_updates() {
+                    continue;
+                }
+                let run = super::super::Run {
+                    records: &r.file[q.records.clone()],
+                    ..q.run
+                };
+                let mut start = q.offset;
+                for record in run.records().flatten() {
+                    let end = start + record.size;
+                    if record.sync {
+                        match entry.change(&r.file[start..end]) {
+                            Ok((_, Some(diff))) => state.changed_hev1 = diff.then_some(index),
+                            Ok((_, None)) => (),
+                            Err(_) => state.changed_hev1 = Some(index),
+                        }
+                    }
+                    start = end;
+                }
+            }
+        }
+    }
+
     /// Recycle the previous fragment once no outstanding borrow can refer
     /// to its bytes. Never erase an incomplete moof or any of its media.
     fn release(&mut self) {
@@ -172,6 +290,7 @@ impl FragmentWindow {
             r.prefix.clear();
             self.read_in_group = false;
             self.extending = false;
+            self.beginning = None;
         }
     }
 
@@ -281,6 +400,24 @@ impl FragmentWindow {
             t.track_duration = t.movie_ticks(t.duration, movie.timescale)?;
         }
         let track = movie.media_track(id)?;
+        if let Some(desc) = self
+            .beginning
+            .as_ref()
+            .and_then(|cp| cp.states.iter().find(|s| s.id == id))
+            .and_then(|s| s.changed_hev1)
+        {
+            let first = track.samples()[0];
+            if first.description_index == desc {
+                let Some(crate::sequence::VisualEntry::Hevc(e)) = track.sample_entry(0) else {
+                    return Err(Error::Invalid("expected hev1 video"));
+                };
+                if e.change(first.bytes)?.1.is_none() {
+                    return Err(Error::Unsupported(
+                        "hev1 group needs earlier parameter sets",
+                    ));
+                }
+            }
+        }
         for t in [
             Some(&track),
             track.alpha_track(),
@@ -334,15 +471,7 @@ impl FragmentWindow {
         {
             return Err(Error::Invalid("not at a drained fragment boundary"));
         }
-        Ok(FragmentCheckpoint {
-            owner: Arc::clone(&self.owner),
-            offset: r.discarded + r.pos,
-            states: r.states.clone(),
-            previous: r.previous,
-            fragments: r.fragments,
-            media: r.media,
-            extents: r.extents,
-        })
+        Ok(FragmentCheckpoint::save(r, &self.owner))
     }
 
     /// Restore the packet reader only. Reposition the source separately
@@ -365,13 +494,117 @@ impl FragmentWindow {
         r.prefix.clear();
         r.pending.clear();
         r.queue.clear();
-        r.index_bytes = 0;
+        r.index_bytes = checkpoint.index_bytes;
         r.ready = 0;
         r.final_box = false;
         r.error = None;
         r.sealed = false;
         self.read_in_group = false;
         self.extending = false;
+        self.beginning = None;
+        Ok(())
+    }
+}
+
+impl FragmentWindow {
+    /// As [Self::visual_group], with the signed origin of the media
+    /// presentation clock rather than the first decode timestamp.
+    pub fn timed_visual_group(&self, id: u32) -> Result<(i64, MixedTrack<'_>)> {
+        let (base, track) = self.visual_group(id)?;
+        let pts = i128::from(base) + i128::from(track.composition.origin);
+        Ok((i64::try_from(pts).map_err(|_| Error::Limit)?, track))
+    }
+
+    fn visual_span(&self, id: u32) -> Result<VisualSpan> {
+        let (base, track) = self.visual_group(id)?;
+        let start = i128::from(base) + i128::from(track.composition.origin);
+        let end = start + i128::from(track.presentation_duration());
+        Ok(VisualSpan {
+            id: track.id,
+            base,
+            frames: track.frame_count(),
+            pts: i64::try_from(start).map_err(|_| Error::Limit)?
+                ..i64::try_from(end).map_err(|_| Error::Limit)?,
+            end_offset: self.position(),
+        })
+    }
+
+    /// Save a validated, unread group including its decode preroll. Use
+    /// [Self::extend_group] first if a sync interval spans multiple moofs.
+    /// Capture through the next common independent cut or the end of media.
+    /// The returned bookmark does not keep the compressed input alive.
+    pub fn visual_checkpoint(&self, id: u32) -> Result<FragmentCheckpoint> {
+        let mut start = self
+            .beginning
+            .clone()
+            .ok_or(Error::Missing("start of fragment group"))?;
+        start.visual = Some(self.visual_span(id)?);
+        Ok(start)
+    }
+
+    /// Rewind to the beginning of a saved group and reread exactly its byte
+    /// interval from the same seekable source. Revalidates clocks, count and
+    /// track identity. The caller must keep the original byte source immutable.
+    /// After a short read or I/O error, retry with the original bookmark.
+    pub fn restore_visual(
+        &mut self,
+        checkpoint: &FragmentCheckpoint,
+        source: &mut (impl std::io::Read + std::io::Seek),
+    ) -> std::io::Result<()> {
+        use std::io::{Error as IoError, ErrorKind, SeekFrom};
+        let invalid = |e| IoError::new(ErrorKind::InvalidData, e);
+        let span = checkpoint.visual.as_ref().ok_or_else(|| {
+            IoError::new(
+                ErrorKind::InvalidInput,
+                "packet checkpoint has no visual group",
+            )
+        })?;
+        self.restore(checkpoint).map_err(invalid)?;
+        if source.seek(SeekFrom::Start(checkpoint.offset()))? != checkpoint.offset() {
+            return Err(IoError::new(
+                ErrorKind::InvalidInput,
+                "wrong fragment position",
+            ));
+        }
+        let result = self.replay(span, source);
+        if result.is_err() {
+            // An interrupted restore must never expose a valid-looking
+            // prefix as the complete group.
+            self.restore(checkpoint).map_err(invalid)?;
+        }
+        result
+    }
+
+    fn replay(
+        &mut self,
+        span: &VisualSpan,
+        source: &mut impl std::io::Read,
+    ) -> std::io::Result<()> {
+        let invalid = |e| std::io::Error::new(std::io::ErrorKind::InvalidData, e);
+        let mut buffer = [0u8; 16384];
+        while self.position() < span.end_offset {
+            let length = (span.end_offset - self.position()).min(buffer.len() as u64) as usize;
+            source.read_exact(&mut buffer[..length])?;
+            let mut remaining = &buffer[..length];
+            while !remaining.is_empty() {
+                let used = if self.reader.ready == 0 {
+                    self.push(remaining)
+                } else {
+                    self.extend_group(remaining)
+                }
+                .map_err(invalid)?;
+                if used == 0 {
+                    return Err(invalid(Error::Truncated));
+                }
+                remaining = &remaining[used..];
+            }
+        }
+        if !self.group_ready() {
+            self.finish().map_err(invalid)?;
+        }
+        if self.visual_span(span.id).map_err(invalid)? != *span {
+            return Err(invalid(Error::Invalid("changed fragment group")));
+        }
         Ok(())
     }
 }

@@ -390,6 +390,8 @@ pub struct SequenceWriter {
     alpha: Vec<Chunk>,
     depth: Vec<Chunk>,
     premultiplied: bool,
+    // Only the checked HEVC video exporter may insert parameters into IDRs.
+    pub(super) in_band_hevc: bool,
 }
 
 impl SequenceWriter {
@@ -443,6 +445,7 @@ impl SequenceWriter {
             alpha: Vec::new(),
             depth: Vec::new(),
             premultiplied: false,
+            in_band_hevc: false,
         })
     }
 
@@ -749,6 +752,7 @@ impl SequenceWriter {
             }
         }
         let info = Movie {
+            in_band_hevc: self.in_band_hevc,
             width: self.width,
             height: self.height,
             scale: self.scale,
@@ -852,6 +856,7 @@ fn clock(out: &mut Writer, track: Option<u32>, scale: u32, length: u64) {
 }
 
 struct Movie<'a> {
+    in_band_hevc: bool,
     master: u32,
     handler: VisualHandler,
     pass: u64,
@@ -966,6 +971,11 @@ impl Movie<'_> {
             SequenceConfig::Vvc(c) | SequenceConfig::VvcSized(c, ..) => (b"vvc1", b"vvcC", c),
             SequenceConfig::Avc(c) | SequenceConfig::AvcSized(c, ..) => (b"avc1", b"avcC", c),
             SequenceConfig::Heic(c) | SequenceConfig::HeicSized(c, ..) => (b"hvc1", b"hvcC", c),
+        };
+        let kind = if self.in_band_hevc && matches!(role, Role::Picture(_)) {
+            b"hev1"
+        } else {
+            kind
         };
         let entry = out.start(kind);
         words(out, &[0, 1, 0, 0, 0, 0]);

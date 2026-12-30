@@ -194,6 +194,9 @@ struct State {
     visible: u64,
     origin: Option<i64>,
     prefix_duration: bool,
+    // Only the bounded window drops live hev1 parameters at a cut. Keep
+    // enough information to refuse a late start with stale initialization.
+    changed_hev1: Option<u32>,
 }
 
 // Separate borrowed run tables from owned clocks and descriptions. A reader
@@ -306,6 +309,7 @@ fn init(t: &SequenceTrack<'_>) -> Result<State> {
             return Err(Error::Invalid("media duration or sample count"));
         }
         return Ok(State {
+            changed_hev1: None,
             initial_count: count,
             count,
             decode,

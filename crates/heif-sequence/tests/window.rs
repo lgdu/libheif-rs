@@ -149,3 +149,84 @@ fn dependent_fragments_join_only_within_the_budget() {
     window.push(&data[pos..]).unwrap();
     assert!(window.visual_group(0).is_err());
 }
+
+#[test]
+fn restore_entire_gop_then_enter_in_the_middle() {
+    use std::io::Cursor;
+    for av1 in [false, true] {
+        let file = encode(av1);
+        let movie = SequenceMovie::parse(&file).unwrap();
+        let data = movie.to_fragmented(40).unwrap();
+        let frames = SequenceDecoder::new(&file)
+            .unwrap()
+            .collect::<Result<Vec<_>, _>>()
+            .unwrap();
+        let mut window = FragmentWindow::new(data.len());
+        let mut pos = 0;
+        let mut points = Vec::new();
+        for i in 0..3 {
+            for fragment in 0..4 {
+                let n = if fragment == 0 {
+                    window.push(&data[pos..])
+                } else {
+                    window.extend_group(&data[pos..])
+                }
+                .unwrap();
+                assert_ne!(n, 0);
+                pos += n;
+            }
+            let cp = window.visual_checkpoint(0).unwrap();
+            assert_eq!(cp.presentation_range(), Some(160 * i..160 * (i + 1)));
+            assert_eq!(cp.source_range().unwrap().end, pos as u64);
+            assert!(cp.track_id().unwrap() > 0);
+            points.push(cp);
+            window.discard_group().unwrap();
+            assert!(window.checkpoint().unwrap().presentation_range().is_none());
+        }
+        assert_eq!(pos, data.len());
+        window.finish().unwrap();
+        for cp in points.iter().rev() {
+            let span = cp.source_range().unwrap();
+            let mut short = Cursor::new(&data[..span.end as usize - 1]);
+            assert!(window.restore_visual(cp, &mut short).is_err());
+            assert!(!window.group_ready());
+            let mut reader = Cursor::new(&data);
+            window.restore_visual(cp, &mut reader).unwrap();
+            assert_eq!(reader.position(), span.end);
+            let times = cp.presentation_range().unwrap();
+            for pts in [times.start - 1, times.end] {
+                assert!(
+                    SequenceDecoder::from_window_at(&window, 0, pts, 1, Default::default())
+                        .is_err()
+                );
+            }
+            for pts in [times.start, times.start + 99, times.end - 1] {
+                let (base, decoder) =
+                    SequenceDecoder::from_window_at(&window, 0, pts, 1, Default::default())
+                        .unwrap();
+                assert_eq!(base, times.start);
+                let mut count = 0;
+                for (i, frame) in decoder.enumerate() {
+                    let f = frame.unwrap();
+                    let expected = &frames[pts as usize / 40 + i];
+                    assert_eq!(
+                        (base as u64 + f.pts, f.duration),
+                        (expected.pts, expected.duration)
+                    );
+                    assert_eq!(f.image.bytes, expected.image.bytes);
+                    assert_eq!(
+                        f.alpha.unwrap().bytes,
+                        expected.alpha.as_ref().unwrap().bytes
+                    );
+                    count += 1;
+                }
+                assert_eq!(count, 4 - (pts - base) / 40);
+            }
+        }
+        assert!(
+            FragmentWindow::new(data.len())
+                .restore_visual(&points[0], &mut Cursor::new(&data))
+                .is_err()
+        );
+    }
+}

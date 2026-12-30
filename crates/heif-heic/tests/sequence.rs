@@ -184,7 +184,7 @@ fn edits_preroll_from_idr_clip_at_both_ends_and_restart_per_pass() {
 }
 
 #[test]
-fn hev1_video_requires_complete_configuration_without_in_band_replacement() {
+fn hev1_video_rejects_partial_parameter_replacement() {
     let make = |packets, config: &[u8]| {
         let mut file = movie(packets, config);
         change(&mut file, b"hvc1", b"hev1");
@@ -290,3 +290,172 @@ fn never_exposes_a_stale_picture_after_a_bad_access_unit() {
 mod reorder;
 #[path = "sequence/seek.rs"]
 mod seek;
+
+fn hev1_movie(packets: &[&[u8]], config: &[u8]) -> Vec<u8> {
+    let mut writer =
+        heif_core::SequenceWriter::with_optional_color(16, 16, 25, SequencePlays::Finite(1), None)
+            .unwrap();
+    for packet in packets {
+        writer.push_sample(packet, 1, true).unwrap();
+    }
+    let mut file = writer
+        .finish(heif_core::SequenceConfig::Heic(config), None)
+        .unwrap();
+    change(&mut file, b"hvc1", b"hev1");
+    change(&mut file, b"pict", b"vide");
+    file
+}
+
+fn with_sets(config: &[u8], packet: &[u8], width: usize) -> Vec<u8> {
+    let mut out = Vec::new();
+    for unit in heif_core::HevcEntry::parse(config).unwrap().config_nals() {
+        out.extend_from_slice(&(unit.len() as u32).to_be_bytes()[4 - width..]);
+        out.extend_from_slice(unit);
+    }
+    out.extend_from_slice(&packet[4 - width..]);
+    out
+}
+
+#[test]
+fn complete_hev1_sets_short_lengths_and_delimiters_round_trip() {
+    use heif_core::{PlayerExportOptions, VisualHandler};
+    for width in [1, 2, 4] {
+        let mut config = COLOR_CONFIG.to_vec();
+        config[21] = (config[21] & !3) | (width as u8 - 1);
+        let aud = &[0, 0, 0, 3, 70, 1, 0x10][4 - width..];
+        let packet = with_sets(&config, COLOR[0], width);
+        let wrapped = [aud, packet.as_slice()].concat();
+        let file = hev1_movie(&[&wrapped, &packet], &config);
+        let track = HeicTrack::parse_track(&file, 0).unwrap();
+        let opts = PlayerExportOptions {
+            handler: VisualHandler::Video,
+            ..Default::default()
+        };
+        assert!(track.export_for_player_in_band(Default::default()).is_err());
+        let inline = track.export_for_player_in_band(opts).unwrap();
+        let parsed = HeicTrack::parse_track(&inline.bytes, 0).unwrap();
+        assert_eq!(parsed.samples()[0].bytes, wrapped);
+        assert_eq!(parsed.samples()[1].bytes, packet);
+        assert_eq!(inline.media_bytes, wrapped.len() + packet.len());
+        let normal = parsed.export_for_player(Default::default()).unwrap();
+        let flat = HeicTrack::parse(&normal.bytes).unwrap();
+        assert_eq!(
+            flat.samples()[0].bytes,
+            [aud, &COLOR[0][4 - width..]].concat()
+        );
+        assert_eq!(flat.samples()[1].bytes, &COLOR[0][4 - width..]);
+        for bytes in [&file, &inline.bytes, &normal.bytes] {
+            let mut decoder = SequenceDecoder::with_track(bytes, 0, 1, 1).unwrap();
+            for _ in 0..2 {
+                assert_eq!(decoder.next().unwrap().unwrap().image.bytes[0], 60);
+            }
+            assert!(decoder.next().is_none());
+        }
+    }
+}
+
+#[test]
+fn hev1_idr_without_repeated_sets_needs_the_previous_fragment() {
+    use heif_core::{FragmentWindow, SequenceMovie};
+    let mut level = COLOR_CONFIG.to_vec();
+    // Raise general_level_idc in both parameter sets. No new IDs.
+    for v in &mut level {
+        if *v == 30 {
+            *v = 60;
+        }
+    }
+    let next = with_sets(&level, COLOR[0], 4);
+    let back = with_sets(COLOR_CONFIG, COLOR[0], 4);
+    let file = hev1_movie(&[COLOR[0], &next, COLOR[0], &back], COLOR_CONFIG);
+    let m = SequenceMovie::parse(&file).unwrap();
+    let track = m.heic_track(0).unwrap();
+    assert_eq!(track.description_count(), 1);
+    assert_eq!(track.description_range(2), Some(1..3));
+    assert_eq!(
+        track
+            .sample_entry(2)
+            .unwrap()
+            .decoder_configuration()
+            .unwrap()[12],
+        60
+    );
+    assert_eq!(
+        track
+            .sample_entry(3)
+            .unwrap()
+            .decoder_configuration()
+            .unwrap()[12],
+        30
+    );
+    assert_eq!(track.samples()[1].bytes, next);
+    let sync = m.to_sync_fragmented(1).unwrap();
+    let mut safe = FragmentWindow::new(sync.len());
+    let mut at = 0;
+    for count in [1, 2, 1] {
+        at += safe.push(&sync[at..]).unwrap();
+        assert_eq!(safe.visual_group(0).unwrap().1.frame_count(), count);
+        safe.discard_group().unwrap();
+    }
+    assert_eq!(at, sync.len());
+    let raw = m.to_fragmented(1).unwrap();
+    let mut window = FragmentWindow::new(raw.len());
+    let mut at = window.push(&raw).unwrap();
+    window.discard_group().unwrap();
+    at += window.push(&raw[at..]).unwrap();
+    let bookmark = window.visual_checkpoint(0).unwrap();
+    window.discard_group().unwrap();
+    let late = window.checkpoint().unwrap();
+    window.push(&raw[at..]).unwrap();
+    assert!(window.visual_group(0).is_err());
+    window.restore(&late).unwrap();
+    window.push(&raw[at..]).unwrap();
+    assert!(window.visual_checkpoint(0).is_err());
+    window
+        .restore_visual(&bookmark, &mut std::io::Cursor::new(&raw))
+        .unwrap();
+    window.extend_group(&raw[at..]).unwrap();
+    let (base, group) = window.visual_group(0).unwrap();
+    assert_eq!((base, group.frame_count()), (1, 2));
+}
+
+#[test]
+fn hev1_switch_requires_linked_sets_sync_idr_and_a_matching_format() {
+    let key = with_sets(COLOR_CONFIG, COLOR[0], 4);
+    let mut mismatch = key.clone();
+    mismatch[6] ^= 0x10; // VPS id no longer matches the SPS.
+    for packet in [
+        mismatch,
+        // The first IDR slice uses PPS 0. A subsequent non-first slice
+        // using PPS 1 cannot share that parameter prefix.
+        [key.as_slice(), &[0, 0, 0, 3, COLOR[0][4], 1, 0x10]].concat(),
+        with_sets(TEN_CONFIG, TEN[0], 4),
+        with_sets(COLOR_CONFIG, COLOR[1], 4),
+        [COLOR[0], &key[..key.len() - COLOR[0].len()]].concat(),
+    ] {
+        let bad = hev1_movie(&[&packet], COLOR_CONFIG);
+        assert!(HeicTrack::parse_track(&bad, 0).is_err());
+    }
+    // An otherwise complete change cannot be hidden inside a predicted run.
+    let mut file = movie([COLOR[0], &key, COLOR[2]], COLOR_CONFIG);
+    change(&mut file, b"hvc1", b"hev1");
+    change(&mut file, b"pict", b"vide");
+    assert!(HeicTrack::parse_track(&file, 2).is_err());
+}
+
+#[test]
+fn refuse_to_export_unlinked_hvc1_as_an_independent_update() {
+    use heif_core::{PlayerExportOptions, VisualHandler};
+    let mut config = COLOR_CONFIG.to_vec();
+    config[30] ^= 0x10; // mismatching VPS id
+    let file = movie(COLOR, &config);
+    if let Ok(track) = HeicTrack::parse_track(&file, 2) {
+        assert!(
+            track
+                .export_for_player_in_band(PlayerExportOptions {
+                    handler: VisualHandler::Video,
+                    ..Default::default()
+                })
+                .is_err()
+        );
+    }
+}

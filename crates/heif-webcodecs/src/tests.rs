@@ -46,6 +46,8 @@ fn primary_borrows_the_configuration_and_access_unit() {
     let s = &p.segments[0];
     assert_eq!(s.codec, "hvc1.1.6.L120.90");
     assert_eq!(s.description, record());
+    let canonical = prepared_plan(&file, false).unwrap();
+    assert!(matches!(canonical.segments[0].description,Cow::Borrowed(h) if h==s.description));
     assert_eq!((s.width, s.height, s.crop), (48, 36, Some((47, 35))));
     let c = &s.chunks[0];
     assert!(matches!(&c.data, Cow::Borrowed(bytes) if *bytes == IDR));
@@ -67,15 +69,9 @@ fn codec_string_uses_profile_space_and_preserves_interior_zeroes() {
     h[1] = 0xa2;
     h[2..6].copy_from_slice(&[0x20, 0, 0, 1]);
     h[6..12].copy_from_slice(&[0x90, 0, 4, 0, 0, 0]);
-    assert_eq!(
-        codec(&HevcEntry::parse(&h).unwrap()),
-        "hvc1.B2.80000004.H120.90.00.04"
-    );
+    assert_eq!(codec(&h), "hvc1.B2.80000004.H120.90.00.04");
     h[6..12].fill(0);
-    assert_eq!(
-        codec(&HevcEntry::parse(&h).unwrap()),
-        "hvc1.B2.80000004.H120"
-    );
+    assert_eq!(codec(&h), "hvc1.B2.80000004.H120");
     h[21] = 2;
     assert!(HevcEntry::parse(&h).is_err());
     h[21] = 3;
@@ -278,4 +274,40 @@ fn wasm_bridge() {
         .status()
         .unwrap();
     assert!(status.success());
+}
+
+#[test]
+fn prepared_hev1_updates_borrow_slices_and_reconstruct_their_record() {
+    use heif_core::{PlayerExportOptions, VisualHandler};
+    // The SPS and IDR header from the self-generated 16x16 P10 test sequence.
+    let sps: &[u8] = &[
+        66, 1, 1, 1, 96, 0, 0, 3, 0, 144, 0, 0, 3, 0, 0, 3, 0, 30, 160, 136, 69, 150, 74, 171, 202,
+        230, 128, 128, 0, 0, 3, 0, 128, 0, 0, 3, 0, 132,
+    ];
+    let mut h = record()[..23].to_vec();
+    h[12] = 30;
+    for nal in [&[64, 1, 12][..], sps, &[68, 1, 193]] {
+        h.extend([0x80 | (nal[0] >> 1), 0, 1, 0, nal.len() as u8]);
+        h.extend(nal);
+    }
+    let key = &[0, 0, 0, 3, 40, 1, 175];
+    let mut w =
+        SequenceWriter::with_optional_color(16, 16, 25, SequencePlays::Finite(1), None).unwrap();
+    w.push_sample(key, 1, true).unwrap();
+    w.push_sample(DELTA, 1, false).unwrap();
+    let file = w.finish(SequenceConfig::Heic(&h), None).unwrap();
+    let track = HeicTrack::parse(&file).unwrap();
+    let out = track
+        .export_for_player_in_band(PlayerExportOptions {
+            handler: VisualHandler::Video,
+            ..Default::default()
+        })
+        .unwrap();
+    assert!(matches!(plan(&out.bytes, true), Err(Unsupported(_))));
+    let p = prepared_plan(&out.bytes, true).unwrap();
+    let seg = &p.segments[0];
+    assert!(matches!(&seg.description,Cow::Owned(v) if *v==h));
+    assert!(matches!(seg.chunks[0].data,Cow::Borrowed(b) if b==key));
+    assert_eq!(&*seg.chunks[1].data, DELTA);
+    assert_eq!(seg.chunks[1].timestamp, 40000);
 }

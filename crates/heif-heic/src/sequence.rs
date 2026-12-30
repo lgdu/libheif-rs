@@ -386,7 +386,7 @@ impl Stream {
         let decoder = self.decoder.as_mut().expect("active HEVC decoder");
         let prefix = track.sample_entry(first).unwrap().nal_length_size;
         self.work.check()?;
-        let irap = hevc::submit_sample(track.samples()[first].bytes, prefix, false, |nal| {
+        let irap = hevc::submit_sample(decoder_packet(track, first)?, prefix, false, |nal| {
             decoder.push_at(nal, first as i64 + 1)
         })?;
         self.work.submitted()?;
@@ -396,7 +396,7 @@ impl Stream {
             if !(first..start).contains(&rank) {
                 return Err(DecodeError::Invalid("non-contiguous HEVC leading pictures"));
             }
-            let bytes = track.samples()[n].bytes;
+            let bytes = decoder_packet(track, n)?;
             let kind = hevc::submit_sample(bytes, prefix, false, |_| Ok(()))?;
             match (irap, kind) {
                 (16 | 21, 8 | 9) => {} // RASL
@@ -450,7 +450,7 @@ impl Stream {
             }
             self.work.check()?;
             let n = self.next_input;
-            let bytes = track.samples()[n].bytes;
+            let bytes = decoder_packet(track, n)?;
             hevc::submit_sample(
                 bytes,
                 track.sample_entry(n).unwrap().nal_length_size,
@@ -464,4 +464,16 @@ impl Stream {
             }
         }
     }
+}
+
+// The active entry has already supplied all parameter NALs at the start
+// of this decoder run. Do not push them twice at a repeated IDR.
+fn decoder_packet<'a>(track: &HeicTrack<'a>, index: usize) -> Result<&'a [u8], DecodeError> {
+    let entry = track
+        .sample_entry(index)
+        .ok_or(DecodeError::Invalid("HEVC sample"))?;
+    Ok(entry
+        .sample_parts(track.samples()[index].bytes)
+        .map_err(DecodeError::Container)?
+        .1)
 }
