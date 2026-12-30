@@ -57,7 +57,7 @@ static BUILTINS: [Descriptor; 4] = [
     Descriptor {
         id: std::borrow::Cow::Borrowed(c"aom"),
         external: None,
-        priority: 100,
+        priority: 60,
         lossy: true,
         lossless: true,
         format: AV1,
@@ -270,44 +270,58 @@ capability!(
     false
 );
 
-#[unsafe(no_mangle)]
-unsafe extern "C" fn heif_context_get_encoder(
-    _ctx: *mut Context,
-    descriptor: Option<&Descriptor>,
-    out: *mut *mut Encoder,
+// Selection and allocation must use the same registry snapshot. A concurrent
+// unload may retire a module but cannot invalidate a selection in progress.
+fn open_encoder(
+    descriptor: &Descriptor,
+    modules: &[std::sync::Arc<crate::plugins::Registration>],
+    out: &mut std::mem::MaybeUninit<*mut Encoder>,
 ) -> Error {
     guarded(|| {
-        let descriptor = descriptor.ok_or(NULL)?;
-        if out.is_null() {
-            return Err(NULL);
-        }
         let mut encoder = Box::new(Encoder::new(descriptor.format));
         if descriptor.external.is_some() {
-            encoder.session = Some(crate::plugins::Session::new(descriptor)?)
+            encoder.session = Some(crate::plugins::Session::new(descriptor, modules)?)
         }
-        // SAFETY: out is a writable result slot; ownership goes to the caller.
-        unsafe { out.write(Box::into_raw(encoder)) };
+        out.write(Box::into_raw(encoder));
         Ok(())
     })
 }
 
 #[unsafe(no_mangle)]
-unsafe extern "C" fn heif_context_get_encoder_for_format(
-    ctx: *mut Context,
-    format: i32,
-    out: *mut *mut Encoder,
+extern "C" fn heif_context_get_encoder(
+    _ctx: *mut Context,
+    descriptor: *const Descriptor,
+    out: Option<&mut std::mem::MaybeUninit<*mut Encoder>>,
 ) -> Error {
-    if out.is_null() {
+    let Some(out) = out else { return NULL };
+    if descriptor.is_null() {
         return NULL;
     }
+    // Compare opaque identities before borrowing the registered descriptor.
+    let modules = crate::plugins::encoders();
+    let Some(d) = BUILTINS
+        .iter()
+        .chain(modules.iter().filter_map(|m| m.encoder.as_ref()))
+        .find(|d| ptr::eq(*d, descriptor))
+    else {
+        return error(11, 6000, c"Cannot load plugin");
+    };
+    open_encoder(d, &modules, out)
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn heif_context_get_encoder_for_format(
+    _ctx: *mut Context,
+    format: i32,
+    out: Option<&mut std::mem::MaybeUninit<*mut Encoder>>,
+) -> Error {
+    let Some(out) = out else { return NULL };
     let modules = crate::plugins::encoders();
     let Some(d) = providers(&modules, format, None).into_iter().next() else {
-        // SAFETY: out is a writable result slot.
-        unsafe { out.write(ptr::null_mut()) };
+        out.write(ptr::null_mut());
         return Failure::Unsupported.into();
     };
-    // SAFETY: descriptor is static, out has the same contract as above.
-    unsafe { heif_context_get_encoder(ctx, Some(d), out) }
+    open_encoder(d, &modules, out)
 }
 
 #[unsafe(no_mangle)]

@@ -467,6 +467,16 @@ impl Context {
     }
 
     fn read(&mut self, input: Input) -> Result<(), Error> {
+        // FileLayout::read in libheif 1.23.7 requires room for a complete
+        // extended UUID box header before classifying the very first box.
+        // Reader callbacks perform their own initial range check.
+        if !matches!(input, Input::Stream(_)) && input.bytes().len() < 32 {
+            return Err(super::error(
+                2,
+                0,
+                c"Invalid input: Unspecified: File size too small.",
+            ));
+        }
         let tables = self.limits.check_input(input.bytes())?;
         let input = if input.bytes().get(8..12) == Some(b"mif3")
             && input.bytes().get(20..24) == Some(b"mini")

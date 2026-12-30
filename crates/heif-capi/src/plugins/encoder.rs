@@ -121,12 +121,12 @@ impl Session {
             .try_lock()
             .map_err(|_| error(5, 0, c"Encoder is busy"))
     }
-    pub(crate) fn new(d: &Descriptor) -> Result<Arc<Self>, Error> {
-        let module = encoders()
-            .into_iter()
+    pub(crate) fn new(d: &Descriptor, modules: &[Arc<Registration>]) -> Result<Arc<Self>, Error> {
+        let module = modules
+            .iter()
             .find(|r| r.encoder.as_ref().is_some_and(|e| ptr::eq(e, d)))
             .ok_or(LOAD)?;
-        Self::allocate(module)
+        Self::allocate(module.clone())
     }
     fn allocate(module: Arc<Registration>) -> Result<Arc<Self>, Error> {
         // SAFETY: module ownership pins the immutable table during allocation.

@@ -417,7 +417,15 @@ fn grid_pair(
     };
     let color = render(&grid)?;
     let alpha = if let Some((a, shared)) = mask {
-        let plane = render(&a)?;
+        // Per-tile masks form a synthetic canvas with their master's ID.
+        // libheif reports one progress step per real Grid, even when each
+        // colour child has its own Alpha. Only an independent Alpha Grid
+        // should begin a second sequence of C callbacks and cancel polls.
+        let plane = if observed.is_some() && a.id == grid.id {
+            render_grid(&a, threads, options, Progress::Serial(None))?
+        } else {
+            render(&a)?
+        };
         // An AVIF coverage grid may explicitly reuse the exact same
         // colour tiles, including 4:4:4. Only their Y samples are coverage.
         Some(if shared { plane.into_luma()? } else { plane })
