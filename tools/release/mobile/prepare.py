@@ -42,7 +42,9 @@ def assemble(work):
         needle = "crate-type = " + forms
         require(text.count(needle) == 1, f"Unexpected crate types in {path}")
         path.write_text(text.replace(needle, 'crate-type = ["rlib"]'))
-    (project / "Cargo.toml").write_text("""[package]
+    (project / "Cargo.toml").write_text("""[workspace]
+resolver = "3"
+[package]
 name = "heif-mobile"
 version = "0.2.0"
 edition = "2024"
