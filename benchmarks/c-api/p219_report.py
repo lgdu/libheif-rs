@@ -87,6 +87,20 @@ def legacy(root, summary):
         if file in {"p13-rgb8.csv", "c-rgb8.csv"}:
             stable_rgb(rows, panel)
             kind = "same-pixels"
+        elif panel == "linux-summary" and file == "p13-native.csv":
+            # P22.2 adds one named retained-frame accounting test on both CPUs.
+            # Freeze the entire new table and both test rosters. Keep the
+            # original P21 digest as an independent check of every other field.
+            require(sha == digest(DOCS / "p22/p13-native.csv"), "unexpected native test summary")
+            prior = path.read_bytes().replace(b",129,", b",128,")
+            require(sha256(prior).hexdigest() == entry["sha256"], "native controls changed")
+            names = [r["test"] for r in read(DOCS / "p22/capi-tests.csv")]
+            require(len(set(names)) == len(names) == 129, "incomplete C test roster")
+            for arch in ARCHES:
+                log = (root / f"reports-{arch}/capi.txt").read_text()
+                passed = re.findall(r"^test (.+) \.\.\. ok$", log, re.M)
+                require(sorted(passed) == names, f"unexpected C tests on {arch}")
+            kind = "test-added"
         else:
             require(sha == entry["sha256"], f"review changed reference before accepting {path}")
         yield dict(panel=panel, file=file, rows=len(rows), sha256=sha, comparison=kind)

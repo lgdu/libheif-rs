@@ -275,8 +275,10 @@ impl<'a> ImageIndex<'a> {
 
     /// Resolve a primary grid or identity plus its optional independent
     /// monochrome alpha. The mask may be coded or a single-level grid.
-    /// Both renditions apply their own transforms before joining. The
-    /// boolean reports a validated premultiplication reference.
+    /// This aligned-grid API requires equal display sizes after both
+    /// renditions apply their own transforms. Use [Self::derived_primary_graphs]
+    /// to access independent resolutions before scaling the mask. The boolean
+    /// reports a validated premultiplication reference.
     pub fn derived_primary_with_alpha(
         &self,
     ) -> Result<(DerivedImage<'a>, Option<super::Grid<'a>>, bool)> {
@@ -300,7 +302,7 @@ impl<'a> ImageIndex<'a> {
         let codec = color.nodes[0].item.kind;
         let alpha = self.alpha_grid_for(mask_id, codec)?;
         if alpha.display_dimensions()? != color.root().display_size {
-            work.charge_coverage(color.root().display_size)?;
+            return Err(Error::Invalid("derived alpha dimensions"));
         }
         // Coverage must be independent. Include repeated mask tiles and
         // their original, uncropped extents in the colour graph budget.

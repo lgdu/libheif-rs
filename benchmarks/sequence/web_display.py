@@ -71,7 +71,7 @@ def managed_icc(path, w, h, raw):
     return converted.tobytes()
 
 
-def managed_nclx(raw, primaries):
+def managed_nclx(raw, primaries, target=1):
     """Derive linear RGB matrices from the primary chromaticities and D65."""
     import numpy as np
 
@@ -88,7 +88,7 @@ def managed_nclx(raw, primaries):
         9: [(0.708, 0.292), (0.170, 0.797), (0.131, 0.046)],
         12: [(0.680, 0.320), (0.265, 0.690), (0.150, 0.060)],
     }
-    transform = np.linalg.solve(matrix(spaces[1]), matrix(spaces[primaries]))
+    transform = np.linalg.solve(matrix(spaces[target]), matrix(spaces[primaries]))
     out = np.frombuffer(raw, dtype=np.uint8).reshape((-1, 4)).copy()
     samples = out[:, :3] / 255
     linear = np.where(samples <= 0.04045, samples / 12.92, ((samples + 0.055) / 1.055) ** 2.4)
@@ -96,6 +96,25 @@ def managed_nclx(raw, primaries):
     srgb = np.where(rgb <= 0.0031308, rgb * 12.92, 1.055 * rgb ** (1/2.4) - 0.055)
     out[:, :3] = np.rint(srgb * 255)
     return out.tobytes()
+
+
+def display_cases(args, temp, samples):
+    for name in ('tests/data/rainbow-451x461.heic', 'tests/data/with-alpha-512x512.heic',
+                 'display-p3-10bit.heic'):
+        path = samples[name]
+        w, h, raw = reference(args.reference, path)
+        pixels = managed_icc(path, w, h, raw)
+        yield 'icc-' + Path(name).stem, path, w, h, pixels
+
+    data = (args.fixtures / 'vfr8.heic').read_bytes()
+    tag = b'nclx\x00\x01\x00\x0d\x00\x06\x80'
+    require(data.count(tag) >= 1, 'expected BT.709/sRGB cover')
+    for p in (1, 9, 12):
+        path = temp / f'nclx-{p}.heic'
+        path.write_bytes(data.replace(tag, tag[:5] + bytes([p]) + tag[6:], 1))
+        w, h, raw = reference(args.reference, path)
+        pixels = managed_nclx(raw, p)
+        yield f'nclx-{p}', path, w, h, pixels
 
 
 def prepare_tasks(args, temp):
@@ -125,22 +144,8 @@ def prepare_tasks(args, temp):
             add(case['name'] + '-' + color, path, frames, movie=True, color=color)
     require(len(tasks) == 8, 'expected four animation fixtures')
     samples = {s['path']: p for s, p in prepare(manifest(), args.data, fetch=False)}
-    for name in ('tests/data/rainbow-451x461.heic', 'tests/data/with-alpha-512x512.heic',
-                 'display-p3-10bit.heic'):
-        path = samples[name]
-        w, h, raw = reference(args.reference, path)
-        pixels = managed_icc(path, w, h, raw)
-        add('icc-' + Path(name).stem, path, [expected(w, h, pixels)], pixels=pixels)
-
-    data = (args.fixtures / 'vfr8.heic').read_bytes()
-    tag = b'nclx\x00\x01\x00\x0d\x00\x06\x80'
-    require(data.count(tag) >= 1, 'expected BT.709/sRGB cover')
-    for p in (1, 9, 12):
-        path = temp / f'nclx-{p}.heic'
-        path.write_bytes(data.replace(tag, tag[:5] + bytes([p]) + tag[6:], 1))
-        w, h, raw = reference(args.reference, path)
-        pixels = managed_nclx(raw, p)
-        add(f'nclx-{p}', path, [expected(w, h, pixels)], pixels=pixels)
+    for name, path, w, h, pixels in display_cases(args, temp, samples):
+        add(name, path, [expected(w, h, pixels)], pixels=pixels)
     add('pq10', args.fixtures / 'pq10.heic', error='unsupported-container')
     add('unspecified', args.fixtures / 'example.heic', error='unsupported-container')
 

@@ -67,6 +67,11 @@ fn p223_forward_independent_coverage_and_packet_writer() {
         )
         .unwrap();
     let verify = |file: &[u8], prem: bool| {
+        let index = ImageIndex::parse(file).unwrap();
+        assert!(index.derived_primary_with_alpha().is_err());
+        let (_, mask, flag) = index.derived_primary_graphs().unwrap();
+        assert_eq!(mask.unwrap().root().display_size, (A as u32, B as u32));
+        assert_eq!(flag, prem);
         let out = decode_rgba(file).unwrap();
         assert_eq!(
             (out.width, out.height, out.premultiplied),
