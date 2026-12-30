@@ -3,6 +3,7 @@
 # Standalone comparison only. The supported release stays on 3.3.0.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
+probe=$PWD/tools/compatibility/vvc_neon.py
 work=${VVC_PREVIEW:-$PWD/target/conditional-deps/preview}
 mkdir -p "$work"
 cd "$work"
@@ -21,3 +22,10 @@ cmake --build vvdec-build --target install --parallel "${JOBS:-3}"
 test -x deps/bin/vvdecapp
 test -f deps/lib/libvvdec.so.3
 printf '%s\n' "$rev" > deps/revision
+# Keep a separately linked, diagnostic-only copy outside the normal libdir.
+if [[ $(uname -m) == aarch64 ]]; then
+    python3 "$probe" instrument
+    cmake --build vvdec-build --target vvdec --parallel "${JOBS:-3}"
+    cp -L vvdec/lib/release-shared/libvvdec.so deps/diagnostic/libvvdec.so.3
+    ! cmp -s deps/diagnostic/libvvdec.so.3 deps/lib/libvvdec.so.3 || exit 1
+fi

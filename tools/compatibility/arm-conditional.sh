@@ -55,6 +55,13 @@ elif [[ $1 == test ]]; then
     CONDITIONAL_FETCH=1 bash tools/compatibility/conditional.sh
     if [[ -n ${VVC_PREVIEW:-} ]]; then
         python3 tools/compatibility/vvc_dispatch.py
+        python3 tools/compatibility/vvc_neon.py check
+        VVC_EXPECT_VERSION=3.4.0-dev \
+            LD_LIBRARY_PATH="$VVC_PREVIEW/deps/lib:$LD_LIBRARY_PATH" \
+            VVC_PLANE_COMPARISON="$VVC_VECTOR_DIR/../vvc-preview.csv" \
+            cargo test --offline --locked -p heif-vvc --all-features --test parameters -- \
+                upstream_p1111_vvc_parameters --ignored
+        cmp "$VVC_VECTOR_DIR/../vvc-preview.csv" docs/p219/vvc-planes-aarch64.csv
     fi
     bash benchmarks/sequence/p216/run.sh target/conditional/p216
     P223_REPORT=target/conditional/p223 bash benchmarks/sequence/p223/run.sh --fetch

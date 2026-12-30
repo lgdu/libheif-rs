@@ -150,17 +150,20 @@ mod native {
         let _guard = LOCK.lock().unwrap();
         let reference =
             fs::canonicalize(env::var_os("VVC_REFERENCE").expect("VVC_REFERENCE")).unwrap();
+        let version = heif_vvc::decoder_info(DecoderBackend::Vvdec)
+            .unwrap()
+            .version;
+        if let Ok(expected) = env::var("VVC_EXPECT_VERSION") {
+            assert_eq!(version, expected, "check the VVdeC runtime search path");
+        }
         let scalar = if (cfg!(target_arch = "aarch64")
             || env::var_os("VVC_PLANE_COMPARISON").is_some())
-            && heif_vvc::decoder_info(DecoderBackend::Vvdec)
-                .unwrap()
-                .version
-                == "3.3.0"
+            && matches!(version, "3.3.0" | "3.4.0-dev")
         {
             Some(
                 fs::canonicalize(
                     env::var_os("VVC_SCALAR_REFERENCE")
-                        .expect("VVdeC 3.3.0 on ARM64 requires a scalar control"),
+                        .expect("VVdeC on ARM64 requires a scalar control"),
                 )
                 .unwrap(),
             )

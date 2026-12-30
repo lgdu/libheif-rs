@@ -173,10 +173,12 @@ struct Decoder {
     if (!ff) {
       vvdecParams params;
       vvdec_params_default(&params);
-#if defined(__aarch64__)
-      // VVdeC 3.3.0's ARM SIMD path disagrees with both its scalar path
-      // and FFmpeg on 8/10-bit VVC pictures. Keep other versions on auto.
-      if (std::strcmp(vvdec_get_version(), "3.3.0") == 0) {
+#if defined(__aarch64__) || defined(_M_ARM64)
+      // These ARM64 builds disagree with scalar and FFmpeg even when
+      // called directly. See tools/compatibility/vvc_dispatch.py.
+      const char* version = vvdec_get_version();
+      if (std::strcmp(version, "3.3.0") == 0 ||
+          std::strcmp(version, "3.4.0-dev") == 0) {
         params.simd = VVDEC_SIMD_SCALAR;
       }
 #endif
