@@ -59,6 +59,22 @@ def codes(values):
     return [round(65535 * max(0., min(1., v))) for v in values]
 
 
+# Matrix and sampled TRCs from icc-profiles-free. Never upload the profiles.
+DISPLAYS = ("sRGB", "compatibleWithAdobeRGB1998", "LStar-RGB", "CineonLog_M",
+            "CineonLog_M_Knee_10", "CineonLog_M_Knee_20", "CineonLog_M_Knee_30", "CineonLog_M_Knee_60")
+
+
+def displays(work):
+    samples = struct.unpack("<5184H", (work / "display.bin").read_bytes())
+    for index, label in enumerate(DISPLAYS):
+        for intent in range(3):
+            expected, version = lcms(samples, work / f"display-{index}.icc", intent, False)
+            actual = struct.unpack("<5184H", (work / f"display-{index}-{intent}.bin").read_bytes())
+            errors = [abs(a - b) for a, b in zip(actual, codes(expected), strict=True)]
+            yield (f"Little CMS {version}", label, "display", intent, len(errors)//3,
+                   max(errors), "", "", "")
+
+
 def probes(work):
     samples = struct.unpack("<384H", (work / "samples.bin").read_bytes())
     for label in ["xyz8", "xyz16", "lab8", "lab16"]:
@@ -109,13 +125,18 @@ def main():
     ap.add_argument("--prefix", type=Path, required=True, help="libheif 1.23.7 prefix")
     ap.add_argument("--rust", type=Path, required=True, help="libheif-rs shared library")
     ap.add_argument("--output", type=Path, required=True)
+    ap.add_argument("--profiles", type=Path, default=Path("/usr/share/color/icc"),
+                    help="directory from icc-profiles-free")
     args = ap.parse_args()
     with tempfile.TemporaryDirectory() as tmp:
         work = Path(tmp).resolve()
+        for i, label in enumerate(DISPLAYS):
+            (work / f"display-{i}.icc").write_bytes((args.profiles / f"{label}.icc").read_bytes())
         subprocess.run(["cargo", "test", "--locked", "-p", "heif-avif", "-p", "heif-heic",
                         "--features", "encode", "--lib", "p214"], check=True,
                        env=dict(os.environ, HEIF_P214_ICC_OUTPUT=str(work)))
         rows = list(probes(work))
+        rows.extend(displays(work))
         require(max(row[5] for row in rows) <= 4, f"RGB16 error exceeds tolerance: {rows}")
         rows.extend(compare(work, args))
     with args.output.open("w", newline="") as f:

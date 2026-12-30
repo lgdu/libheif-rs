@@ -9,7 +9,7 @@ import shutil
 
 DOCS = Path(__file__).resolve().parents[2] / "docs"
 ARCHES = ("aarch64", "x86_64")
-P21 = {"collections": 8, "extents": 12, "prefixes": 50, "runtime": 23, "tiles": 12, "icc": 32}
+P21 = {"collections": 8, "extents": 12, "prefixes": 50, "runtime": 23, "tiles": 12, "icc": 56}
 
 
 def read(path):
@@ -26,9 +26,10 @@ def validate_pair(name, first, second):
     for a, b in zip(first, second, strict=True):
         if name == "icc" and a["reference"].startswith("Little CMS "):
             # A library version and last-bit rounding are host properties.
+            pixels = 1728 if a.get("direction_or_format") == "display" else 128
             for row in (a, b):
                 if not row["reference"].startswith("Little CMS ") or not (
-                        0 <= int(row["max_delta_rgb16"]) <= 4 and int(row["pixels"]) == 128):
+                        0 <= int(row["max_delta_rgb16"]) <= 4 and int(row["pixels"]) == pixels):
                     raise ValueError(f"unexpected ICC result {row}")
             for field in ("reference", "max_delta_rgb16"):
                 a = {k: v for k, v in a.items() if k != field}

@@ -20,36 +20,51 @@ fn transform(m: Mat3, [r, g, b]: [f64; 3]) -> [f64; 3] {
     m.map(|[x, y, z]| r * x + g * y + b * z)
 }
 
-impl Curve<'_> {
-    // Invert a monotone shaper. On an interior plateau choose the first
-    // matching code, preserving black and white at the two endpoints.
+// Device shapers keep analytic curves in their original form. Only sampled
+// curves store the inverse, computed once when the display target is built.
+#[derive(Debug)]
+struct Shaper<'a>(Curve<'a>);
+
+impl<'a> Shaper<'a> {
+    fn new(curve: Curve<'a>) -> Self {
+        let Curve::Samples(table) = curve else {
+            return Self(curve);
+        };
+        // Match the 4096-node inverse used by Little CMS for matrix profiles.
+        // The forward curve is monotone. Advancing past *equal* knots picks
+        // the last device code on a plateau, notably the actual black level
+        // of log profiles. Walk both tables in one pass, O(n + N).
+        const N: usize = 4096;
+        let n = table.len() / 2;
+        let sample = |i| f64::from(short(&table[2 * i..]));
+        let mut inverse = Vec::with_capacity(2 * N);
+        let mut hi = 0;
+        for i in 0..N {
+            let y = i as f64 * 65535. / (N - 1) as f64;
+            while hi < n && sample(hi) <= y {
+                hi += 1;
+            }
+            let x = if hi == 0 {
+                0.
+            } else if hi == n {
+                1.
+            } else {
+                let a = sample(hi - 1);
+                ((hi - 1) as f64 + (y - a) / (sample(hi) - a)) / (n - 1) as f64
+            };
+            inverse.extend_from_slice(&((x * 65535.).round() as u16).to_be_bytes());
+        }
+        Self(Curve::Samples(inverse.into()))
+    }
+
     fn encode(&self, value: f64) -> f64 {
         let y = value.clamp(0., 1.);
-        match self {
-            Self::Linear => y,
-            Self::Gamma(g) => y.powf(1. / g),
-            Self::Samples(table) => {
-                let n = table.len() / 2;
-                let sample = |i| f64::from(short(&table[2 * i..]));
-                let target = y * 65535.;
-                if target <= sample(0) {
-                    return 0.;
-                }
-                if target >= sample(n - 1) {
-                    return 1.;
-                }
-                let (mut lo, mut hi) = (0, n - 1);
-                while hi > lo + 1 {
-                    let mid = (lo + hi) / 2;
-                    if sample(mid) < target {
-                        lo = mid;
-                    } else {
-                        hi = mid;
-                    }
-                }
-                (lo as f64 + (target - sample(lo)) / (sample(hi) - sample(lo))) / (n - 1) as f64
-            }
-            Self::Parametric(kind, [g, a, b, c, d, e, f]) => {
+        match &self.0 {
+            Curve::Linear => y,
+            Curve::Gamma(g) => y.powf(1. / g),
+            // Sampled display curves interpolate at 16-bit input codes.
+            Curve::Samples(_) => self.0.evaluate((y * 65535.).round() / 65535.),
+            Curve::Parametric(kind, [g, a, b, c, d, e, f]) => {
                 let power = |v: f64| (v.max(0.).powf(1. / g) - b) / a;
                 match kind {
                     0 => y.powf(1. / g),
@@ -66,14 +81,14 @@ impl Curve<'_> {
 }
 
 /// A reusable RGB display transform for [HdrImage::to_icc16]. Matrix profiles
-/// borrow sampled TRCs from the supplied ICC bytes. LUT profiles use the
+/// precompute sampled inverse TRCs. LUT profiles use the
 /// selected B2A table, including the gamut mapping supplied by that table.
 #[derive(Debug)]
 pub struct IccTarget<'a>(Target<'a>);
 
 #[derive(Debug)]
 enum Target<'a> {
-    Matrix(Mat3, Box<[Curve<'a>; 3]>),
+    Matrix(Mat3, Box<[Shaper<'a>; 3]>),
     Lut(Box<Pipeline>),
 }
 
@@ -126,7 +141,7 @@ impl<'a> IccTarget<'a> {
         }
         Ok(Self(Target::Matrix(
             inverse(m).ok_or(err)?,
-            Box::new(curves),
+            Box::new(curves.map(Shaper::new)),
         )))
     }
 
@@ -191,28 +206,57 @@ mod tests {
     use super::*;
 
     #[test]
-    fn p214_target_inverts_gamma_knots_and_all_parametric_kinds() {
-        let knots = [0u16, 1024, 45000, 65535].map(u16::to_be_bytes).concat();
+    fn p214_target_inverts_gamma_and_all_parametric_kinds() {
         for c in [
             Curve::Linear,
             Curve::Gamma(1.8),
-            Curve::Samples(knots.as_slice().into()),
             Curve::Parametric(0, [2., 1., 0., 0., 0., 0., 0.]),
             Curve::Parametric(1, [2., 1., -0.25, 0., 0., 0., 0.]),
             Curve::Parametric(2, [2., 1., -0.25, 0.125, 0., 0., 0.]),
             Curve::Parametric(3, [2., 1., 0., 0.25, 0.25, 0., 0.]),
             Curve::Parametric(4, [2., 0.5, 0., 0.0625, 0.25, 0.125, 0.125]),
         ] {
+            let shaper = Shaper::new(c);
             for i in 0..=4096 {
                 let x = i as f64 / 4096.;
-                let y = c.linear(x);
-                assert!((c.linear(c.encode(y)) - y).abs() < 1e-12);
+                let y = shaper.0.linear(x);
+                assert!((shaper.0.linear(shaper.encode(y)) - y).abs() < 1e-12);
             }
         }
-        let plateau = [0u16, 12000, 12000, 65535].map(u16::to_be_bytes).concat();
-        let c = Curve::Samples(plateau.into());
-        assert_eq!(c.encode(12000. / 65535.), 1. / 3.);
-        assert_eq!(c.encode(-0.5), 0.);
-        assert_eq!(c.encode(1.5), 1.);
+    }
+
+    #[test]
+    fn p214_sampled_display_black_white_and_interior_plateaus() {
+        // cmsReverseToneCurve + cmsEvalToneCurveFloat, Little CMS 2.16.
+        // Include values between the 4096 inverse knots, not just endpoints.
+        let check = |knots: &[u16], probes: &[(u16, u16)]| {
+            let table: Vec<u8> = knots.iter().flat_map(|v| v.to_be_bytes()).collect();
+            let shaper = Shaper::new(Curve::Samples(table.into()));
+            for &(code, expected) in probes {
+                let actual = (shaper.encode(f64::from(code) / 65535.) * 65535.).round() as u16;
+                assert!(
+                    actual.abs_diff(expected) <= 1,
+                    "{code}: {actual} vs {expected}"
+                );
+            }
+        };
+        check(
+            &[0, 0, 32768, 65535, 65535],
+            &[
+                (0, 16384),
+                (16, 16392),
+                (32768, 32767),
+                (65528, 58365),
+                (65535, 65535),
+            ],
+        );
+        check(
+            &[0, 21845, 21845, 65535],
+            &[(21844, 42324), (21845, 43690), (21846, 43690)],
+        );
+        check(
+            &[0, 1024, 45000, 65535],
+            &[(1, 21), (1024, 21840), (1025, 21845), (45000, 43691)],
+        );
     }
 }

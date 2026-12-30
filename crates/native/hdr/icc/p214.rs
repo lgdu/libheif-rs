@@ -38,6 +38,44 @@ fn rendering_intent_and_both_lut_directions() {
         }
     };
     write("samples.bin", &frame.rgb16_le);
+    if let Some(root) = &dir {
+        // The external probe supplies the installed matrix/TRC profiles,
+        // including sampled curves with an extended black plateau.
+        if root.join("display-0.icc").is_file() {
+            let levels = [
+                0, 1, 128, 512, 1024, 2193, 4096, 8191, 16384, 32768, 49152, 65535,
+            ];
+            let mut colours = Vec::new();
+            for r in levels {
+                for g in levels {
+                    for b in levels {
+                        colours.extend([r, g, b]);
+                    }
+                }
+            }
+            let chart = image(&colours, 1.);
+            write("display.bin", &chart.rgb16_le);
+            for index in 0..8 {
+                let profile = std::fs::read(root.join(format!("display-{index}.icc"))).unwrap();
+                for (i, intent) in [Perceptual, RelativeColorimetric, Saturation]
+                    .into_iter()
+                    .enumerate()
+                {
+                    let target = IccTarget::from_profile(&profile, intent).unwrap();
+                    let values = chart
+                        .to_icc16(HdrPrimaries::Bt2020, &target, SdrToneMap::Clip, 1.)
+                        .unwrap();
+                    write(
+                        &format!("display-{index}-{i}.bin"),
+                        &values
+                            .into_iter()
+                            .flat_map(u16::to_le_bytes)
+                            .collect::<Vec<_>>(),
+                    );
+                }
+            }
+        }
+    }
     for (label, lab, wide) in [
         ("xyz8", false, false),
         ("xyz16", false, true),

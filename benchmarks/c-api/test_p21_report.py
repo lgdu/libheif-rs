@@ -21,6 +21,10 @@ class P21Report(unittest.TestCase):
                        dict(reference="libheif")):
             with self.subTest(change=change), self.assertRaises(ValueError):
                 report.validate_pair("icc", [first] * n, [dict(second, **change)] * n)
+        display = dict(first, direction_or_format="display", pixels="1728")
+        report.validate_pair("icc", [display] * n, [display] * n)
+        with self.assertRaises(ValueError):
+            report.validate_pair("icc", [display] * n, [dict(display, pixels="128")] * n)
         original = dict(first, reference="libheif")
         with self.assertRaises(ValueError):
             report.validate_pair("icc", [original] * n, [dict(original, max_delta_rgb16="1")] * n)

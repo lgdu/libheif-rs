@@ -40,7 +40,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends build-essential binutils cmake pkg-config curl git python3 python3-pil python3-numpy ffmpeg \
             libaom-dev libdav1d-dev libx265-dev libssl-dev libbrotli-dev zlib1g-dev libnuma-dev \
-            libjpeg-dev libpng-dev liblcms2-2 libwebp-dev libtiff-dev libsdl2-dev
+            libjpeg-dev libpng-dev liblcms2-2 icc-profiles-free libwebp-dev libtiff-dev libsdl2-dev
           python3 -m pip install --no-deps --require-hashes --target target/compat-tools -r tools/compatibility/requirements.txt
           echo "PYTHONPATH=$PWD/target/compat-tools" >> "$GITHUB_ENV"
           node_include="$(dirname "$(dirname "$(realpath "$(command -v node)")")")/include/node"
