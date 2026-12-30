@@ -40,7 +40,13 @@ int main(int argc, char **argv) {
     assert(argc == 5 && sizeof(CGFloat) == sizeof(double));
     CGColorSpaceRef linear = CGColorSpaceCreateWithName(kCGColorSpaceExtendedLinearITUR_2020);
     CGColorSpaceRef device = space(argv[1], argv[2]);
-    assert(device && linear && CGColorSpaceGetNumberOfComponents(device) == 3);
+    assert(linear);
+    if (!device) {
+        // Distinguish a system refusal to import ICC data from a conversion error.
+        CGColorSpaceRelease(linear);
+        return 77;
+    }
+    assert(CGColorSpaceGetNumberOfComponents(device) == 3);
     CGColorRenderingIntent intent = strcmp(argv[3], "1") == 0 ? kCGRenderingIntentRelativeColorimetric
                                                               : kCGRenderingIntentAbsoluteColorimetric;
     int from = strcmp(argv[4], "source") == 0;

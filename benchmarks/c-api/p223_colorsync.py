@@ -40,7 +40,10 @@ def compare(work, label, profile, style, intent, mode):
     tests = list(probes(mode))
     cmd = [work / "colorsync", profile, style, str(intent), mode]
     data = b"".join(struct.pack("<3d", *floating(mode, p)) for _, p in tests)
-    ref = subprocess.run(cmd, input=data, stdout=subprocess.PIPE, check=True, timeout=45).stdout
+    system = subprocess.run(cmd, input=data, stdout=subprocess.PIPE, timeout=45)
+    if system.returncode != 77 or label not in ("D7", "D7-v3-no-id"):
+        system.check_returncode()
+    ref = system.stdout
     cmd = [work / "device", profile, str(intent), mode]
     data = b"".join(struct.pack("<3H", *p) for _, p in tests)
     rust = subprocess.run(cmd, input=data, stdout=subprocess.PIPE, check=True, timeout=45).stdout
@@ -48,7 +51,12 @@ def compare(work, label, profile, style, intent, mode):
     profile_version = profile.read_bytes()[8]
     first = list(struct.iter_unpack("<3d", ref))
     second = list(struct.iter_unpack("<3d" if source else "<3H", rust))
-    require(len(first) == len(second) == len(tests), "result count")
+    require(len(second) == len(tests), "Rust result count")
+    if system.returncode == 77:
+        require(not first and profile_version == 3, "unexpected rejected profile")
+        yield [label, profile_version, intent, mode, "system-rejected", 0, "", "", "", "", ""]
+        return
+    require(len(first) == len(tests), "ColorSync result count")
     rows = {}
 
     def code(x):
@@ -92,13 +100,31 @@ def main():
         (label, path, "file") for label, kind, path in inputs(work / "icc", True) if kind == "matrix"
     )
     require(len(devices) == 6, "matrix profile set")
+    # D7 declares version 3.4. Keep its original bytes, then control for the
+    # profile ID and version independently. No test changes production input.
+    original = next(path.read_bytes() for label, path, _ in devices if label == "D7")
+    require(original[8:12] == bytes([3, 0x40, 0, 0]), "D7 version")
+    for version in (3, 2):
+        label = f"D7-v{version}-no-id"
+        control = work / (label + ".icc")
+        data = bytearray(original)
+        data[84:100] = bytes(16)
+        data[8] = version
+        control.write_bytes(data)
+        devices.append((label, control, "file"))
     results = []
     for d, (intent, mode) in product(
         devices, product((1, 3), ("source", "display", "hdr-clip", "hdr-shoulder"))
     ):
         records = list(compare(work, *d, intent, mode))
         results.extend(records)
-        print(d[0], intent, mode, max(row[7] for row in records), flush=True)
+        print(
+            d[0],
+            intent,
+            mode,
+            max(row[7] for row in records) if records[0][5] else records[0][4],
+            flush=True,
+        )
     with (work.parent / "p223-colorsync.csv").open("w", newline="") as f:
         w = csv.writer(f, lineterminator="\n")
         w.writerow(
