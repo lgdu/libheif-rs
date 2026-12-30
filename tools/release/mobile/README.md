@@ -102,3 +102,27 @@ Keep the SDK notices and comply with LGPL-3.0-or-later when redistributing the c
 The default build pins the core to `v0.2.0`. In a Git checkout, use a fresh `MOBILE_WORK` and set `MOBILE_CORE=checkout` to run the same consumers against the committed HEAD with the pinned codec dependencies. Offline source bundles only support the release build.
 
 Select `candidate` in either manual mobile workflow to build `mobile-android-candidate` or `mobile-ios-candidate`. These artifacts are excluded from release staging. Check `META-INF/libheif-rs/COMMIT` in the AAR or the root `COMMIT` in the XCFramework for the actual core revision.
+
+### Cancelling a decode
+
+Keep exactly one AAR in the Android example's `libs/` directory, with its original filename. For `libheif-rs-0.2.0-android.aar`, Gradle picks an adapter that checks for cancellation before and after the call. The development AAR also supports `Heif.decode(bytes, signal)` with a fresh `android.os.CancellationSignal`. The method owns its cancel listener for the duration of the call and throws `OperationCanceledException` on cancellation.
+
+With the Swift wrapper in the checkout, pass a new `HeifReader.Cancellation()` to `HeifReader.decode(data, cancellation: token)`. Call `token.cancel()` from another thread to request a `CancellationError`. On both platforms use a separate token for each request and discard stale results. Native cancellation is cooperative between tiles. A codec call in progress may finish first.
+
+### Replaying on a dedicated device
+
+From `tools/release/mobile` in a full clone, follow the toolchain instructions above. Use a fresh `MOBILE_WORK` per platform and export `MOBILE_CORE=checkout` before building. The test apps include a digest-checked public 8064 × 6048 HEIC. Keep these test apps local.
+
+On an empty Android test device, enable USB debugging and specify the serial. The last command launches the test app, sends Home and brings the app back to the foreground.
+
+```sh
+bash android/build.sh
+bash android/consumer.sh
+bash android/native.sh "${SERIAL:?set a test device serial}"
+adb -s "$SERIAL" install -t "$MOBILE_WORK/test.apk"
+bash android/lifecycle.sh "$SERIAL"
+```
+
+On iOS, optionally set the bundle ID prefix in `HEIF_PROBE_ID` before running `bash ios/build.sh`. It creates and disposes of its own simulator. The device test bundles at `$MOBILE_WORK/consumer/{static,dynamic}/aarch64-apple-ios/Probe.app` have the ID suffixes `.static` and `.dynamic`. Use matching local provisioning profiles, entitlements and a development signing identity to sign and install on a registered device. Sign the embedded dynamic framework first. The generated ad hoc signatures alone cannot install the apps on a phone.
+
+Launch each app, wait for `ready`, background it and bring it back. Check the displayed photo and the sandbox file `Documents/events.txt`. Expect `ready`, `background`, `cancelled`, `native 192 100fa22a39ccee22`, then `resumed 8064x6048 100fa22a39ccee22`. Record the device model, OS, linkage and outcome separately from build and simulator results.

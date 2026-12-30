@@ -71,3 +71,27 @@ Kotlin 和 Swift 示例读取 8 位主图，限制为 128 MiB 输入和 6400 万
 默认构建仍固定在 `v0.2.0`。在完整 Git 仓库中使用新的 `MOBILE_WORK` 目录，设置 `MOBILE_CORE=checkout`，可用当前 HEAD 的已提交源码和相同的编解码器依赖验证示例。离线源码包只支持固定版本。
 
 手动运行 Android 或 iOS 工作流时可勾选 `candidate`。验证产物名为 `mobile-android-candidate` 和 `mobile-ios-candidate`，不供发布流程取用。AAR 的 `META-INF/libheif-rs/COMMIT` 和 XCFramework 根目录的 `COMMIT` 标明实际核心提交。
+
+### 取消一次解码
+
+仓库版示例仍可配合上面的 v0.2.0 下载使用。Android 示例的 `libs/` 里只放一个 AAR 并保留原文件名。Gradle 为 `libheif-rs-0.2.0-android.aar` 选择只在调用前后检查取消的适配器。开发版 AAR 另外提供 `Heif.decode(bytes, signal)`，传入新的 `android.os.CancellationSignal`。该调用独占信号的监听器，取消会抛出 `OperationCanceledException`。
+
+使用仓库里的 Swift 封装时，创建 `HeifReader.Cancellation()` 并传给 `HeifReader.decode(data, cancellation: token)`。从其他线程调用 `token.cancel()`，解码会抛出 `CancellationError`。两端均应每次解码使用新令牌，拒绝显示过期请求的结果。原生取消会在图块之间检查，正在执行的单次编解码器调用可能先完成。
+
+### 在专用测试机上复核
+
+在完整仓库的 `tools/release/mobile` 目录按上面的工具链要求构建，每个平台设置单独的 `MOBILE_WORK`，并在构建前导出 `MOBILE_CORE=checkout`。测试读入校验过的公开 8064 × 6048 HEIC，调试应用会携带这份样本。不要分发测试应用或将它当作 SDK。
+
+Android 使用空白测试机，需允许 USB 调试并指定序列号。最后一条命令会启动测试应用、按 Home 键并返回前台。
+
+```sh
+bash android/build.sh
+bash android/consumer.sh
+bash android/native.sh "${SERIAL:?请指定测试设备}"
+adb -s "$SERIAL" install -t "$MOBILE_WORK/test.apk"
+bash android/lifecycle.sh "$SERIAL"
+```
+
+iOS 运行 `bash ios/build.sh`，可预先指定 `HEIF_PROBE_ID` 作为测试包名前缀。测试只创建并清理自己的临时模拟器。真机测试包位于 `$MOBILE_WORK/consumer/{static,dynamic}/aarch64-apple-ios/Probe.app`，两个包名分别带有 `.static` 和 `.dynamic` 后缀。开发者须使用本地匹配的描述文件、授权和签名身份签名并安装到已登记设备，动态包先签内嵌框架。脚本生成的临时签名不能直接安装到手机。
+
+分别启动两个包，等显示 `ready` 后退到后台，再返回应用。检查照片和沙盒 `Documents/events.txt`，事件应依次为 `ready`、`background`、`cancelled`、`native 192 100fa22a39ccee22`、`resumed 8064x6048 100fa22a39ccee22`。记录设备型号、系统版本、库形式和结果即可。编译和模拟器成功不能替代真机记录。

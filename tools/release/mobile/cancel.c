@@ -26,8 +26,11 @@ static void check(heif_error err) {
         exit(1);
     }
 }
-int main(int argc, char **argv) {
-    assert(argc == 2);
+#ifdef HEIF_EMBED_PROBE
+#include "ios/GridProbe.h"
+#endif
+
+int heif_probe_cancel(const char *path) {
     check(heif_init(NULL));
     heif_context *ctx = heif_context_alloc();
     heif_decoding_options *o = heif_decoding_options_alloc();
@@ -35,7 +38,7 @@ int main(int argc, char **argv) {
     // A single grid worker guarantees callback order and lets us confirm
     // that work began and later tiles did not run.
     heif_context_set_max_decoding_threads(ctx, 0);
-    check(heif_context_read_from_file(ctx, argv[1], NULL));
+    check(heif_context_read_from_file(ctx, path, NULL));
     heif_image_handle *h = NULL;
     check(heif_context_get_primary_image_handle(ctx, &h));
     heif_image *image = NULL;
@@ -68,5 +71,14 @@ int main(int argc, char **argv) {
     heif_decoding_options_free(o);
     heif_context_free(ctx);
     heif_deinit();
-    return 0;
+    return hash == UINT64_C(0x100fa22a39ccee22) && retry.completed == 192 && retry.polls == 192
+               ? 0
+               : 1;
 }
+
+#ifndef HEIF_EMBED_PROBE
+int main(int argc, char **argv) {
+    assert(argc == 2);
+    return heif_probe_cancel(argv[1]);
+}
+#endif

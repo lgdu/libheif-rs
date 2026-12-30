@@ -37,8 +37,13 @@ for target in aarch64-apple-ios aarch64-apple-ios-sim x86_64-apple-ios; do
         if [[ $form == dynamic ]]; then
             swift=(-F "$folder" -framework libheif -Xlinker -rpath -Xlinker @executable_path/Frameworks)
         fi
+        includes=(-F "$folder")
+        if [[ $form == static ]]; then includes=(-DLIBHEIF_STATIC_BUILD -I"$folder/Headers"); fi
+        "$CC" -std=c11 -O2 -DHEIF_EMBED_PROBE "${includes[@]}" -c "$here/cancel.c" -o "$dest/cancel.o"
+        "$CXX" -std=c++17 -O2 "${includes[@]}" -c "$here/ios/GridProbe.cc" -o "$dest/grid.o"
         xcrun swiftc -O -target "$triple" -sdk "$sdkpath" -module-cache-path "$dest/modules" \
-            "$here/ios/HeifReader.swift" "$here/ios/Lifecycle.swift" "${swift[@]}" -o "$dest/lifecycle"
+            -import-objc-header "$here/ios/GridProbe.h" "$here/ios/HeifReader.swift" "$here/ios/Lifecycle.swift" \
+            "$dest/cancel.o" "$dest/grid.o" -lc++ "${swift[@]}" -o "$dest/lifecycle"
         for app in c cpp roundtrip swift cancel lifecycle; do
             codesign --force --sign - --timestamp=none "$dest/$app"
             if [[ $form == static ]]; then
@@ -53,13 +58,17 @@ for target in aarch64-apple-ios aarch64-apple-ios-sim x86_64-apple-ios; do
         echo "$form $target C / C++ / Swift clients linked"
     done
 done
-udid=$(xcrun simctl list devices available -j | python3 -c '
+# Reuse an installed runtime, never the developer's simulator or its apps.
+pair=$(xcrun simctl list devices available -j | python3 -c '
 import json,sys
 devices = json.load(sys.stdin)["devices"]
-print(next(d["udid"] for k in sorted(devices, reverse=True) if "iOS-" in k
+print(next(d["deviceTypeIdentifier"]+" "+k for k in sorted(devices, reverse=True) if "iOS-" in k
            for d in devices[k] if d["name"].startswith("iPhone") and d["isAvailable"]))')
+read -r kind runtime <<<"$pair"
+udid=$(xcrun simctl create "heif-probe-$$" "$kind" "$runtime")
+[[ $udid =~ ^[0-9a-fA-F-]{36}$ ]] || exit 1
+trap 'xcrun simctl shutdown "$udid" || true; xcrun simctl delete "$udid"' EXIT
 xcrun simctl bootstatus "$udid" -b
-trap 'xcrun simctl shutdown "$udid" || true' EXIT
 heic=$upstream/examples/example.heic
 avif=$upstream/tests/data/clap_cropped_irot_imir.avif
 alpha=$upstream/tests/data/with-alpha-512x512.heic

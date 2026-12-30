@@ -67,6 +67,12 @@ final class Lifecycle: UIResponder, UIApplicationDelegate {
             queue.async {
                 let url = Bundle.main.url(forResource: "large", withExtension: "heic")!
                 let bytes = try! Data(contentsOf: url)
+                // Release each full-size native buffer before starting the next reader.
+                url.path.withCString { path in
+                    precondition(heif_probe_cancel(path) == 0)
+                    precondition(heif_probe_cpp(path) == 0)
+                }
+                DispatchQueue.main.async { self.record("native 192 100fa22a39ccee22") }
                 let image = try! HeifReader.decode(bytes, cancellation: HeifReader.Cancellation())
                 precondition(image.width == 8064 && image.height == 6048)
                 let rgba = image.dataProvider!.data!

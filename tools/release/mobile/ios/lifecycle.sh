@@ -12,12 +12,7 @@ xcrun simctl install "$udid" "$app"
 container=$(xcrun simctl get_app_container "$udid" "$id" data)
 events="$container/Documents/events.txt"
 # A unique bundle per form and a new simulator guarantee a fresh log.
-if [[ -s $events ]]; then
-    xcrun simctl uninstall "$udid" "$id"
-    xcrun simctl install "$udid" "$app"
-    container=$(xcrun simctl get_app_container "$udid" "$id" data)
-    events="$container/Documents/events.txt"
-fi
+test ! -s "$events"
 await_event() {
     for ((i=0;i<90;i++)); do
         if [[ -s $events ]] && grep -Fx "$1" "$events"; then return 0; fi
@@ -33,6 +28,6 @@ xcrun simctl launch "$udid" com.apple.Preferences
 await_event background
 xcrun simctl launch "$udid" "$id"
 await_event 'resumed 8064x6048 100fa22a39ccee22'
-printf '%s\n' ready background cancelled 'resumed 8064x6048 100fa22a39ccee22' |diff -u - "$events"
+printf '%s\n' ready background cancelled 'native 192 100fa22a39ccee22' 'resumed 8064x6048 100fa22a39ccee22' |diff -u - "$events"
 echo "UIKit $form cancellation and foreground recovery passed"
 xcrun simctl uninstall "$udid" "$id"
