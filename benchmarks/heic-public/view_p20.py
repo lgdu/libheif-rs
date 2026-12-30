@@ -130,6 +130,24 @@ def local_photos(path, rev):
     return rows
 
 
+def check_heic_pairs(records):
+    """Two Rust decoder choices must refer to one measured libheif baseline."""
+    pairs = {}
+    for row in records:
+        case = tuple(row[k] for k in ("runner", "arch", "sample", "cpus"))
+        pair = pairs.setdefault(case, {})
+        worker = row["worker"]
+        require(worker in ("rust", "same_codec") and worker not in pair, "duplicate HEIC worker")
+        pair[worker] = row
+    shared = ("bits", "width", "height", "rgb_sha256", "contexts", "self_clock",
+              "upstream_self_ns", "upstream_kib", "upstream_ns")
+    for case, pair in pairs.items():
+        require(len(pair) == 2, f"missing HEIC control for {case}")
+        for field in shared:
+            require(pair["rust"][field] == pair["same_codec"][field],
+                    f"different HEIC {field} for {case}")
+
+
 def collect(path=DATA, photos=None, revision=None):
     rows = []
     for prefix, table, group in PANELS:
@@ -137,7 +155,10 @@ def collect(path=DATA, photos=None, revision=None):
         require(Counter((b["runner"], b["arch"]) for b in builds) == Counter(MACHINES.keys()), "hosts")
         rev, = {b["revision"] for b in builds}
         require(re.fullmatch("[0-9a-f]{40}", rev), rev)
-        rows.extend(summary(r, group, rev) for r in read(path / f"{prefix}{table}.csv"))
+        records = read(path / f"{prefix}{table}.csv")
+        if group == "heic":
+            check_heic_pairs(records)
+        rows.extend(summary(r, group, rev) for r in records)
     require(Counter((r["group"], r["host"]) for r in rows)
             == {(p, h): n for p, n in PER_MACHINE.items() for h in MACHINES.values()}, "panel sizes")
     rows.extend(clients(path))

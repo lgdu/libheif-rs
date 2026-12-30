@@ -1,8 +1,10 @@
 # SPDX-License-Identifier: LGPL-3.0-or-later
+from pathlib import Path
+from tempfile import TemporaryDirectory
 import unittest
 
 from p20_layers import TRIALS, account, score
-from p20_report import aggregate, checked
+from p20_report import aggregate, checked, verify, write
 
 
 def clock(role):
@@ -25,6 +27,41 @@ def trials(n):
 
 
 class AppleLayers(unittest.TestCase):
+    def test_replay_export_without_images_or_codecs(self):
+        raw, details, summary = [], [], []
+        for n in (1, 4):
+            panel = []
+            for idx, name in enumerate(("P01", "P02")):
+                batch = trials(n)
+                if idx:
+                    batch = [batch[pos ^ 1] for pos in range(len(batch))]
+                info = dict(sample=name, cpus=n, width=8+idx, height=8)
+                raw.extend(dict(info, **t) for t in batch)
+                panel.append(dict(info, **score(batch, n)))
+            details.extend(panel)
+            summary.append(aggregate(panel))
+        with TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            for name, rows in (("decode", details), ("aggregate", summary), ("trials", raw)):
+                write(base / (name + ".csv"), rows)
+            self.assertEqual(verify(base), summary)
+            # Full elapsed time is slower in both panels. This is still a pass.
+            self.assertEqual([r["both_ok"] for r in summary], [2, 2])
+            for name, rows, edits in (("decode", details, {"memory_ok": 0}),
+                                      ("aggregate", summary, {"samples": 1}),
+                                      ("trials", raw, {"self_ns": 1}),
+                                      ("trials", raw, {"group": "D"}),
+                                      ("trials", raw, {"peak_kib": 900})):
+                with self.subTest(name=name, edits=edits), self.assertRaises(ValueError):
+                    write(base / (name + ".csv"), [dict(rows[0], **edits), *rows[1:]])
+                    verify(base)
+                write(base / (name + ".csv"), rows)
+            for changed in (raw[:-1], raw[2 * TRIALS:], raw[:2 * TRIALS] * 4,
+                            [dict(t, height=99) if t["cpus"] == 4 else t for t in raw]):
+                with self.assertRaises(ValueError):
+                    write(base / "trials.csv", changed)
+                    verify(base)
+
     def test_rebuild_anonymous_results_from_both_trial_files(self):
         checks = [dict(name="P01", width="8", height="8", headroom="2.5", layers_sha256="local")]
         raw = [dict(t, sample="P01", cpus=1, width=8, height=8) for t in trials(1)]

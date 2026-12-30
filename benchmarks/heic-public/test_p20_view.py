@@ -5,7 +5,7 @@ from pathlib import Path
 import tempfile
 import unittest
 
-from view_p20 import DATA, collect, local_photos, render, summary
+from view_p20 import DATA, check_heic_pairs, collect, local_photos, render, summary
 from p20_residency import ENGINES, SIZES, STAGES, check_stages
 
 
@@ -40,6 +40,21 @@ class P20Dashboard(unittest.TestCase):
         self.assertNotIn("@P20_DATA@", html)
         dataset = html.split('id="data">')[1].split("</script>")[0]
         self.assertEqual(json.loads(dataset), rows)
+
+    def test_comparing_heic_backends_requires_one_baseline_and_identical_pixels(self):
+        with (DATA / "heic-decode.csv").open() as f:
+            rows = list(csv.DictReader(f))
+        check_heic_pairs(reversed(rows))
+        a, b = rows[:2]
+        self.assertNotEqual(a["worker"], b["worker"])
+        check_heic_pairs([a, b])
+        for invalid in ([a], [b, b], [a, b, b], [a, dict(b, worker="other")]):
+            with self.assertRaises(ValueError):
+                check_heic_pairs(invalid)
+        for name in ("runner", "arch", "sample", "cpus", "bits", "width", "height", "rgb_sha256",
+                     "contexts", "self_clock", "upstream_self_ns", "upstream_kib", "upstream_ns"):
+            with self.subTest(field=name), self.assertRaisesRegex(ValueError, "HEIC"):
+                check_heic_pairs([a, dict(b, **{name: "changed"})])
 
     def test_residency_is_paired_and_kept_out_of_scores(self):
         panels = collect()

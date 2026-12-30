@@ -13,27 +13,41 @@ TRIAL_FIELDS = {"sample", "group", "cpus", "width", "height", "trial", "ns", "pe
                 "self_ns", "work_ns", "solo_ns", *FIELDS}
 
 
+def batch_result(values, idx, n):
+    """Recalculate one sample from paired layer and full-process measurements."""
+    key = f"P{idx+1:02}"
+    require(len(values) == 2 * TRIALS, "incomplete sample")
+    batch = []
+    for pos, fields in enumerate(values):
+        require(fields.keys() == TRIAL_FIELDS, "unexpected trial fields")
+        row = {k: v if k in ("sample", "group") else int(v) for k, v in fields.items()}
+        trial, offset = divmod(pos, 2)
+        require(row["group"] == ("AD", "DA")[(idx + trial) % 2][offset]
+                and row["trial"] == trial + 1, "unbalanced trial order")
+        require(row["sample"] == key and row["cpus"] == n, "mismatched sample")
+        batch.append(row)
+    dims = {k: batch[0][k] for k in ("width", "height")}
+    require(min(dims.values()) > 0 and all(dims.items() <= row.items() for row in batch),
+            "mismatched dimensions")
+    return dict(sample=key, cpus=n, **dims, **score(batch, n)), batch
+
+
 def checked(process, measured, checks, n):
     """Reconstruct medians from separate runs and verify the full-process pairings."""
     size = 2 * TRIALS
     require(checks and len(process) == len(measured) == len(checks) * size, "incomplete panel")
     output, raw = [], []
     for idx, check in enumerate(checks):
-        key = f"P{idx+1:02}"
-        require(check["name"] == key, "sample order")
-        dims = {k: int(check[k]) for k in ("width", "height")}
         subset = slice(idx * size, (idx + 1) * size)
-        batch = []
-        for full, values in zip(process[subset], measured[subset], strict=True):
-            require(values.keys() == TRIAL_FIELDS, "unexpected trial fields")
-            row = {k: v if k in ("sample", "group") else int(v) for k, v in values.items()}
-            require(row["sample"] == full["name"] == key and row["cpus"] == n
-                    and all(row[k] == v for k, v in dims.items()), "mismatched sample")
+        result, batch = batch_result(measured[subset], idx, n)
+        require(check["name"] == result["sample"]
+                and all(result[k] == int(check[k]) for k in ("width", "height")), "mismatched pixels")
+        for full, row in zip(process[subset], batch, strict=True):
+            require(row["sample"] == full["name"], "mismatched sample")
             require(row["trial"] == int(full["round"]) and row["group"] == full["group"]
                     and row["ns"] == int(full["ns"]) and row["peak_kib"] == int(full["peak_kib"]),
                     "mismatched process trial")
-            batch.append(row)
-        output.append(dict(sample=key, cpus=n, **dims, **score(batch, n)))
+        output.append(result)
         raw.extend(batch)
     return output, raw
 
@@ -53,6 +67,30 @@ def aggregate(rows):
     for key in ("self_ok", "memory_ok", "both_ok"):
         result[key] = sum(r[key] for r in rows)
     return result
+
+
+def verify(output):
+    """Replay anonymized CSVs. The original build and pixel checks still run in collect()."""
+    raw = read(output / "trials.csv")
+    size = 2 * TRIALS
+    samples, leftover = divmod(len(raw), 2 * size)
+    require(samples and not leftover, "incomplete CPU panels")
+    summaries, details = [], []
+    for block, n in enumerate((1, 4)):
+        rows = []
+        for idx in range(samples):
+            start = (block * samples + idx) * size
+            result, _ = batch_result(raw[start:start+size], idx, n)
+            if block:
+                require(all(result[k] == details[idx][k] for k in ("sample", "width", "height")),
+                        "sample changed across CPU budgets")
+            rows.append(result)
+        summaries.append(aggregate(rows))
+        details.extend(rows)
+    for name, rows in (("decode", details), ("aggregate", summaries)):
+        require(read(output / (name + ".csv")) ==
+                [{k: str(v) for k, v in row.items()} for row in rows], f"{name} changed")
+    return summaries
 
 
 def collect(work, output):
@@ -82,9 +120,13 @@ def collect(work, output):
     write(output / "aggregate.csv", summaries)
     write(output / "decode.csv", details)
     write(output / "trials.csv", raw)
+    return verify(output)
+
+
+def display(summaries):
     for r in summaries:
         print(f"{r['cpus']} CPU: {r['both_ok']}/{r['samples']} passed both, "
-              f"layers {r['self_speedup_geomean']}x, RSS -{r['saved_percent_geomean']}%, "
+              f"layers {r['self_speedup_geomean']}x, RSS saved {r['saved_percent_geomean']}%, "
               f"full {r['overall_speedup_geomean']}x")
 
 
@@ -92,8 +134,12 @@ if __name__ == "__main__":
     if not __debug__:
         raise SystemExit("run without -O to enable process checks")
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--work", type=Path, required=True)
-    parser.add_argument("--output", type=Path, required=True)
+    group = parser.add_mutually_exclusive_group(required=True)
+    group.add_argument("--work", type=Path, help="original local measurement directory")
+    group.add_argument("--verify", type=Path, help="recalculate the three exported CSVs without photos")
+    parser.add_argument("--output", type=Path, help="new report directory for --work")
     args = parser.parse_args()
+    if bool(args.work) != bool(args.output):
+        parser.error("use --work with --output or --verify alone")
     os.umask(0o077)
-    collect(args.work, args.output)
+    display(verify(args.verify) if args.verify else collect(args.work, args.output))

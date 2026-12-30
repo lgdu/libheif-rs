@@ -21,6 +21,13 @@ the input, decoder and complete output for the RSS measurement.
 The default view shows the Rust API for HEIC with libde265-rs, opaque AVIF
 and AVIF HDR. Separate views cover the same-decoder HEIC control, the
 fixed-bitstream HDR cross-check and applications calling the C ABI.
+Choose an HEIC row in either Rust view to see three measurements side
+by side. The first two use the same libde265 release with the original
+and Rust libraries. The third uses libheif-rs with libde265-rs. The
+report checks that the inputs, pixels, CPU budgets and reference trials
+match before pairing the results. The change between the two Rust
+measurements includes the effects of the decoder on the whole process.
+
 The [C11](reference_rgb.c) and [C++](reference.cc) clients each run an
 eight-image control and the 14 opaque images from the Rust tests. Select
 an SDK row to see how the other application performed on the same input.
