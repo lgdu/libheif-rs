@@ -151,3 +151,33 @@ fn p218_reject_ambiguous_transforms_without_silently_changing_pcs() {
         assert!(accepted(&p));
     }
 }
+
+#[test]
+fn p233_only_the_fixed_point_d50_code_has_exact_unit_scale() {
+    let mut data = linear_profile();
+    data[8] = 4;
+    let sample = |d: &[u8], intent| {
+        IccSource::from_profile(d, intent)
+            .unwrap()
+            .linear_bt2020([65535; 3])
+    };
+    assert_eq!(
+        sample(&data, AbsoluteColorimetric),
+        sample(&data, RelativeColorimetric)
+    );
+    let render = |d: &[u8], intent| {
+        let target = IccTarget::from_profile(d, intent).unwrap();
+        linear([32768, 49152, 65535])
+            .to_icc16(HdrPrimaries::Bt2020, &target, SdrToneMap::Clip, 1.)
+            .unwrap()
+    };
+    assert_eq!(
+        render(&data, AbsoluteColorimetric),
+        render(&data, RelativeColorimetric)
+    );
+    data[295] ^= 1;
+    assert_ne!(
+        sample(&data, AbsoluteColorimetric),
+        sample(&data, RelativeColorimetric)
+    );
+}

@@ -73,6 +73,15 @@ pub(super) fn media_scale(data: &[u8], p: &Profile<'_>, intent: IccIntent) -> Re
     }
     match data[8] {
         2 | 3 => Ok([1.; 3]),
+        // XYZ tags are s15Fixed16. The closest representable D50 must
+        // have exactly unit scale, including on the way back to a device.
+        4 if white
+            .iter()
+            .zip(WHITE)
+            .all(|(x, w)| (x - w).abs() <= 0.5 / 65536.) =>
+        {
+            Ok([1.; 3])
+        }
         4 => Ok(std::array::from_fn(|i| white[i] / WHITE[i])),
         _ => Err(Unsupported("ICC absolute intent version")),
     }

@@ -11,3 +11,5 @@ cargo build --locked --manifest-path benchmarks/heic-hdr/src/Cargo.toml --bin ic
     --target-dir "$work/cargo"
 cp "$work/cargo/debug/icc-device" "$work/device"
 python3 benchmarks/c-api/p223_colorsync.py "$work"
+python3 benchmarks/c-api/p233_white.py --worker "$work/device" --colorsync "$work/colorsync" \
+    --cache "$work/icc" --output target/apps/p233-white.csv

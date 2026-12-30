@@ -92,6 +92,7 @@ jobs:
             target/apps/plugins-*.csv
             target/apps/p222-*.csv
             target/apps/p223-colorsync.csv
+            target/apps/p233-white.csv
           if-no-files-found: error
           retention-days: 10
 
