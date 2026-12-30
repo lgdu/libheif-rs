@@ -23,6 +23,10 @@ import java.util.concurrent.TimeUnit
 class MainActivity : Activity() {
     private external fun sharedAvailable(): Boolean
     private external fun staticAvailable(): Boolean
+    private external fun checkGrid(image: Bitmap): Boolean
+    private var selected: Uri? = null
+    private var restoredGrid = false
+    private var displayedGrid = false
     private lateinit var photo: ImageView
     // Only the UI thread changes the current request. Serialize worker jobs so
     // a late codec call never overlaps a second large decoded bitmap.
@@ -57,17 +61,38 @@ class MainActivity : Activity() {
             addView(photo, LinearLayout.LayoutParams(-1, 0, 1f))
         })
         if (intent.getBooleanExtra("verify", false) && assets.list("")?.contains("test.heic") == true) {
-            worker.execute { checkPackagedImages() }
+            if (state?.getBoolean("grid") == true) {
+                marker("New process restored grid request")
+                restoredGrid = true
+                verifyPreview = true
+                select { assets.open("large.heic").use { it.readBytes() } }
+            } else {
+                worker.execute { checkPackagedImages() }
+            }
+        } else {
+            state?.getString("selected")?.let { openDocument(Uri.parse(it)) }
         }
+    }
+
+    override fun onSaveInstanceState(out: Bundle) {
+        // Retain the source, never a bitmap or the contents of a user's document.
+        selected?.let { out.putString("selected", it.toString()) }
+        if (displayedGrid || verifyPreview) out.putBoolean("grid", true)
+        super.onSaveInstanceState(out)
+        if (displayedGrid) marker("Saved grid source")
+    }
+
+    private fun openDocument(uri: Uri) {
+        selected = uri
+        displayedGrid = false
+        verifyPreview = false
+        select { signal -> readImage(uri, signal) }
     }
 
     @Deprecated("The framework picker keeps this example independent of AndroidX")
     override fun onActivityResult(request: Int, result: Int, value: Intent?) {
         super.onActivityResult(request, result, value)
-        if (request == 1 && result == RESULT_OK) value?.data?.let { uri ->
-            verifyPreview = false
-            select { signal -> readImage(uri, signal) }
-        }
+        if (request == 1 && result == RESULT_OK) value?.data?.let(::openDocument)
     }
 
     override fun onStart() {
@@ -88,6 +113,16 @@ class MainActivity : Activity() {
         super.onStop()
     }
 
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        if (level >= android.content.ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN && !foreground &&
+            ::photo.isInitialized && photo.drawable != null) {
+            photo.setImageDrawable(null)
+            selected?.let { openDocument(it) }
+            if (displayedGrid) marker("Background preview released")
+        }
+    }
+
     override fun onDestroy() {
         current?.cancel()
         pending = null
@@ -105,6 +140,7 @@ class MainActivity : Activity() {
     private fun startPending() {
         val reader = pending ?: return
         if (!foreground || current != null) return
+        val validateGrid = verifyPreview
         val signal = CancellationSignal()
         current = signal
         worker.execute {
@@ -113,6 +149,7 @@ class MainActivity : Activity() {
                 val encoded = reader(signal)
                 signal.throwIfCanceled()
                 val image = readWithSignal(encoded, signal)
+                if (validateGrid) check(checkGrid(image))
                 // Keep large originals out of the UI's GPU texture cache.
                 val side = maxOf(image.width, image.height)
                 bitmap = if (side <= 2048) image else {
@@ -140,7 +177,9 @@ class MainActivity : Activity() {
                         if (verifyPreview) {
                             verifyPreview = false
                             check(result.width == 2048 && result.height == 1536)
-                            marker("Resumed grid displayed")
+                            displayedGrid = true
+                            if (restoredGrid) marker("Restored grid displayed 8064x6048 100fa22a39ccee22")
+                            else marker("Resumed grid displayed")
                         }
                     } else {
                         Toast.makeText(this, "Cannot decode image", Toast.LENGTH_LONG).show()
@@ -198,7 +237,7 @@ class MainActivity : Activity() {
         marker("Kotlin, JNI and both Prefab providers passed")
         if (assets.list("")?.contains("large.heic") != true) return
         // Debug-only public fixture. Hashes of all pixels are checked by
-        // the C and C++ consumers. Check several Bitmap coordinates too.
+        // the C and C++ consumers and again before scaling. Sample colors too.
         val data = assets.open("large.heic").use { it.readBytes() }
         val full = readWithSignal(data, CancellationSignal())
         check(full.width == 8064 && full.height == 6048)

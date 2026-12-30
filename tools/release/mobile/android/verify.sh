@@ -29,11 +29,11 @@ bash "$here/android/native.sh" "$ANDROID_SERIAL"
 large="$work/app/src/debug/assets/large.heic"
 adb install -t "$work/test.apk"
 if [[ -s $large ]]; then
-    bash "$here/android/lifecycle.sh" "$ANDROID_SERIAL"
+    bash "$here/android/lifecycle.sh" "$ANDROID_SERIAL" --restart
     if [[ ${MOBILE_TEST_V020:-0} == 1 ]]; then
         # The AVD and both test applications are local to this workflow.
         adb install -r -t "$work/legacy.apk"
-        bash "$here/android/lifecycle.sh" "$ANDROID_SERIAL"
+        bash "$here/android/lifecycle.sh" "$ANDROID_SERIAL" --restart
         echo 'Kotlin consumer with published v0.2.0 passed'
     fi
 else
