@@ -177,7 +177,7 @@ impl<'a> SampleEntry<'a> for VisualEntry<'a> {
             b"mjpg" => JpegEntry::parse_entry(kind, boxes).map(Self::Jpeg),
             b"av01" => Av1Entry::parse_entry(kind, boxes).map(Self::Av1),
             b"vvc1" => crate::VvcEntry::parse_entry(kind, boxes).map(Self::Vvc),
-            b"avc1" => crate::AvcEntry::parse_entry(kind, boxes).map(Self::Avc),
+            b"avc1" | b"avc3" => crate::AvcEntry::parse_entry(kind, boxes).map(Self::Avc),
             b"hvc1" | b"hev1" => HevcEntry::parse_entry(kind, boxes).map(Self::Hevc),
             _ => Err(Error::Unsupported("visual sample description")),
         }

@@ -145,7 +145,8 @@ impl SequenceMovie<'_> {
         for entry in Boxes::new(entries.0) {
             let entry = entry?;
             let skip = match &entry.kind {
-                b"av01" | b"hvc1" | b"avc1" | b"vvc1" | b"hev1" | b"mjpg" | b"j2ki" | b"uncv" => 78,
+                b"av01" | b"hvc1" | b"avc1" | b"avc3" | b"vvc1" | b"hev1" | b"mjpg" | b"j2ki"
+                | b"uncv" => 78,
                 b"urim" => 8,
                 _ if &t.handler == b"soun" && entry.payload.get(8..10) == Some(&[0, 0]) => 28,
                 _ => return Err(Error::Unsupported("annotation sample entry")),

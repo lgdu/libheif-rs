@@ -265,7 +265,7 @@ fn restart(entry: &VisualEntry<'_>, sample: SequenceSample<'_>) -> Result<bool> 
         // even if the writer marked every sample as sync.
         VisualEntry::Av1(e) => Ok(e.restart(packet)),
         VisualEntry::Hevc(_) => Ok(false), // checked across samples above
-        VisualEntry::Avc(e) => e.is_idr(packet),
+        VisualEntry::Avc(e) => Ok(e.picture(packet)?.can_restart(sample.dts == 0)),
         VisualEntry::Vvc(e) => e.is_idr(packet),
         VisualEntry::Jpeg(_) | VisualEntry::Jpeg2000(_) | VisualEntry::Uncompressed(_) => Ok(true),
     }

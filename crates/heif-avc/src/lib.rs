@@ -1,10 +1,12 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
 //! Opaque AVC (H.264) HEIF primary items and visual tracks.
-//! FFmpeg can also deliver interlaced pictures as stored full frames, in
-//! their original line order. Field-rate output and deinterlacing are not applied.
+//! With FFmpeg, woven samples retain their original lines. Complementary
+//! fields in distinct timed samples yield one half-height raster per sample.
+//! No synthetic interpolation or deinterlacing is applied.
 //! The `openh264` feature supports 8-bit grey and 4:2:0. When `ffmpeg` is enabled
 //! it takes priority for Auto and supports more depths and subsampling.
 //! Explicit requests are never silently replaced. `x264` enables encoding.
+pub use heif_core::avc::Field;
 pub use heif_core::{AvcEntry, AvcTrack, DecoderBackend, DecoderInfo, SequencePlays};
 use heif_core::{ItemError, Nclx, PrimaryItem};
 use heif_pixels::{ENCODE_COLOR, PixelError, PlanarInfo};
@@ -106,7 +108,7 @@ impl Default for Frame {
 }
 unsafe extern "C" {
     fn heif_rs_avc_version(ff: c_int) -> *const c_char;
-    fn heif_rs_avc_decoder(ff: c_int, threads: c_int) -> *mut c_void;
+    fn heif_rs_avc_decoder(ff: c_int, threads: c_int, delay: c_int) -> *mut c_void;
     fn heif_rs_avc_close(d: *mut c_void);
     fn heif_rs_avc_decode(
         d: *mut c_void,
@@ -173,9 +175,9 @@ impl Decoder {
         size: (u32, u32),
         backend: DecoderBackend,
         threads: u32,
+        delay: u8,
     ) -> Result<Self> {
-        // FFmpeg supplies a full woven frame. The same size, timestamp and
-        // single-output checks below still reject unpaired fields.
+        // FFmpeg supplies the complete woven picture for both field layouts.
         if entry.interlaced() && backend != DecoderBackend::Ffmpeg {
             return Err(Error::Unsupported("interlaced stream"));
         }
@@ -200,7 +202,11 @@ impl Decoder {
         // SAFETY: both parameters have been validated. The returned decoder
         // has exclusive ownership of its allocations until close.
         let raw = unsafe {
-            heif_rs_avc_decoder((backend == DecoderBackend::Ffmpeg).into(), threads as c_int)
+            heif_rs_avc_decoder(
+                (backend == DecoderBackend::Ffmpeg).into(),
+                threads as c_int,
+                delay.into(),
+            )
         };
         Ok(Self {
             ptr: NonNull::new(raw).ok_or(Error::Decode(backend))?,
@@ -245,7 +251,7 @@ impl Decoder {
     }
 
     // Only called after a successful step and before the next native call.
-    fn rows(&self, mut visit: impl FnMut(&[u8]) -> Result<()>) -> Result<()> {
+    fn rows(&self, field: Option<Field>, mut visit: impl FnMut(&[u8]) -> Result<()>) -> Result<()> {
         let (width, height) = self.size;
         let format = self.format;
         for i in 0..format.plane_count() {
@@ -262,7 +268,12 @@ impl Decoder {
             {
                 return Err(Error::Invalid("decoder plane"));
             }
-            for y in 0..rows {
+            if field.is_some() && rows % 2 != 0 {
+                return Err(Error::Unsupported("odd component height in AVC field pair"));
+            }
+            let start = field.map_or(0, Field::parity);
+            let step = if field.is_some() { 2 } else { 1 };
+            for y in (start..rows).step_by(step) {
                 // SAFETY: the decoder provides a visible row per checked plane.
                 // f.width/height, format and stride were checked above. No
                 // borrow of the codec's storage escapes this copy.
@@ -282,12 +293,15 @@ impl Decoder {
         }
     }
 
-    fn pixels(&self, color: Option<Nclx>) -> Result<PlanarImage> {
-        let (width, height) = self.size;
+    fn pixels(&self, color: Option<Nclx>, field: Option<Field>) -> Result<PlanarImage> {
+        let (width, mut height) = self.size;
+        if field.is_some() {
+            height /= 2;
+        }
         let format = self.format;
         let len = PlanarInfo::required_bytes(width, height, format).ok_or(ItemError::Limit)?;
         let mut bytes = heif_pixels::reserve_pixels(len)?;
-        self.rows(|row| {
+        self.rows(field, |row| {
             bytes.extend_from_slice(row);
             Ok(())
         })?;
@@ -329,7 +343,7 @@ pub fn decode_packet_with_field_order(
     if !idr {
         return Err(Error::Invalid("primary picture is not an IDR"));
     }
-    let mut d = Decoder::new(&entry, size, decoder_info(backend)?.backend, 1)?;
+    let mut d = Decoder::new(&entry, size, decoder_info(backend)?.backend, 1, 0)?;
     let bytes = entry.annex_b(packet, true)?;
     let mut id = d.step(Some((&bytes, 0)))?;
     if id.is_none() {
@@ -338,7 +352,7 @@ pub fn decode_packet_with_field_order(
     if id != Some(0) {
         return Err(Error::NoOutput);
     }
-    let image = d.pixels(color)?;
+    let image = d.pixels(color, None)?;
     let order = d.field_order()?;
     if d.step(None)?.is_some() {
         return Err(Error::Invalid("multiple pictures"));

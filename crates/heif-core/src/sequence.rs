@@ -371,6 +371,13 @@ impl<'a, E> VisualTrack<'a, E> {
         Some(self.composition.rank(sample))
     }
 
+    /// Inverse of [Self::output_index]. Maps a decoder output slot (including
+    /// decode-only samples) to physical order, independently of edit lists.
+    pub fn physical_index(&self, output: usize) -> Option<usize> {
+        self.samples.get(output)?;
+        Some(self.composition.physical(output))
+    }
+
     /// Visible frame index within the current description run, before edits.
     /// Decode-only samples do not have a frame index.
     pub fn run_frame_index(&self, sample: usize) -> Option<usize> {
@@ -397,7 +404,7 @@ impl<'a, E> VisualTrack<'a, E> {
     fn checked_restart(
         &self,
         index: usize,
-        is_sync: impl Fn(&E, &[u8]) -> Result<bool>,
+        is_sync: impl Fn(&E, &[u8], bool) -> Result<bool>,
         allow_initial_leading: bool,
         missing: &'static str,
     ) -> Result<usize> {
@@ -414,7 +421,7 @@ impl<'a, E> VisualTrack<'a, E> {
                 // pictures that are displayed before it, in this same run.
                 && (self.composition.rank(i) == i || (allow_initial_leading && i == range.start))
                 && (i == 0 || self.composition.input_end(i - 1) == i)
-                && is_sync(entry, s.bytes)?
+                && is_sync(entry, s.bytes,i==range.start)?
             {
                 return Ok(i);
             }

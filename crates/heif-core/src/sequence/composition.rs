@@ -168,7 +168,15 @@ pub(super) fn parse(
         && entries.iter().any(|e| {
             !matches!(
                 &e.kind,
-                b"hvc1" | b"hev1" | b"avc1" | b"vvc1" | b"av01" | b"mjpg" | b"j2ki" | b"uncv"
+                b"hvc1"
+                    | b"hev1"
+                    | b"avc1"
+                    | b"avc3"
+                    | b"vvc1"
+                    | b"av01"
+                    | b"mjpg"
+                    | b"j2ki"
+                    | b"uncv"
             )
         })
     {

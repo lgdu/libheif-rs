@@ -20,7 +20,12 @@ impl<'a> VvcTrack<'a> {
     /// At the start of a description the entire reorder group, including
     /// leading pictures, is decoded. Indices are physical samples in decode order.
     pub fn irap_restart(&self, index: usize) -> Result<usize> {
-        self.checked_restart(index, VvcEntry::is_irap, true, "missing VVC IRAP restart")
+        self.checked_restart(
+            index,
+            |e, b, _| e.is_irap(b),
+            true,
+            "missing VVC IRAP restart",
+        )
     }
 }
 impl<'a> SampleEntry<'a> for VvcEntry<'a> {

@@ -12,6 +12,10 @@ const MAX_AVC_PIXELS: u64 = 64 << 20;
 // A start code inside an EBSP would turn one length-delimited NAL into
 // multiple units on conversion to Annex B, bypassing the avc1 restrictions.
 fn kind(nal: &[u8]) -> Result<u8> {
+    // end_of_sequence and end_of_stream have no RBSP payload.
+    if let &[marker @ (10 | 11)] = nal {
+        return Ok(marker);
+    }
     if nal.len() < 2
         || nal[0] & 128 != 0
         || nal.windows(3).any(|w| w[0] == 0 && w[1] == 0 && w[2] <= 2)
@@ -25,50 +29,9 @@ fn kind(nal: &[u8]) -> Result<u8> {
     Ok(kind)
 }
 
-// For a sequence allowing interlace, check field_pic_flag in each VCL
-// slice. MBAFF pictures are whole frames. Separate field pictures would
-// require pairing two access units and assigning one presentation time.
-fn check_frame(ebsp: &[u8], frame_bits: u8) -> Result<()> {
-    // Three bounded Exp-Golomb values, at most 16 frame_num bits and one
-    // flag fit in the first 32 EBSP bytes even with emulation prevention.
-    let mut prefix = &ebsp[..ebsp.len().min(32)];
-    if ebsp.len() > prefix.len() && prefix.ends_with(&[0, 0, 3]) {
-        prefix = &prefix[..prefix.len() - 1];
-    }
-    let bytes = nal::rbsp(prefix)?;
-    let mut b = nal::Bits(&bytes, 0);
-    b.ue((MAX_AVC_PIXELS / 256) as u32)?;
-    b.ue(9)?; // slice_type
-    b.ue(255)?; // pic_parameter_set_id
-    b.read(frame_bits.into())?;
-    if b.read(1)? != 0 {
-        return Err(Error::Unsupported("separate AVC field picture"));
-    }
-    Ok(())
-}
-
-fn access_nal(nal: &[u8], idr: &mut Option<bool>, frame_bits: Option<u8>) -> Result<()> {
-    match kind(nal)? {
-        slice @ (1 | 5) => {
-            // The first unsigned Exp-Golomb field is first_mb_in_slice.
-            // Its code is a single one bit exactly when the value is zero.
-            if (nal[1] & 0x80 != 0) != idr.is_none() {
-                return Err(Error::Invalid("AVC access unit picture count"));
-            }
-            if let Some(bits) = frame_bits {
-                check_frame(&nal[1..], bits)?;
-            }
-            let key = slice == 5;
-            if idr.replace(key).is_some_and(|old| old != key) {
-                return Err(Error::Invalid("mixed AVC IDR and non-IDR slices"));
-            }
-        }
-        6 | 9..=12 => {}
-        7 | 8 | 13 | 15 => return Err(Error::Invalid("in-band avc1 parameter set")),
-        _ => return Err(Error::Unsupported("AVC NAL type")),
-    }
-    Ok(())
-}
+mod picture;
+use picture::Scan;
+pub use picture::{Field, Picture};
 
 /// Count pictures in an AVC stream with in-order slices using
 /// first_mb_in_slice. Implements the same framing check as libheif.
@@ -108,11 +71,9 @@ pub fn max_coded_size(packet: &[u8], size: usize) -> Result<(u32, u32)> {
 /// Make an avc1 media sample from a single access unit. Parameter sets must
 /// be carried separately in the configuration record.
 pub fn pack(nals: &[&[u8]], nal_length_size: usize) -> Result<Vec<u8>> {
-    let mut idr = None;
-    let out = nal::pack(nals, nal_length_size, |unit| {
-        access_nal(unit, &mut idr, None)
-    })?;
-    idr.ok_or(Error::Missing("AVC slice"))?;
+    let mut picture = Scan::default();
+    let out = nal::pack(nals, nal_length_size, |unit| picture.push(unit, None))?;
+    picture.finish()?;
     Ok(out)
 }
 
@@ -162,6 +123,8 @@ pub struct AvcEntry<'a> {
     nals: Vec<&'a [u8]>,
     sps: Sps,
     frame_bits: Option<u8>,
+    pps_ids: [u64; 4],
+    inline_sps: Option<u8>,
     has_extension: bool,
 }
 
@@ -192,8 +155,14 @@ impl<'a> AvcEntry<'a> {
         if count == 0 {
             return Err(Error::Missing("AVC PPS"));
         }
+        let mut pps_ids = [0; 4];
         for _ in 0..count {
-            nals.push(parameter(&mut r, 8)?);
+            let pps = parameter(&mut r, 8)?;
+            if frame_bits.is_some() {
+                let id = usize::from(picture::parameter_id(pps)?);
+                pps_ids[id / 64] |= 1u64 << (id % 64);
+            }
+            nals.push(pps);
         }
         // Older encoders omit these bytes. libheif 1.23.7 writes the
         // reserved bits as zeros here, so compare only the defined bits.
@@ -217,8 +186,37 @@ impl<'a> AvcEntry<'a> {
             nals,
             sps,
             frame_bits,
+            pps_ids,
+            inline_sps: None,
             has_extension,
         })
+    }
+
+    /// Parse an avc3 record with one fixed SPS and an initial definition
+    /// of each PPS. In-band packets can repeat that SPS and replace those
+    /// PPS IDs, preserving references to the same sequence geometry.
+    pub fn parse_in_band(config: &'a [u8]) -> Result<Self> {
+        let mut entry = Self::parse(config)?;
+        if entry.nals.iter().filter(|n| n[0] & 31 == 7).count() != 1 {
+            return Err(Error::Unsupported("avc3 requires one fixed SPS"));
+        }
+        let seq = picture::sequence_id(entry.nals[0])?;
+        let mut ids = [0u64; 4];
+        for &nal in entry.nals.iter().filter(|n| n[0] & 31 == 8) {
+            let id = picture::pps_id(nal, seq)?;
+            let bit = 1u64 << (id % 64);
+            if ids[id / 64] & bit != 0 {
+                return Err(Error::Invalid("duplicate avc3 PPS"));
+            }
+            ids[id / 64] |= bit;
+        }
+        entry.pps_ids = ids;
+        entry.inline_sps = Some(seq);
+        Ok(entry)
+    }
+    /// Whether this entry permits parameter updates in its samples.
+    pub fn in_band(&self) -> bool {
+        self.inline_sps.is_some()
     }
 
     /// Validate a still picture's parameter sets and return its IDR status.
@@ -247,7 +245,7 @@ impl<'a> AvcEntry<'a> {
             }
         };
         check(max)?;
-        let mut idr = None;
+        let mut picture = Scan::default();
         let mut in_band = false;
         scan(packet, length, |nal| {
             if matches!(nal.first().map(|b| b & 31), Some(7 | 15)) {
@@ -256,7 +254,7 @@ impl<'a> AvcEntry<'a> {
                 in_band = true;
                 check(max)
             } else {
-                access_nal(nal, &mut idr, entry.as_ref().and_then(|e| e.frame_bits))
+                picture.push(nal, entry.as_ref())
             }
         })?;
         if in_band {
@@ -264,7 +262,7 @@ impl<'a> AvcEntry<'a> {
         }
         Ok((
             entry.ok_or(Error::Missing("AVC SPS"))?,
-            idr.ok_or(Error::Missing("AVC slice"))?,
+            picture.finish()?.complete()?,
         ))
     }
 
@@ -287,26 +285,36 @@ impl<'a> AvcEntry<'a> {
         self.sps.interlaced
     }
 
-    /// Validate lengths, in-band parameter restrictions and IDR consistency.
-    /// In interlace-capable streams require complete frames. Further slice
-    /// syntax remains the decoder's responsibility.
-    pub fn is_idr(&self, packet: &[u8]) -> Result<bool> {
-        let mut idr = None;
+    /// Inspect either a complete output frame or a single timed field.
+    /// Use [Picture::complementary] before decoding fields from two samples.
+    pub fn picture(&self, packet: &[u8]) -> Result<Picture> {
+        let mut picture = Scan::default();
         scan(packet, self.nal_length_size, |nal| {
-            access_nal(nal, &mut idr, self.frame_bits)
+            picture.push(nal, Some(self))
         })?;
-        idr.ok_or(Error::Missing("AVC slice"))
+        picture.finish()
     }
 
-    /// Emit Annex B after checking each length-prefixed NAL. Include the
-    /// configuration on startup and after a seek or description change.
-    pub fn annex_b(&self, packet: &[u8], with_config: bool) -> Result<Vec<u8>> {
-        let mut idr = None;
+    /// Check IDR status, requiring a full frame or a complementary pair.
+    pub fn is_idr(&self, packet: &[u8]) -> Result<bool> {
+        self.picture(packet)?.complete()
+    }
+
+    /// Like [Self::annex_b], allowing single fields for a paired track reader.
+    pub fn annex_b_sample(&self, packet: &[u8], with_config: bool) -> Result<(Vec<u8>, Picture)> {
+        let mut picture = Scan::default();
         let config = if with_config { self.config_nals() } else { &[] };
-        let out = nal::annex_b(packet, self.nal_length_size, config, |unit| {
-            access_nal(unit, &mut idr, self.frame_bits)
+        let out = nal::annex_b(packet, self.nal_length_size, config, |nal| {
+            picture.push(nal, Some(self))
         })?;
-        idr.ok_or(Error::Missing("AVC slice"))?;
+        Ok((out, picture.finish()?))
+    }
+
+    /// Emit Annex B for a complete frame. Include the configuration on
+    /// startup and after a seek or description change.
+    pub fn annex_b(&self, packet: &[u8], with_config: bool) -> Result<Vec<u8>> {
+        let (out, picture) = self.annex_b_sample(packet, with_config)?;
+        picture.complete()?;
         Ok(out)
     }
 }

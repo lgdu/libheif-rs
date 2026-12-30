@@ -500,7 +500,15 @@ impl<'a> SequenceMovie<'a> {
             && track.descriptions().iter().all(|e| {
                 matches!(
                     &e.kind,
-                    b"hvc1" | b"hev1" | b"av01" | b"avc1" | b"vvc1" | b"mjpg" | b"j2ki" | b"uncv"
+                    b"hvc1"
+                        | b"hev1"
+                        | b"av01"
+                        | b"avc1"
+                        | b"avc3"
+                        | b"vvc1"
+                        | b"mjpg"
+                        | b"j2ki"
+                        | b"uncv"
                 )
             })
             && table_optional(track.table, b"cslg")?.is_none()

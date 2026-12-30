@@ -5,9 +5,11 @@
 #include <assert.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 
 int main(int argc, char **argv) {
-    assert(argc == 2);
+    assert(argc == 2 || (argc == 3 && !strcmp(argv[2], "native")));
+    const int native = argc == 3;
     heif_context *ctx = heif_context_alloc();
     assert(ctx);
     heif_error error = heif_context_read_from_file(ctx, argv[1], NULL);
@@ -24,10 +26,17 @@ int main(int argc, char **argv) {
     }
     heif_decoding_options *opts = heif_decoding_options_alloc();
     assert(opts);
+    if (native) {
+        opts->decoder_id = "ffmpeg";
+        opts->num_codec_threads = 1;
+        opts->output_image_nclx_profile_passthrough = 1;
+    }
     unsigned scale = heif_track_get_timescale(video);
-    for (int index = 0; index < 128; index++) {
+    for (int index = 0; index < (native ? 256 : 128); index++) {
         heif_image *img = NULL;
-        error = heif_track_decode_next_image(video, &img, heif_colorspace_YCbCr, heif_chroma_420, opts);
+        error = heif_track_decode_next_image(video, &img,
+            native ? heif_colorspace_undefined : heif_colorspace_YCbCr,
+            native ? heif_chroma_undefined : heif_chroma_420, opts);
         if (error.code || !img) {
             if (error.code == heif_error_End_of_sequence)
                 printf("end\n");

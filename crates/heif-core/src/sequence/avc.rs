@@ -2,7 +2,7 @@
 use super::{Error, Result, SampleEntry, SequenceMovie, VisualTrack, optional, required, tracks};
 use crate::AvcEntry;
 
-/// One enabled AVC track with avc1 descriptions and out-of-band parameter sets.
+/// One enabled AVC track with avc1 or avc3 descriptions.
 pub type AvcTrack<'a> = VisualTrack<'a, AvcEntry<'a>>;
 
 impl<'a> AvcTrack<'a> {
@@ -19,20 +19,29 @@ impl<'a> AvcTrack<'a> {
     /// Do not cross a description boundary or restart within a reorder group.
     /// Indices are physical samples in decode order.
     pub fn idr_restart(&self, index: usize) -> Result<usize> {
-        self.checked_restart(index, AvcEntry::is_idr, false, "missing AVC IDR restart")
+        self.checked_restart(
+            index,
+            |entry, bytes, initial| Ok(entry.picture(bytes)?.can_restart(initial)),
+            true,
+            "missing AVC IDR restart",
+        )
     }
 }
 impl<'a> SampleEntry<'a> for AvcEntry<'a> {
     fn parse_entry(kind: [u8; 4], boxes: &'a [u8]) -> Result<Self> {
-        if &kind != b"avc1" {
-            return Err(Error::Unsupported("AVC sample description"));
+        let entry = match &kind {
+            b"avc1" => Self::parse(required(boxes, b"avcC")?)?,
+            b"avc3" => Self::parse_in_band(required(boxes, b"avcC")?)?,
+            _ => return Err(Error::Unsupported("AVC sample description")),
+        };
+        // QuickTime storage and display order. The SPS and VCL headers
+        // remain authoritative for the number of pictures in each sample.
+        match optional(boxes, b"fiel")? {
+            None | Some([1, 0]) => {}
+            Some([2, 1 | 6 | 9 | 14]) if entry.interlaced() => {}
+            _ => return Err(Error::Unsupported("AVC field detail")),
         }
-        if optional(boxes, b"fiel")?.is_some_and(|f| f != [1, 0]) {
-            return Err(Error::Unsupported("interlaced AVC track"));
-        }
-        // Interlace-capable SPS can describe full frames. The entry's
-        // per-slice checks still reject individual field pictures.
-        Self::parse(required(boxes, b"avcC")?)
+        Ok(entry)
     }
     fn monochrome(&self) -> bool {
         self.chroma() == 0

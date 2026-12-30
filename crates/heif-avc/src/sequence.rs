@@ -2,6 +2,8 @@
 use super::*;
 use heif_core::{SequenceCodec, SequenceDecodeBudget};
 use std::ops::Range;
+mod fields;
+use fields::{Fields, Slot};
 
 /// A display frame with its physical sample, pass-local index and absolute
 /// presentation timestamp. Timing units are `SequenceDecoder::timescale()`.
@@ -23,11 +25,14 @@ struct Run {
     first: usize,
     next_output: usize,
     budget: SequenceDecodeBudget,
+    // The native decoder's surface stays valid until its next step.
+    pending: Option<usize>,
 }
 
 impl Run {
     fn open(
         t: &AvcTrack<'_>,
+        fields: &Fields,
         sample: usize,
         end: usize,
         threads: u32,
@@ -42,31 +47,61 @@ impl Run {
             .ok_or(Error::Invalid("dimensions"))?;
         let start = t.idr_restart(sample)?;
         Ok(Self {
-            decoder: Decoder::new(entry, size, backend, threads)?,
+            decoder: Decoder::new(entry, size, backend, threads, fields.delay(desc.start))?,
             input: start..end.min(desc.end),
             first: start,
-            next_output: t.output_index(start).unwrap(),
+            // An initial AVC IDR can be followed in decode order by
+            // leading pictures displayed before it.
+            next_output: start,
             budget: SequenceDecodeBudget::default(),
+            pending: None,
         })
     }
 
-    fn advance(&mut self, t: &AvcTrack<'_>, target: usize) -> Result<()> {
+    fn advance(&mut self, t: &AvcTrack<'_>, fields: &Fields, target: usize) -> Result<()> {
         loop {
-            let output = if let Some(i) = self.input.next() {
-                self.budget.submit(SequenceCodec::Avc)?;
-                let bytes = t
-                    .sample_entry(i)
-                    .unwrap()
-                    .annex_b(t.samples()[i].bytes, i == self.first)?;
-                let Some(id) = self.decoder.step(Some((&bytes, i)))? else {
-                    continue;
-                };
-                id
+            let output = if let Some(second) = self.pending.take() {
+                second
             } else {
-                self.decoder.step(None)?.ok_or(Error::NoOutput)?
+                let output = if let Some(i) = self.input.next() {
+                    // FFmpeg reports a single tagged surface for two complementary
+                    // fields. Charge one reorder slot and use the same tag twice.
+                    let tag = if matches!(fields.at(i), Slot::Second(_)) {
+                        i - 1
+                    } else {
+                        self.budget.submit(SequenceCodec::Avc)?;
+                        i
+                    };
+                    let (bytes, _) = t
+                        .sample_entry(i)
+                        .unwrap()
+                        .annex_b_sample(t.samples()[i].bytes, i == self.first)?;
+                    let Some(id) = self.decoder.step(Some((&bytes, tag)))? else {
+                        continue;
+                    };
+                    id
+                } else {
+                    self.decoder.step(None)?.ok_or(Error::NoOutput)?
+                };
+                self.budget.received(SequenceCodec::Avc);
+                if output < self.first || output >= self.input.start {
+                    return Err(Error::Invalid("decoder output tag"));
+                }
+                match fields.at(output) {
+                    Slot::Frame => output,
+                    Slot::First(_) if output + 1 < self.input.start => {
+                        let first = if t.output_index(output) < t.output_index(output + 1) {
+                            output
+                        } else {
+                            output + 1
+                        };
+                        self.pending = Some(if first == output { output + 1 } else { output });
+                        first
+                    }
+                    _ => return Err(Error::Invalid("incomplete AVC decoder output")),
+                }
             };
-            self.budget.received(SequenceCodec::Avc);
-            if output >= self.input.start || t.output_index(output) != Some(self.next_output) {
+            if t.output_index(output) != Some(self.next_output) {
                 return Err(Error::Invalid("decoder output order"));
             }
             self.next_output += 1;
@@ -84,6 +119,7 @@ struct Playback {
 impl Playback {
     fn open(
         t: &AvcTrack<'_>,
+        fields: &Fields,
         sample: usize,
         end: usize,
         threads: u32,
@@ -95,27 +131,35 @@ impl Playback {
             if decoder_info(DecoderBackend::Ffmpeg).is_err() {
                 return Err(Error::UnverifiedReconstruction);
             }
-            Some(Run::open(t, sample, end, 1, DecoderBackend::Ffmpeg)?)
+            Some(Run::open(
+                t,
+                fields,
+                sample,
+                end,
+                1,
+                DecoderBackend::Ffmpeg,
+            )?)
         } else {
             None
         };
         Ok(Self {
-            main: Run::open(t, sample, end, threads, backend)?,
+            main: Run::open(t, fields, sample, end, threads, backend)?,
             verifier,
         })
     }
 
-    fn image(&mut self, t: &AvcTrack<'_>, sample: usize) -> Result<PlanarImage> {
-        self.main.advance(t, sample)?;
-        let image = self.main.decoder.pixels(t.sample_color(sample))?;
+    fn image(&mut self, t: &AvcTrack<'_>, fields: &Fields, sample: usize) -> Result<PlanarImage> {
+        self.main.advance(t, fields, sample)?;
+        let field = fields.at(sample).field();
+        let image = self.main.decoder.pixels(t.sample_color(sample), field)?;
         if let Some(check) = &mut self.verifier {
             check
-                .advance(t, sample)
+                .advance(t, fields, sample)
                 .map_err(|_| Error::UnverifiedReconstruction)?;
             // OpenH264 only supports 8-bit components. Compare the native
             // visible rows directly without allocating another output.
             let mut pending = image.bytes.as_slice();
-            check.decoder.rows(|row| {
+            check.decoder.rows(field, |row| {
                 pending = pending
                     .strip_prefix(row)
                     .ok_or(Error::UnverifiedReconstruction)?;
@@ -143,6 +187,8 @@ pub struct SequenceDecoder<'a> {
     next: usize,
     run: Option<Playback>,
     field_order: Option<FieldOrder>,
+    fields: Fields,
+    last_field: Option<Field>,
 }
 
 impl<'a> SequenceDecoder<'a> {
@@ -186,6 +232,8 @@ impl<'a> SequenceDecoder<'a> {
             .and_then(|n| n.checked_add(track.pass_duration(last)))
             .ok_or(ItemError::Limit)?;
         Ok(Self {
+            fields: Fields::inspect(&track)?,
+            last_field: None,
             track,
             threads,
             backend: decoder_info(backend)?.backend,
@@ -204,6 +252,13 @@ impl<'a> SequenceDecoder<'a> {
     /// edit boundary, seek or drain. None before the first output.
     pub fn last_field_order(&self) -> Option<FieldOrder> {
         self.field_order
+    }
+
+    /// For a separately timed field, identifies which parity was returned.
+    /// Its component planes have half as many rows as a complete frame.
+    /// Woven pictures return None. See [Self::last_field_order] for their order.
+    pub fn last_field(&self) -> Option<Field> {
+        self.last_field
     }
 
     pub fn timescale(&self) -> u32 {
@@ -234,6 +289,7 @@ impl<'a> SequenceDecoder<'a> {
         let end = timing
             .sample_end
             .min(t.description_range(sample).unwrap().end);
+        let end = self.fields.end(end);
         let rank = t.output_index(sample).unwrap();
         // Discard partially advanced state on failure. A subsequent seek
         // may still recover at another verified random access point.
@@ -246,11 +302,19 @@ impl<'a> SequenceDecoder<'a> {
                 .is_none_or(|r| r.main.next_output != rank || r.main.input.end != end)
         {
             self.run = None;
-            self.run = Some(Playback::open(t, sample, end, self.threads, self.backend)?);
+            self.run = Some(Playback::open(
+                t,
+                &self.fields,
+                sample,
+                end,
+                self.threads,
+                self.backend,
+            )?);
         }
         let run = self.run.as_mut().unwrap();
-        let image = run.image(t, sample)?;
+        let image = run.image(t, &self.fields, sample)?;
         self.field_order = Some(run.main.decoder.field_order()?);
+        self.last_field = self.fields.at(sample).field();
         let play_index = pass as u32;
         if t.frame_ends_edit(index) {
             self.run = None;

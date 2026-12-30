@@ -96,7 +96,14 @@ impl Limits {
                     {
                         if matches!(
                             &desc.kind,
-                            b"av01" | b"hvc1" | b"hev1" | b"avc1" | b"mjpg" | b"mjp2" | b"uncv"
+                            b"av01"
+                                | b"hvc1"
+                                | b"hev1"
+                                | b"avc1"
+                                | b"avc3"
+                                | b"mjpg"
+                                | b"mjp2"
+                                | b"uncv"
                         ) {
                             if let Some(children) = desc.payload.get(78..) {
                                 add(self.containers(children, desc.kind, depth + 1)?)?;

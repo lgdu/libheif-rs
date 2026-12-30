@@ -354,7 +354,7 @@ fn select_inner<'a, E: SampleEntry<'a>>(
                     || composition.input_end(i - 1) != i
                     || (matches!(
                         &t.descriptions()[next.description_index as usize - 1].kind,
-                        b"hvc1" | b"hev1" | b"avc1"
+                        b"hvc1" | b"hev1" | b"avc1" | b"avc3"
                     ) && composition.rank(i) != i)
                 {
                     return Err(Error::Invalid("dependent sample description switch"));

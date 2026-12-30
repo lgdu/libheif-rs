@@ -36,6 +36,7 @@ impl<'a> SequenceDescriptions<'a> {
         auxiliary: bool,
         canvas: (u16, u16),
         data: &[u8],
+        in_band_avc: bool,
     ) -> Result<usize> {
         if !(1..=256).contains(&self.configs.len())
             || (self.indices.is_empty() && self.configs.len() != 1)
@@ -68,7 +69,11 @@ impl<'a> SequenceDescriptions<'a> {
                 let size = (w.into(), h.into());
                 let entry = match config {
                     SequenceConfig::Avc(bytes) | SequenceConfig::AvcSized(bytes, ..) => {
-                        let e = crate::AvcEntry::parse(bytes)?;
+                        let e = if in_band_avc {
+                            crate::AvcEntry::parse_in_band(bytes)?
+                        } else {
+                            crate::AvcEntry::parse(bytes)?
+                        };
                         e.check_dimensions(size)?;
                         Some(Entry::Avc(e))
                     }
@@ -82,20 +87,44 @@ impl<'a> SequenceDescriptions<'a> {
                 entries.push(entry);
             }
             let mut end = 0;
+            let mut field: Option<(usize, crate::avc::Picture, usize)> = None;
             for (i, chunk) in chunks.iter().enumerate() {
                 let n = self.indices.get(i).copied().unwrap_or(1) as usize;
+                if field.is_some_and(|(description, _, _)| description != n) {
+                    return Err(Error::Invalid("AVC field description switch"));
+                }
                 if let Some(entry) = &entries[n - 1] {
                     let start = chunk.start as usize;
                     let packet = &data[start..start + chunk.len as usize];
                     let sync = match entry {
-                        Entry::Avc(e) => e.is_idr(packet)?,
+                        Entry::Avc(e) => {
+                            let picture = e.picture(packet)?;
+                            let display = chunk.display as usize;
+                            if let Some((_, first, rank)) = field.take() {
+                                if !first.complementary(picture)
+                                    || display.abs_diff(rank) != 1
+                                    || chunk.sync
+                                {
+                                    return Err(Error::Invalid("AVC complementary field pair"));
+                                }
+                            } else if picture.field().is_some() {
+                                field = Some((n, picture, display));
+                            }
+                            let initial = i == 0 || self.indices.get(i - 1) != self.indices.get(i);
+                            if chunk.sync && !picture.can_restart(initial) {
+                                return Err(Error::Invalid("incomplete AVC sync sample"));
+                            }
+                            picture.is_idr()
+                        }
                         Entry::Vvc(e) => e.is_irap(packet)?,
                     };
-                    // A VVC IRAP can precede its own leading pictures in
-                    // decode order. It cannot overlap a previous reorder group.
+                    // VVC IRAP and the first AVC IDR can precede their own
+                    // leading pictures. Never overlap a previous reorder group.
                     if sync
                         && (end > i
-                            || (matches!(entry, Entry::Avc(_)) && chunk.display as usize != i))
+                            || (i != 0
+                                && matches!(entry, Entry::Avc(_))
+                                && chunk.display as usize != i))
                     {
                         return Err(Error::Invalid(
                             "reordering across AVC/VVC random access point",
@@ -106,6 +135,9 @@ impl<'a> SequenceDescriptions<'a> {
                     }
                 }
                 end = end.max(chunk.display as usize + 1);
+            }
+            if field.is_some() {
+                return Err(Error::Invalid("missing AVC field"));
             }
         }
         if self.configs.iter().any(|c| c.uncompressed()) {
@@ -392,9 +424,18 @@ pub struct SequenceWriter {
     premultiplied: bool,
     // Only the checked HEVC video exporter may insert parameters into IDRs.
     pub(super) in_band_hevc: bool,
+    in_band_avc: bool,
 }
 
 impl SequenceWriter {
+    /// Write primary AVC samples with the avc3 video sample entry. Supply
+    /// a complete initial avcC record. Samples may replace its PPS IDs in
+    /// stream order and repeat the SPS. A later sync sample must repeat all
+    /// PPS definitions before its first slice to permit independent restart.
+    pub fn set_avc_in_band(&mut self, enabled: bool) {
+        self.in_band_avc = enabled;
+    }
+
     /// Set a distinct movie clock, playback edits and optional partial last pass.
     pub fn set_edits(&mut self, edits: SequenceEditList) {
         self.edits = Some(edits);
@@ -446,6 +487,7 @@ impl SequenceWriter {
             depth: Vec::new(),
             premultiplied: false,
             in_band_hevc: false,
+            in_band_avc: false,
         })
     }
 
@@ -645,14 +687,31 @@ impl SequenceWriter {
             return Err(Error::Invalid("cover codec"));
         }
         let av1 = picture.av1();
-        let mut config_bytes =
-            pictures.check(&self.picture, false, (self.width, self.height), &self.out.0)?;
+        if self.in_band_avc
+            && (!matches!(handler, VisualHandler::Video)
+                || !pictures.configs.iter().any(|c| c.avc()))
+        {
+            return Err(Error::Invalid("avc3 needs AVC video"));
+        }
+        let mut config_bytes = pictures.check(
+            &self.picture,
+            false,
+            (self.width, self.height),
+            &self.out.0,
+            self.in_band_avc,
+        )?;
         let mut custom = self.edits.is_some() || pictures.configs.len() > 1;
         for (table, chunks) in [(alpha, &self.alpha), (depth, &self.depth)] {
             if let Some(t) = table {
                 custom |= t.configs.len() > 1;
                 config_bytes = config_bytes
-                    .checked_add(t.check(chunks, true, (self.width, self.height), &self.out.0)?)
+                    .checked_add(t.check(
+                        chunks,
+                        true,
+                        (self.width, self.height),
+                        &self.out.0,
+                        false,
+                    )?)
                     .ok_or(Error::Limit)?;
             }
         }
@@ -753,6 +812,7 @@ impl SequenceWriter {
         }
         let info = Movie {
             in_band_hevc: self.in_band_hevc,
+            in_band_avc: self.in_band_avc,
             width: self.width,
             height: self.height,
             scale: self.scale,
@@ -857,6 +917,7 @@ fn clock(out: &mut Writer, track: Option<u32>, scale: u32, length: u64) {
 
 struct Movie<'a> {
     in_band_hevc: bool,
+    in_band_avc: bool,
     master: u32,
     handler: VisualHandler,
     pass: u64,
@@ -974,6 +1035,8 @@ impl Movie<'_> {
         };
         let kind = if self.in_band_hevc && matches!(role, Role::Picture(_)) {
             b"hev1"
+        } else if self.in_band_avc && config.avc() && matches!(role, Role::Picture(_)) {
+            b"avc3"
         } else {
             kind
         };

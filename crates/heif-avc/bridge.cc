@@ -117,7 +117,7 @@ struct Decoder {
     }
 #endif
   }
-  bool open(int ff, int threads) {
+  bool open(int ff, int threads, int delay) {
 #ifdef HEIF_FFMPEG
     if (ff) {
       const auto* codec = avcodec_find_decoder_by_name("h264");
@@ -129,6 +129,10 @@ struct Decoder {
       ctx->max_pixels = 64 << 20;
       ctx->thread_count = threads;
       ctx->thread_type = FF_THREAD_SLICE;
+      // Like AVCodecParameters::video_delay after demuxer probing. A raw
+      // decoder can otherwise release a reference before the first B-pair
+      // reveals the stream's reorder depth when the SPS omits it.
+      ctx->has_b_frames = delay;
       ctx->err_recognition = AV_EF_EXPLODE;
       return avcodec_open2(ctx, codec, nullptr) == 0;
     }
@@ -143,6 +147,7 @@ struct Decoder {
 #endif
     (void)ff;
     (void)threads;
+    (void)delay;
     return false;
   }
 };
@@ -169,9 +174,9 @@ extern "C" const char* heif_rs_avc_version(int ff) {
   return nullptr;
 }
 
-extern "C" Decoder* heif_rs_avc_decoder(int ff, int threads) {
+extern "C" Decoder* heif_rs_avc_decoder(int ff, int threads, int delay) {
   auto* d = new (std::nothrow) Decoder;
-  if (d && d->open(ff, threads)) return d;
+  if (d && d->open(ff, threads, delay)) return d;
   delete d;
   return nullptr;
 }

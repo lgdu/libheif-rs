@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
+mod fields;
 mod palette;
 use heif_core::SingleImage;
 use heif_jpeg::{CmykPolarity, ColorModel, InkBlackPoint, InkIntent, InkProfile};
@@ -83,6 +84,7 @@ fn ink(name: &str) -> Result<()> {
 fn main() -> Result<()> {
     let args: Vec<_> = std::env::args().collect();
     match args[1].as_str() {
+        "fields" => fields::run(&args[2]),
         "palette" => palette::run(),
         "ink" => ink(&args[2]),
         _ => Err("unknown probe".into()),
