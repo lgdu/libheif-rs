@@ -12,6 +12,10 @@ final class Lifecycle: UIResponder, UIApplicationDelegate {
     private let first = HeifReader.Cancellation()
     private enum Phase { case initial, waiting, background, checking, finished }
     private var phase = Phase.initial
+    private let restart = CommandLine.arguments.contains("--restore-grid")
+    private let simulatePressure = CommandLine.arguments.contains("--test-pressure")
+    private let log = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
+        .appendingPathComponent("events.txt")
     private var events = ""
 
     func application(_ application: UIApplication,
@@ -28,15 +32,22 @@ final class Lifecycle: UIResponder, UIApplicationDelegate {
         root.view.addSubview(status)
         screen.rootViewController = root
         window = screen
+        if restart {
+            // A new process must reconstruct the view from the bundled input.
+            // Never persist a bitmap, a file handle or a cancellation token.
+            events = try! String(contentsOf: log, encoding: .utf8)
+            precondition(events.hasSuffix("released preview\n"))
+            record("cold start")
+            phase = .background
+        }
         screen.makeKeyAndVisible()
         return true
     }
 
     private func record(_ message: String) {
-        let directory = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
         events += message + "\n"
         status.text = message
-        try! events.write(to: directory.appendingPathComponent("events.txt"), atomically: true, encoding: .utf8)
+        try! events.write(to: log, atomically: true, encoding: .utf8)
     }
 
     func applicationDidBecomeActive(_ application: UIApplication) {
@@ -68,11 +79,13 @@ final class Lifecycle: UIResponder, UIApplicationDelegate {
                 let url = Bundle.main.url(forResource: "large", withExtension: "heic")!
                 let bytes = try! Data(contentsOf: url)
                 // Release each full-size native buffer before starting the next reader.
-                url.path.withCString { path in
-                    precondition(heif_probe_cancel(path) == 0)
-                    precondition(heif_probe_cpp(path) == 0)
+                if !self.restart {
+                    url.path.withCString { path in
+                        precondition(heif_probe_cancel(path) == 0)
+                        precondition(heif_probe_cpp(path) == 0)
+                    }
+                    DispatchQueue.main.async { self.record("native 192 100fa22a39ccee22") }
                 }
-                DispatchQueue.main.async { self.record("native 192 100fa22a39ccee22") }
                 let image = try! HeifReader.decode(bytes, cancellation: HeifReader.Cancellation())
                 precondition(image.width == 8064 && image.height == 6048)
                 let rgba = image.dataProvider!.data!
@@ -88,12 +101,22 @@ final class Lifecycle: UIResponder, UIApplicationDelegate {
                         UIImage(cgImage: image).draw(in: CGRect(origin: .zero, size: size))
                     }
                     self.phase = .finished
-                    self.record("resumed 8064x6048 100fa22a39ccee22")
+                    self.record((self.restart ? "restored" : "resumed") + " 8064x6048 100fa22a39ccee22")
+                    if self.simulatePressure {
+                        // Deterministic call to the delegate, not a system pressure event.
+                        self.applicationDidReceiveMemoryWarning(UIApplication.shared)
+                    }
                 }
             }
         default:
             break
         }
+    }
+
+    func applicationDidReceiveMemoryWarning(_ application: UIApplication) {
+        guard phase == .finished && picture.image != nil else { return }
+        picture.image = nil
+        record("released preview")
     }
 
     func applicationDidEnterBackground(_ application: UIApplication) {

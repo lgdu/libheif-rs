@@ -40,7 +40,7 @@ jobs:
           xcodebuild -version
           xcrun simctl list runtimes
           test "$(uname -m)" = arm64
-          brew install nasm yasm pkgconf ninja
+          brew install nasm pkgconf ninja
           python3 -m venv "$RUNNER_TEMP/meson"
           "$RUNNER_TEMP/meson/bin/pip" install meson==1.7.2
           echo "$RUNNER_TEMP/meson/bin" >> "$GITHUB_PATH"

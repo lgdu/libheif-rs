@@ -22,12 +22,18 @@ await_event() {
     xcrun simctl spawn "$udid" log show --last 2m --predicate 'process == "Probe"' |tail -30
     return 1
 }
-xcrun simctl launch "$udid" "$id"
+xcrun simctl launch "$udid" "$id" --test-pressure
 await_event ready
 xcrun simctl launch "$udid" com.apple.Preferences
 await_event background
 xcrun simctl launch "$udid" "$id"
 await_event 'resumed 8064x6048 100fa22a39ccee22'
-printf '%s\n' ready background cancelled 'native 192 100fa22a39ccee22' 'resumed 8064x6048 100fa22a39ccee22' |diff -u - "$events"
+await_event 'released preview'
 echo "UIKit $form cancellation and foreground recovery passed"
+xcrun simctl terminate "$udid" "$id"
+xcrun simctl launch "$udid" "$id" --restore-grid
+await_event 'restored 8064x6048 100fa22a39ccee22'
+printf '%s\n' ready background cancelled 'native 192 100fa22a39ccee22' 'resumed 8064x6048 100fa22a39ccee22' \
+    'released preview' 'cold start' 'restored 8064x6048 100fa22a39ccee22' |diff -u - "$events"
+echo "UIKit $form injected warning and cold restart passed"
 xcrun simctl uninstall "$udid" "$id"

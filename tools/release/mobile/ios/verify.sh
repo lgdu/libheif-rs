@@ -28,20 +28,27 @@ for target in aarch64-apple-ios aarch64-apple-ios-sim x86_64-apple-ios; do
             swift=(-Xcc -DLIBHEIF_STATIC_BUILD -I "$folder/Headers" "$folder/libheif.a"
                 -framework Security -framework CoreFoundation -liconv -lresolv)
         fi
+        # A mismatched deployment target in a dependency must also fail here
+        # when the library is pulled in by a downstream app.
+        args+=(-Wl,-fatal_warnings)
+        swift+=(-Xlinker -fatal_warnings)
+        swiftc=(xcrun --sdk "$platform" swiftc -O -target "$triple" -sdk "$sdkpath"
+                -module-cache-path "$dest/modules")
         "$CC" -std=c11 "$src/benchmarks/c-api/p171_select.c" "${args[@]}" -o "$dest/c"
         "$CXX" -std=c++17 "$src/benchmarks/c-api/p201_linkage.cc" "${args[@]}" -o "$dest/cpp"
         "$CC" -std=c11 -O2 "$here/cancel.c" "${args[@]}" -o "$dest/cancel"
         "$CC" -std=c11 "$here/roundtrip.c" "${args[@]}" -o "$dest/roundtrip"
-        xcrun swiftc -O -target "$triple" -sdk "$sdkpath" -module-cache-path "$dest/modules" \
+        SDKROOT="$sdkpath" "${swiftc[@]}" \
             "$here/ios/HeifReader.swift" "$here/ios/Smoke.swift" "${swift[@]}" -o "$dest/swift"
         if [[ $form == dynamic ]]; then
-            swift=(-F "$folder" -framework libheif -Xlinker -rpath -Xlinker @executable_path/Frameworks)
+            swift=(-F "$folder" -framework libheif -Xlinker -rpath -Xlinker @executable_path/Frameworks
+                   -Xlinker -fatal_warnings)
         fi
         includes=(-F "$folder")
         if [[ $form == static ]]; then includes=(-DLIBHEIF_STATIC_BUILD -I"$folder/Headers"); fi
         "$CC" -std=c11 -O2 -DHEIF_EMBED_PROBE "${includes[@]}" -c "$here/cancel.c" -o "$dest/cancel.o"
         "$CXX" -std=c++17 -O2 "${includes[@]}" -c "$here/ios/GridProbe.cc" -o "$dest/grid.o"
-        xcrun swiftc -O -target "$triple" -sdk "$sdkpath" -module-cache-path "$dest/modules" \
+        SDKROOT="$sdkpath" "${swiftc[@]}" \
             -import-objc-header "$here/ios/GridProbe.h" "$here/ios/HeifReader.swift" "$here/ios/Lifecycle.swift" \
             "$dest/cancel.o" "$dest/grid.o" -lc++ "${swift[@]}" -o "$dest/lifecycle"
         for app in c cpp roundtrip swift cancel lifecycle; do
