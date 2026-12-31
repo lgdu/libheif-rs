@@ -168,68 +168,17 @@ unsafe extern "C" fn heif_entity_groups_release(p: *mut Group, n: i32) {
         }
     }
 }
-#[cfg(any(unix, windows, test))]
-fn dump(
-    data: &[u8],
-    depth: usize,
-    full: bool,
-    out: &mut impl std::io::Write,
-) -> std::io::Result<()> {
-    if depth > 24 {
-        return Ok(());
+#[cfg(any(unix, windows))]
+fn dump_context(c: &Context, out: &mut impl std::io::Write) {
+    use std::io::Write;
+    let mut writer = std::io::BufWriter::new(out);
+    if let Some(text) = &c.settings.mini_dump {
+        let _ = writer.write_all(text.as_bytes());
+    } else {
+        let _ = heif_core::diagnostics::dump_boxes_for_libheif(c.bytes(), &mut writer);
     }
-    if depth == 0 && data.get(8..12) == Some(b"mif3") {
-        if let Ok(text) = heif_core::mini::dump(data) {
-            return out.write_all(text.as_bytes());
-        }
-    }
-    for b in Boxes::new(data).flatten() {
-        if &b.kind == b"prfr" {
-            if let Ok(text) = heif_core::OmafProjection::dump_box(b.payload) {
-                out.write_all(text.as_bytes())?;
-                continue;
-            }
-        }
-        writeln!(
-            out,
-            "{}Box: {} ({} payload bytes)",
-            "  ".repeat(depth),
-            String::from_utf8_lossy(&b.kind),
-            b.payload.len()
-        )?;
-        match &b.kind {
-            b"meta" | b"iref" => {
-                dump(b.payload.get(4..).unwrap_or_default(), depth + 1, full, out)?
-            }
-            b"j2kH" | b"iprp" | b"ipco" | b"moov" | b"trak" | b"mdia" | b"minf" | b"stbl"
-            | b"grpl" => dump(b.payload, depth + 1, full, out)?,
-            b"sdtp" => {
-                let samples = b.payload.get(4..).unwrap_or_default();
-                let shown = if full {
-                    samples.len()
-                } else {
-                    samples.len().min(64)
-                };
-                for (i, v) in samples[..shown].iter().enumerate() {
-                    writeln!(
-                        out,
-                        "  [{i}] is_leading: {}, depends_on: {}, is_depended_on: {}, has_redundancy: {}",
-                        v >> 6,
-                        (v >> 4) & 3,
-                        (v >> 2) & 3,
-                        v & 3
-                    )?;
-                }
-                if samples.len() > shown {
-                    writeln!(out, "  ... {} more", samples.len() - shown)?;
-                }
-            }
-            _ => {}
-        }
-    }
-    Ok(())
+    let _ = writer.flush();
 }
-
 #[test]
 fn upstream_bounded_dependency_dump() {
     let mut data = 50020u32.to_be_bytes().to_vec();
@@ -239,7 +188,7 @@ fn upstream_bounded_dependency_dump() {
     data.resize(50020, 0);
     let output = |full| {
         let mut out = Vec::new();
-        dump(&data, 0, full, &mut out).unwrap();
+        heif_core::diagnostics::dump_boxes(&data, &mut out, full).unwrap();
         String::from_utf8(out).unwrap()
     };
     let short = output(false);
@@ -279,10 +228,10 @@ extern "C" fn heif_context_debug_dump_boxes_to_file(c: Option<&Context>, fd: i32
             use std::os::fd::FromRawFd;
             // SAFETY: caller lends an open file descriptor. The wrapper never closes it.
             let mut out = std::mem::ManuallyDrop::new(unsafe { std::fs::File::from_raw_fd(fd) });
-            let _ = dump(c.bytes(), 0, false, &mut *out);
+            dump_context(c, &mut *out);
         }
         #[cfg(windows)]
-        let _ = dump(c.bytes(), 0, false, &mut Descriptor(fd));
+        dump_context(c, &mut Descriptor(fd));
     }
 }
 set!(heif_context_set_write_mini_format, Context, i32, |c, v| c

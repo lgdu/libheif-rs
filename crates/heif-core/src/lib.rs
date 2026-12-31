@@ -40,6 +40,7 @@ pub use capture::CameraCalibration;
 mod compression;
 pub use compression::{MaskCompression, TextCompression};
 mod depth;
+pub mod diagnostics;
 mod file_type;
 mod item;
 pub mod jpeg2000;

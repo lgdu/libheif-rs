@@ -24,6 +24,8 @@ struct Changes {
 
 #[derive(Default)]
 pub(super) struct Settings {
+    // Keep the two-box diagnostic view, without retaining a second packet.
+    pub(super) mini_dump: Option<Box<str>>,
     changes: Mutex<Changes>,
     // A plain still reader has no movie tables or pending annotation edits.
     // Keep these out of both the allocation and drop path in that case.

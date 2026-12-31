@@ -496,12 +496,17 @@ impl Context {
             ));
         }
         let mut tables = self.limits.check_input(input.bytes())?;
+        let mut settings = crate::container::Settings::default();
         let input = if input.bytes().get(8..12) == Some(b"mif3")
             && heif_core::Boxes::new(input.bytes())
                 .nth(1)
                 .and_then(Result::ok)
                 .is_some_and(|b| b.kind == *b"mini")
         {
+            settings.mini_dump = heif_core::mini::dump(input.bytes()).ok().map(|s| {
+                s.replacen("\nBox: mini", "\n\nBox: mini", 1)
+                    .into_boxed_str()
+            });
             Input::Owned(crate::auxiliary::expand(
                 input.bytes(),
                 &self.limits,
@@ -559,7 +564,7 @@ impl Context {
         };
         // Publish the new document only after every fallible read succeeds.
         // Track handles retain the settings and the table budget together.
-        let settings = Arc::new(crate::container::Settings::default());
+        let settings = Arc::new(settings);
         if parsed.is_some() || tables.is_some() {
             let mut movie = settings.movie();
             if let Some(parsed) = parsed.as_ref() {
