@@ -15,7 +15,14 @@ cc -std=c11 -O2 -Wall -Wextra -Werror -Wno-unused-function -I"$1/include" \
     "$src/probe.c" -L"$P235_REF" -Wl,-rpath-link,"$P235_REF:$LD_LIBRARY_PATH" -lheif -ldl -o "$P235_WORK/probe"
 cc -Wall -Wextra -Werror -I"$3/source/include" "$src/../p192_avif.c" "$3/build/libavif.a" \
     -ldav1d -pthread -lm -o "$P235_WORK/avif"
-python3 "$src/branded.py"
+p24="$src/../p24"
+export P24_REPORT="$C_API_WORK/p24" PYTHONPATH="$src:$p24${PYTHONPATH:+:$PYTHONPATH}"
+mkdir -p "$P24_REPORT"
+cargo build --locked -p heif-core --features compression
+lib=$(realpath "${CARGO_TARGET_DIR:-target}/debug")
+rustc --edition=2024 -L "dependency=$lib/deps" --extern heif_core="$lib/libheif_core.rlib" \
+    "$p24/preflight.rs" -o "$P235_WORK/preflight"
+python3 "$p24/preflight.py"
 cc -std=c11 -O2 -Wall -Wextra -Werror -Wno-unused-function -I"$1/include" \
     "$src/signal.c" -L"$P235_REF" -Wl,-rpath-link,"$P235_REF:$LD_LIBRARY_PATH" -lheif -ldl -o "$P235_WORK/signal"
 python3 "$src/profiles.py"

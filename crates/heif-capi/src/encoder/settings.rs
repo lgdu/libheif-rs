@@ -181,7 +181,9 @@ extern "C" fn heif_encoder_set_lossy_quality(e: Option<&mut Encoder>, quality: i
         if let Some(s) = &e.session {
             return s.set("quality", quality);
         }
-        if e.format == 9 {
+        // The storage-only unci and mask plugins accept the dedicated
+        // controls without advertising a named encoder parameter.
+        if matches!(e.format, 8 | 9) {
             return Ok(());
         }
         e.set_integer("quality", quality)
@@ -195,7 +197,9 @@ extern "C" fn heif_encoder_set_lossless(e: Option<&mut Encoder>, enabled: i32) -
         if let Some(s) = &e.session {
             return s.set("lossless", enabled);
         }
-        if e.format == 9 {
+        // The storage-only unci and mask plugins accept the dedicated
+        // controls without advertising a named encoder parameter.
+        if matches!(e.format, 8 | 9) {
             return Ok(());
         }
         e.set_boolean("lossless", enabled)
@@ -410,4 +414,23 @@ fn x265_repeated_keys_and_failed_writes_preserve_precedence() {
         e.custom,
         [("rd".into(), "2".into()), ("crf".into(), "18".into())]
     );
+}
+
+#[test]
+fn storage_controls_do_not_create_codec_parameters() {
+    for format in [8, 9] {
+        let mut encoder = Encoder::new(format);
+        for enabled in [1, 0, 1] {
+            assert_eq!(
+                heif_encoder_set_lossless(Some(&mut encoder), enabled).code,
+                0
+            );
+            assert_eq!(
+                heif_encoder_set_lossy_quality(Some(&mut encoder), 71).code,
+                0
+            );
+            assert!(encoder.kind("lossless").is_err());
+            assert!(encoder.kind("quality").is_err());
+        }
+    }
 }

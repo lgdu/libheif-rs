@@ -7,6 +7,7 @@ use super::{
 use crate::BoxView;
 
 mod aperture;
+mod preflight;
 pub use aperture::grid_crop;
 pub(super) use aperture::{camera_crop, region_crop};
 

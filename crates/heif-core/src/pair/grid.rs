@@ -199,7 +199,7 @@ pub fn mux_grid_with_transforms(
     write_with_ftyp(&items, properties, refs, av1, ftyp, None)
 }
 
-fn aligned(chroma: u8, (w, h): Size) -> bool {
+pub(crate) fn aligned(chroma: u8, (w, h): Size) -> bool {
     match chroma {
         1 => (w | h) & 1 == 0,
         2 => w & 1 == 0,

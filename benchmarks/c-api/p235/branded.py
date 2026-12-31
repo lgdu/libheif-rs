@@ -48,7 +48,7 @@ def brand(side, mode, w, h, b, m, sub):
     return d, lib, result
 
 
-def matrix():
+def matrix(observe=None):
     rows = []
     for side in LIBS:
         for mode in ("batch", "incremental", "padded"):
@@ -117,6 +117,8 @@ def matrix():
                     )
                     verify(*case)
                     status = "exact"
+                if observe:
+                    observe((side, mode, *case), d, status, lib)
                 rows.append([side, mode, *case, a[2], a[5], native, status])
     save("branded", "writer mode width height bits alpha sub420 geometry both_c pixels libavif", rows)
 

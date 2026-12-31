@@ -312,3 +312,69 @@ fn repeated_transform_properties_are_interned_across_both_planes() {
         assert_eq!(grid.tile_crop_index(119), 1);
     }
 }
+
+#[test]
+fn strict_avif_grid_preflight_preserves_the_native_reader() {
+    for chroma in 0..=3 {
+        for depth in [8, 10, 12] {
+            let tile = picture(true, chroma, 64, 64, depth, true);
+            for mask_depth in [8, 10, 12] {
+                let mask = picture(true, 0, 64, 64, mask_depth, true);
+                let mut file = mux_grid_with_alpha(
+                    &[tile.as_slice(); 4],
+                    (66, 66),
+                    &[mask.as_slice(); 4],
+                    false,
+                )
+                .unwrap();
+                let index = ImageIndex::parse(&file).unwrap();
+                assert_eq!(index.preflight_avif_grid().is_ok(), depth == mask_depth);
+                assert!(index.avif_alpha_grid().unwrap().is_some());
+                assert_eq!(index.grid().unwrap().tiles.len(), 4);
+                let end = u32::from_be_bytes(file[..4].try_into().unwrap()) as usize;
+                for brand in file[8..end].chunks_exact_mut(4) {
+                    if brand == b"avif" {
+                        brand.copy_from_slice(b"mif1");
+                    }
+                }
+                let index = ImageIndex::parse(&file).unwrap();
+                assert!(matches!(
+                    index.preflight_avif_grid(),
+                    Err(ItemError::Unsupported("AVIF still brand"))
+                ));
+                assert_eq!(index.grid().unwrap().width, 66);
+            }
+        }
+    }
+}
+
+#[test]
+fn strict_avif_grid_checks_the_stored_format_and_coverage() {
+    let tile = single(true, 1, 64, 64);
+    let file = mux_grid(&[tile.as_slice(); 4], (66, 66)).unwrap();
+    assert!(
+        ImageIndex::parse(&file)
+            .unwrap()
+            .preflight_avif_grid()
+            .is_ok()
+    );
+    let mut wrong = file.clone();
+    let pos = wrong.windows(4).position(|s| s == b"av1C").unwrap() + 4;
+    wrong[pos + 3] = 0xe0;
+    assert!(
+        ImageIndex::parse(&wrong)
+            .unwrap()
+            .preflight_avif_grid()
+            .is_err()
+    );
+    let mut file = file;
+    let pos = file.windows(4).position(|s| s == b"ispe").unwrap() + 8;
+    let n = u32::from_be_bytes(file[pos..pos + 4].try_into().unwrap());
+    file[pos..pos + 4].copy_from_slice(&(n - 1).to_be_bytes());
+    assert!(
+        ImageIndex::parse(&file)
+            .unwrap()
+            .preflight_avif_grid()
+            .is_err()
+    );
+}

@@ -7,6 +7,7 @@ use crate::{BoxView, Boxes};
 mod collection;
 mod gain;
 mod grid;
+pub(crate) use grid::aligned as avif_grid_aligned;
 #[cfg(test)]
 pub(crate) use grid::overlay::descriptor as write_overlay;
 mod items;
