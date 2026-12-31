@@ -34,7 +34,56 @@ pub fn dump_boxes_for_libheif(file: &[u8], out: &mut impl Write) -> Result<()> {
         full: false,
         legacy: true,
     }
-    .tree(file, 0, *b"root")
+    .tree(file, 0, *b"root")?;
+    // libheif appends derived-image payloads to the structural dump. Keep
+    // the same directory and per-item bounds as ordinary checked reads.
+    let Ok(index) = crate::ImageIndex::parse_for_libheif(file) else {
+        return Ok(());
+    };
+    let mut heading = false;
+    for item in index.items() {
+        let id = item.id;
+        if !matches!(&item.kind, b"grid" | b"iovl") {
+            continue;
+        }
+        let Ok(((w, h), _, _)) = index.directory_geometry(id) else {
+            continue;
+        };
+        let mut start = |name: &str| -> Result<()> {
+            if !heading {
+                writeln!(out, "\n=== Item Data ===")?;
+                heading = true;
+            }
+            writeln!(out, "\nitem ID {id} ({name}):")
+        };
+        if &item.kind == b"grid" {
+            if let Ok((rows, cols, _)) = index.grid_inputs(id) {
+                start("grid")?;
+                writeln!(
+                    out,
+                    "  rows: {rows}\n  columns: {cols}\n  output width: {w}\n  output height: {h}"
+                )?;
+            }
+        } else if let (Ok(([r, g, b, a], layers)), Ok(bytes)) = (
+            index.overlay_placements(id),
+            index.raw_item_data(id, 18 + 8 * crate::MAX_OVERLAY_LAYERS),
+        ) {
+            let [version, flags, ..] = bytes.as_ref() else {
+                continue;
+            };
+            start("iovl")?;
+            writeln!(
+                out,
+                "  version: {version}\n  flags: {flags}\n  background color: {r};{g};{b};{a}\n  canvas size: {w}x{h}"
+            )?;
+            write!(out, "  offsets: ")?;
+            for layer in layers {
+                write!(out, "{};{} ", layer.x, layer.y)?;
+            }
+            writeln!(out)?;
+        }
+    }
+    Ok(())
 }
 
 struct Dump<'a> {
@@ -130,6 +179,10 @@ fn layout(kind: &[u8; 4]) -> Layout {
         b"irot" => ("Image Rotation", false, false),
         b"imir" => ("Image Mirroring", false, false),
         b"auxC" => ("Image Properties for Auxiliary Images", true, false),
+        b"udes" => ("User Description", true, false),
+        b"elng" => ("Extended language", true, false),
+        b"taic" => ("TAI Clock Information", true, false),
+        b"itai" => ("Item TAI Timestamp", true, false),
         b"hvcC" => ("HEVC Configuration Item", false, false),
         b"prfr" => ("Projection Format", true, false),
         b"moov" => ("Movie", false, false),

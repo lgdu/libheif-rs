@@ -88,6 +88,9 @@ struct EarlyItems {
 }
 
 pub(super) struct Context {
+    // A failed first open has no document string pool. Keep exactly its last
+    // diagnostic in this context, including after the filename is released.
+    open_error: Option<CString>,
     early: Option<Box<EarlyItems>>,
     pub(super) settings: Arc<crate::container::Settings>,
     pending: Option<Box<Pending>>,
@@ -278,6 +281,7 @@ impl Context {
         // handles, pending annotations and property edits on the same file.
         let mut checked = Self {
             settings: Arc::default(),
+            open_error: None,
             early: None,
             pending: None,
             limits: Arc::clone(&self.limits),
@@ -330,6 +334,7 @@ impl Context {
     ) -> Result<Handle, Error> {
         let mut next = Self {
             settings: Arc::default(),
+            open_error: None,
             early: None,
             pending: None,
             limits: Arc::clone(&self.limits),
@@ -834,6 +839,7 @@ extern "C" fn heif_context_alloc() -> *mut Context {
     crate::plugins::ensure_initialized();
     Box::into_raw(Box::new(Context {
         settings: Arc::default(),
+        open_error: None,
         early: None,
         pending: None,
         doc: None,
@@ -916,8 +922,31 @@ unsafe extern "C" fn heif_context_read_from_file(
         let path = path
             .to_str()
             .map_err(|_| super::error(1, 0, c"Invalid path"))?;
-        let data =
-            std::fs::read(path).map_err(|_| super::error(1, 0, c"Cannot read input file"))?;
+        let data = std::fs::read(path).map_err(|err| {
+            let fallback = super::error(1, 0, c"Cannot read input file");
+            let Some(number) = err.raw_os_error() else {
+                return fallback;
+            };
+            // Match file.cc's strerror(errno) and retain the OS reason in the
+            // context. Rust's Display adapter already appends the errno.
+            let reason = err.to_string();
+            let text = reason
+                .strip_suffix(&format!(" (os error {number})"))
+                .unwrap_or(&reason);
+            let detail = format!(
+                "Input file does not exist: Unspecified: Error opening file: {text} ({number})\n"
+            );
+            ctx.open_error = CString::new(detail).ok();
+            let message = ctx.open_error.as_ref().map_or(ptr::null(), |s| s.as_ptr());
+            if message.is_null() {
+                fallback
+            } else {
+                Error {
+                    message,
+                    ..fallback
+                }
+            }
+        })?;
         ctx.read(Input::Owned(data))
     })
 }
@@ -1086,6 +1115,7 @@ unsafe extern "C" fn heif_image_handle_get_context(handle: *const Handle) -> *mu
     }
     Box::into_raw(Box::new(Context {
         settings: h.doc.settings.clone(),
+        open_error: None,
         early: None,
         pending: None,
         doc: Some(Arc::clone(&h.doc)),

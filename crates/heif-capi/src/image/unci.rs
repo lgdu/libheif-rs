@@ -670,6 +670,7 @@ pub(crate) fn from_raw(mut raw: unc::Image, space: i32, chroma: i32) -> Result<I
     {
         let mut bytes = 0_u64;
         for (d, pixels) in descriptions.entries.iter().zip(raw.planes) {
+            img.components.monochrome |= d.kind == 0;
             let sample = if d.depth > 8 { 2 } else { 1 };
             let (stride, size) = crate::limits::DISABLED.plane_layout(d.width, d.height, sample)?;
             bytes = bytes

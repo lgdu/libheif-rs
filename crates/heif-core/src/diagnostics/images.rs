@@ -161,7 +161,7 @@ impl Dump<'_> {
                     )?;
                 }
                 if kind == "uri " {
-                    writeln!(self.out, "{p}item_uri_type: {}", r.string()?)?;
+                    writeln!(self.out, "{p}item uri type: {}", r.string()?)?;
                 }
                 writeln!(self.out, "{p}hidden item: {}", flags & 1 != 0)?;
             }
@@ -231,6 +231,49 @@ impl Dump<'_> {
                     "vertical"
                 }
             )?,
+            b"udes" => {
+                for label in ["lang", "name", "description", "tags"] {
+                    writeln!(self.out, "{p}{label}: {}", r.string()?)?;
+                }
+            }
+            b"elng" => writeln!(self.out, "{p}extended_language: {}", r.string()?)?,
+            b"taic" => {
+                let uncertainty = r.uint(8)?;
+                let resolution = r.long()?;
+                let drift = r.long()? as i32;
+                let clock = r.byte()? >> 6;
+                let kind = match clock {
+                    0 => "unknown",
+                    1 => "not synchronized to atomic source",
+                    2 => "synchronized to atomic source",
+                    _ => "illegal value",
+                };
+                let uncertainty = if uncertainty == u64::MAX {
+                    "unknown".into()
+                } else {
+                    uncertainty.to_string()
+                };
+                let drift = if drift == i32::MAX {
+                    "undefined".into()
+                } else {
+                    drift.to_string()
+                };
+                writeln!(
+                    self.out,
+                    "{p}time_uncertainty: {uncertainty}\n{p}clock_resolution: {resolution}\n{p}clock_drift_rate: {drift}\n{p}clock_type: {clock} ({kind})"
+                )?;
+            }
+            b"itai" => {
+                let ts = r.uint(8)?;
+                let flags = r.byte()?;
+                writeln!(
+                    self.out,
+                    "{p}tai_timestamp: {ts}\n{p}synchronization_state: {}\n{p}timestamp_generation_failure: {}\n{p}timestamp_is_modified: {}",
+                    flags >> 7,
+                    flags >> 6 & 1,
+                    flags >> 5 & 1
+                )?;
+            }
             b"auxC" => {
                 writeln!(self.out, "{p}aux type: {}", r.string()?)?;
                 writeln!(self.out, "{p}aux subtypes: {}", hex(r.0).trim())?;

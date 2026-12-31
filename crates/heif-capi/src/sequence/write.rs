@@ -244,6 +244,13 @@ impl Movie {
                     plays,
                 )
                 .map_err(Failure::from)?
+            } else if let Some(raw) = &t.raw_video {
+                raw.write(
+                    &mut mux,
+                    t,
+                    plays,
+                    if map.is_empty() { cover } else { None },
+                )?
             } else if let Some(plugin) = &t.external {
                 let handler = if t.handler == VIDE {
                     VisualHandler::Video
@@ -396,7 +403,9 @@ fn add(
     t.passes = Some(1);
     m.tracks.push(t);
     if let Some(out) = out {
-        *out = owned(Track::new(c.settings.clone(), i, None));
+        let mut handle = Track::new(c.settings.clone(), i, None);
+        handle.budget = Some(c.limits.clone());
+        *out = owned(handle);
     }
     Ok(())
 }
@@ -518,7 +527,9 @@ unsafe extern "C" fn heif_track_encode_sequence_image(
         if e.encoder_id.is_some_and(|id| id != encoder_id) {
             return Err(error(5, 0, c"Cannot change encoder during a sequence"));
         }
-        if !matches!(enc.format, 1 | 4) && !(matches!(enc.format, 2 | 5) && enc.session.is_some()) {
+        if !matches!(enc.format, 1 | 4 | 8)
+            && !(matches!(enc.format, 2 | 5) && enc.session.is_some())
+        {
             return Err(UNSUPPORTED);
         }
         // The first picture supplies the actual geometry. Both native
@@ -530,7 +541,9 @@ unsafe extern "C" fn heif_track_encode_sequence_image(
         );
         let w = u16::try_from(image.width).map_err(|_| size_error)?;
         let h = u16::try_from(image.height).map_err(|_| size_error)?;
-        if (!e.frames.is_empty() || e.external.is_some()) && (w, h) != (e.w, e.h) {
+        if (!e.frames.is_empty() || e.external.is_some() || e.raw_video.is_some())
+            && (w, h) != (e.w, e.h)
+        {
             return Err(size_error);
         }
         crate::encode::check_hevc_input(image, enc)?;
@@ -540,6 +553,22 @@ unsafe extern "C" fn heif_track_encode_sequence_image(
             // SAFETY: the options are valid until the end of this function.
             unsafe { Defaults::read(o)? }
         };
+        if enc.format == 8 && enc.session.is_none() {
+            if !e.frames.is_empty() || e.external.is_some() {
+                return Err(BAD);
+            }
+            let e = &mut m.tracks[t.slot];
+            uncv::EncoderTrack::append(e, image, d.profile, t.budget.as_ref().ok_or(BAD)?)?;
+            e.encoder_id = Some(encoder_id);
+            e.defaults = d;
+            e.w = w;
+            e.h = h;
+            e.entry = u32::from_be_bytes(*b"uncv");
+            return Ok(());
+        }
+        if e.raw_video.is_some() {
+            return Err(BAD);
+        }
         let options = EncodingOptions {
             save_alpha: d.alpha.into(),
             color_conversion_options: d.conversion.unwrap_or(crate::options::COLOR),
@@ -728,6 +757,14 @@ extern "C" fn heif_track_encode_end_of_sequence(
         let t = t.ok_or(NULL)?;
         let mut m = t.shared.movie();
         let e = &mut m.tracks[t.slot];
+        if e.raw_video.is_some() {
+            let enc = encoder.ok_or(NULL)?;
+            if e.encoder_id != Some(ptr::from_ref(enc).addr()) || enc.format != 8 {
+                return Err(BAD);
+            }
+            m.end_visual(t.slot);
+            return Ok(());
+        }
         if e.external.is_some() {
             let enc = encoder.ok_or(NULL)?;
             if e.encoder_id != Some(ptr::from_ref(enc).addr()) {

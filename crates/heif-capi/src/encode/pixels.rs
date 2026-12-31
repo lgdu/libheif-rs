@@ -207,7 +207,16 @@ pub(crate) fn prepare(
             dst.matrix = 6;
         }
         let src = color.source_color;
-        if input != target && (conversion.down == 1 || conversion.up == 1) {
+        if interleaved && image.chroma >= 12 && input > target && preferred && conversion.down == 2
+        {
+            // The direct packed HDR conversion is unavailable with forced
+            // averaging. Quantize each Cb/Cr sample before the 2x2/2x1 mean.
+            let layout = format(target, color.format.bit_depth())?;
+            color = color
+                .convert_via_rgb(color.format, dst)
+                .and_then(|full| full.resample_chroma(layout, heif_pixels::ChromaFilter::Average))
+                .map_err(|_| Failure::Conversion)?;
+        } else if input != target && (conversion.down == 1 || conversion.up == 1) {
             let prefs = SequenceProfile {
                 color_conversion_options: SequenceColorOptions {
                     downsampling: if conversion.down == 1 {

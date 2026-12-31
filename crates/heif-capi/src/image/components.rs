@@ -13,6 +13,9 @@ pub(super) use sensors::{Pattern, Site};
 
 #[derive(Default)]
 pub(crate) struct Store {
+    // cmpd types 0 (monochrome) and 1 (luma) share heif_channel_Y.
+    // Preserve the original type when reading native uncompressed planes.
+    pub(super) monochrome: bool,
     pub(super) extra: Vec<Extra>,
     pub(super) pattern: Option<Pattern>,
     pub(super) content: BTreeMap<u32, String>,
@@ -85,6 +88,7 @@ impl Image {
             };
             if n < count {
                 let kind = match p.channel {
+                    0 if self.components.monochrome => 0,
                     0..=6 => (p.channel + 1) as u16,
                     10 => 4 + n as u16,
                     11 => 11,

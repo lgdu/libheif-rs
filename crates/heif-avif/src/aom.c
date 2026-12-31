@@ -225,7 +225,11 @@ Av1Sequence *heif_rs_aom_sequence_new(const SequenceConfig *s, SequencePacket *h
     aom_codec_iface_t *iface = aom_codec_av1_cx();
     if (s->depth > 8 && !(aom_codec_get_caps(iface) & AOM_CODEC_CAP_HIGHBITDEPTH)) return NULL;
     aom_codec_enc_cfg_t cfg;
-    if (aom_codec_enc_config_default(iface, &cfg, AOM_USAGE_GOOD_QUALITY)) return NULL;
+    // The libheif profile chooses the all-intra preset for either spelling
+    // of an intra sequence. Keep the unprofiled Rust encoder unchanged.
+    const int intra = s->content && s->keyint == 1;
+    unsigned usage = intra ? AOM_USAGE_ALL_INTRA : AOM_USAGE_GOOD_QUALITY;
+    if (aom_codec_enc_config_default(iface, &cfg, usage)) return NULL;
     cfg.g_w = s->width;
     cfg.g_h = s->height;
     cfg.g_profile = s->depth == 12 || s->chroma == I422 ? 2 : s->chroma == I444 ? 1 : 0;
@@ -253,12 +257,15 @@ Av1Sequence *heif_rs_aom_sequence_new(const SequenceConfig *s, SequencePacket *h
     aom_tune_metric tune = s->alpha && s->content == 1 ? AOM_TUNE_PSNR : AOM_TUNE_SSIM;
 #ifdef AOM_HAVE_TUNE_IQ
     if (s->content == 1 && !s->alpha && !s->lossless && s->matrix &&
-        aom_codec_version() >= 0x030e00) {
+        aom_codec_version() >= (intra ? 0x030d00 : 0x030e00)) {
         tune = AOM_TUNE_IQ;
         cq = iq_level(s->quality);
     }
 #endif
     if ((s->content && aom_codec_control(c, AOME_SET_TUNING, tune)) ||
+#ifdef AOM_CTRL_AV1E_SET_SKIP_POSTPROC_FILTERING
+        (intra && aom_codec_control(c, AV1E_SET_SKIP_POSTPROC_FILTERING, 1)) ||
+#endif
         aom_codec_control(c, AOME_SET_CPUUSED, 6) ||
         aom_codec_control(c, AOME_SET_CQ_LEVEL, cq) ||
         aom_codec_control(c, AV1E_SET_LOSSLESS, s->lossless) ||

@@ -130,6 +130,14 @@ for name in release release-noplugins develop testing fuzzing; do
         if [[ $name == develop ]]; then
             python3 benchmarks/c-api/package_cli.py --development --prefix "$prefix" --original "$ref" \
                 --extra "$extra" --probe "$probe" --output "$work"
+            # The development tools expose all metadata switches. Compare
+            # the plugin-enabled libraries with the same executable each time.
+            cc -std=c11 -O2 -Wall -Wextra -Werror -Wno-unused-function -Wno-deprecated-declarations \
+                -I"$prefix/include" benchmarks/c-api/p24/reopen.c -L"$prefix/lib" \
+                -Wl,-rpath-link,"$prefix/lib:${LD_LIBRARY_PATH:-}" -lheif -ldl -o "$base/reopen"
+            mkdir -p "$work/p24"
+            P24_REPORT="$work/p24" python3 benchmarks/c-api/p24/cli.py --tools "$prefix/bin" \
+                --original "$extra" --rust "$base/release/lib" --author "$work/author" --reopen "$base/reopen"
         fi
         [[ ! -e $prefix/lib/libheif ]]
         LIBHEIF_PLUGIN_PATH="$base/release/lib/libheif" "$probe" plugins disabled

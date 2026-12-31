@@ -468,7 +468,9 @@ impl Layout {
                 || pattern
                     .sites
                     .iter()
-                    .any(|s| !matches!(s.kind, kind::RED | kind::GREEN | kind::BLUE))
+                    // heif-gen-bayer's RGBW pattern uses luma for the white
+                    // reference sites. RGB-only demosaicing is checked separately.
+                    .any(|s| !matches!(s.kind, kind::Y | kind::RED | kind::GREEN | kind::BLUE))
             {
                 return Err(BAD);
             }

@@ -224,6 +224,7 @@ impl Image {
             dst.uri = extra.uri.clone();
             dst._reservation = reservation;
         }
+        out.components.monochrome = self.components.monochrome;
         out.components.content = self.components.content.clone();
         out.components.pattern = self.components.pattern.clone();
         out.copy_capture(self, true);

@@ -63,17 +63,29 @@ unsafe extern "C" fn heif_context_write_to_file(ctx: *mut Context, path: *const 
         // SAFETY: non-null contexts are live for the duration of the call.
         let ctx = unsafe { ctx.as_ref() }.ok_or(NULL)?;
         let output = ctx.output()?;
-        std::fs::write(path, output.as_ref()).map_err(|_| {
+        let diagnostic = |open: bool| {
             // The message must survive the call even if the caller releases
             // the filename. Preserve non-UTF-8 paths without lossy conversion.
-            let mut detail = b"Cannot write output file: ".to_vec();
+            let mut detail =
+                b"Error during encoding or writing output file: Cannot write output data: "
+                    .to_vec();
+            detail.extend_from_slice(if open {
+                b"Cannot open file '"
+            } else {
+                b"Cannot write to file '"
+            });
             detail.extend_from_slice(name.to_bytes());
+            detail.extend_from_slice(if open { b"' for writing" } else { b"'" });
             let message = ctx.string(&detail);
             if message.is_null() {
                 failure
             } else {
                 Error { message, ..failure }
             }
-        })
+        };
+        use std::io::Write;
+        let mut file = std::fs::File::create(path).map_err(|_| diagnostic(true))?;
+        file.write_all(output.as_ref())
+            .map_err(|_| diagnostic(false))
     })
 }

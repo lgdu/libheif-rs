@@ -69,6 +69,7 @@ struct Entry {
     // sequence to one encoder instance until the track is drained.
     encoder_id: Option<usize>,
     frames: Vec<write::Frame>,
+    raw_video: Option<Box<uncv::EncoderTrack>>,
     external: Option<crate::plugins::Encoding>,
     encoding: bool,
     packets: Vec<Sample>,
@@ -79,12 +80,13 @@ impl Entry {
         if !self.created {
             return self.entry;
         }
-        // Only all-intra x265 has a description immediately on the first
-        // frame. Buffered encoders publish theirs when the track drains.
+        // Uncompressed and all-intra x265 have a description immediately.
+        // Buffered encoders publish theirs when the track drains.
         let pending = if self.handler == META {
             self.packets.is_empty()
         } else {
             !self.ended
+                && self.raw_video.is_none()
                 && (self.entry == u32::from_be_bytes(*b"av01")
                     || self.defaults.sequence.gop_structure != heif_pixels::SequenceGop::IntraOnly)
         };
@@ -424,8 +426,11 @@ extern "C" fn heif_track_get_image_resolution(
             if !matches!(e.handler, PICT | VIDE | AUXV) {
                 return Err(BAD);
             }
-            let empty =
-                e.created && e.handler != AUXV && e.frames.is_empty() && e.external.is_none();
+            let empty = e.created
+                && e.handler != AUXV
+                && e.frames.is_empty()
+                && e.external.is_none()
+                && e.raw_video.is_none();
             put(w, if empty { 0 } else { e.w });
             put(h, if empty { 0 } else { e.h });
             Ok(())
@@ -725,6 +730,39 @@ unsafe extern "C" fn heif_track_decode_next_image(
         let physical = dec.track().frame_timing(index).ok_or(BAD)?.sample_index;
         let (w, h) = dec.track().sample_dimensions(physical).ok_or(BAD)?;
         budget.check_pixels(w, h)?;
+        // A filter array (or custom component set) has no matching planar
+        // YUV representation. Decode the original packet directly, preserving
+        // component references and sample metadata across file and RAM reads.
+        if let Some(heif_core::VisualEntry::Uncompressed(entry)) =
+            dec.track().sample_entry(physical)
+        {
+            let layout = &entry.layout;
+            if !alpha
+                && matches!(
+                    crate::image::unci::format(&layout.components, layout.sampling).0,
+                    3 | 4
+                )
+            {
+                let track = dec.track();
+                let sample = track.samples().get(physical).ok_or(BAD)?;
+                let _inputs = uncv::reserve_input(budget, layout, w, h, sample.bytes.len())?;
+                let mut raw = layout
+                    .decode_packet(w, h, sample.bytes)
+                    .map_err(Failure::from)?;
+                raw.color = track.sample_color(physical);
+                let profile =
+                    profile::Frame::read(track, physical, raw.color, &settings, t.limits)?;
+                let mut image = crate::image::unci::with_settings(raw, space, chroma, &settings)?;
+                let duration = track.samples().get(index).unwrap_or(sample).decode_duration;
+                image.extra =
+                    t.read(|e| ImageExtra::from_sample(duration, e.samples.get(physical)));
+                profile.apply(&mut image);
+                image.retain_frame(budget)?;
+                *out = owned(image);
+                *emitted += 1;
+                return Ok(());
+            }
+        }
         let mut f = match dec.seek_frame(index as u64) {
             Ok(frame) => frame,
             Err(_) => {
