@@ -53,10 +53,27 @@ def one(side, tool, *args):
     return line.split(",")
 
 
+def with_attempts(fields, rows, identities):
+    # Multiple getters can inspect the same item under different byte caps.
+    # Private parameter sequences can revisit a default at a bound.
+    columns = [fields.split().index(f) for f in identities.split()]
+    counts = {}
+    out = []
+    for row in rows:
+        key = tuple(row[i] for i in columns)
+        counts[key] = counts.get(key, 0) + 1
+        out.append((*row, counts[key]))
+    return fields + " attempt", out
+
+
 def save(name, fields, rows):
     out = OUT / f"p235-{name}.csv"
     rows = list(rows)
     check(rows, name)
+    if name in ("attachments", "directory"):
+        fields, rows = with_attempts(fields, rows, "codec case operation id arguments")
+    if name == "private":
+        fields, rows = with_attempts(fields, rows, "format first api parameter generic input")
     with out.open("w", newline="") as f:
         w = csv.writer(f, lineterminator="\n")
         w.writerow(fields.split())
