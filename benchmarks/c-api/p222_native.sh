@@ -46,6 +46,10 @@ cp -L "$provider" "$work/rust/$name"
 common=(-O2 -Wall -Wextra -Werror -isystem "$headers")
 "${CC:-cc}" -std=c11 "${common[@]}" "$src/p217_prefix.c" "$ref" "${link[@]}" -o "$work/prefix"
 "${CXX:-c++}" -std=c++17 -pthread "${common[@]}" "$src/p217_async.cc" "$ref" "${link[@]}" -o "$work/handles"
+export P235_REF="$work/upstream" P235_WORK="$work" P235_REPORT="${P235_REPORT:-$report}"
+mkdir -p "$P235_REPORT"
+"${CXX:-c++}" -std=c++17 -pthread "${common[@]}" "$src/p235/owners.cc" "$ref" "${link[@]}" -o "$work/owners"
+python3 "$src/p235/owners.py" --prepare
 inputs=("$source_tree"/tests/data/clap_cropped.{heic,avif})
 for side in upstream rust; do
     (
@@ -59,6 +63,8 @@ for side in upstream rust; do
         "$work/prefix" dav1d "${inputs[1]}" >"$dir/avif.txt"
         "$work/handles" "${inputs[@]}" >"$dir/header.txt"
         "$work/handles" --late "${inputs[@]}" >"$dir/media.txt"
+        "$work/owners" "$work"/progress.{heic,avif} >"$dir/owners.txt"
     )
 done
 python3 "$src/p222_native.py" "$work" "$report"
+python3 "$src/p235/owners.py"

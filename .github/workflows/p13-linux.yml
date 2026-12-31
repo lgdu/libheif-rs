@@ -66,7 +66,7 @@ jobs:
           bash benchmarks/c-api/p21.sh
           bash benchmarks/c-api/p218.sh
           export LD_LIBRARY_PATH="$PWD/target/c-api/de265/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
-          bash benchmarks/c-api/p222_native.sh target/libheif-bench/libheif-1.23.7 \
+          P235_REPORT=target/c-api/p23 bash benchmarks/c-api/p222_native.sh target/libheif-bench/libheif-1.23.7 \
             target/libheif-bench/install/include "$PWD/target/c-api/rust/libheif.so.1" target/c-api/p22
           bash benchmarks/c-api/p222_cases.sh
           bash benchmarks/c-api/p234_cases.sh
