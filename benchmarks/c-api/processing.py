@@ -53,6 +53,30 @@ def public(args):
     save(args, 'brands-public', ['format', 'source', 'path', 'sha256', *header[1:]], table)
 
 
+def edit(args, folder, codec, extended):
+    libraries = (args.original, args.rust)
+    src = folder / f'original-plain.{codec}'
+    edited = folder / f'edited.{codec}'
+    before = src.read_bytes()
+    original, rust = [run(args.work/'display', lib, codec, 'edit', edited, src)
+                      for lib in libraries]
+    require(src.read_bytes() == before, f'{codec}: input changed')
+    if not extended:
+        require(original == rust and original.endswith(b'rewrite,4/0\n'),
+                f'{codec}: stock writer result: {original!r}, {rust!r}')
+        return
+    require(original.endswith(b'rewrite,4/0\n')
+            and original.replace(b'rewrite,4/0\n', b'rewrite,0/0\n') == rust,
+            f'{codec}: unexpected rewrite result: {original!r}, {rust!r}')
+    top = dict(boxes(edited.read_bytes()))
+    require(top[b'mdat'] == dict(boxes(before))[b'mdat'] and b'geo1' in top[b'ftyp'],
+            f'{codec}: edited brands or media')
+    for lib in libraries:
+        require(run(args.work/'profiles', lib, edited) ==
+                run(args.work/'profiles', lib, folder / f'original-late.{codec}'),
+                f'{codec}: edited display properties')
+
+
 def display(args, folder):
     result = []
     libraries = (args.original, args.rust)
@@ -84,22 +108,7 @@ def display(args, folder):
             result.append([codec, case, brands[:4], compatible, fields[4], fields[6], fields[9],
                            fields[11], fields[2], 'same', 'identical', len(data),
                            sha256(top[b'mdat']).hexdigest(), sha256(data).hexdigest()])
-        src = folder / f'original-plain.{codec}'
-        edited = folder / f'edited.{codec}'
-        before = src.read_bytes()
-        original, rust = [run(args.work/'display', lib, codec, 'edit', edited, src)
-                          for lib in libraries]
-        require(original.endswith(b'rewrite,4/0\n')
-                and original.replace(b'rewrite,4/0\n', b'rewrite,0/0\n') == rust,
-                f'{codec}: unexpected rewrite result: {original!r}, {rust!r}')
-        require(src.read_bytes() == before, f'{codec}: input changed')
-        top = dict(boxes(edited.read_bytes()))
-        require(top[b'mdat'] == dict(boxes(before))[b'mdat'] and b'geo1' in top[b'ftyp'],
-                f'{codec}: edited brands or media')
-        for lib in libraries:
-            require(run(args.work/'profiles', lib, edited) ==
-                    run(args.work/'profiles', lib, folder / f'original-late.{codec}'),
-                    f'{codec}: edited display properties')
+        edit(args, folder, codec, False)
     save(args, 'display', DISPLAY, result)
 
 
@@ -112,7 +121,17 @@ def main():
     parser.add_argument('--public', action='store_true')
     parser.add_argument('--check', action='store_true')
     parser.add_argument('--samples', type=Path)
+    parser.add_argument('--verify-writeback', action='store_true')
     args = parser.parse_args()
+    if args.verify_writeback:
+        with TemporaryDirectory(dir=args.work) as temp:
+            for codec in ('heic', 'avif'):
+                for case in ('plain', 'late'):
+                    path = Path(temp) / f'original-{case}.{codec}'
+                    run(args.work/'display', args.original, codec, case, path)
+                edit(args, Path(temp), codec, True)
+        print("Verified edited display properties and unchanged mdat on both readers")
+        return
     for name in ('areas', 'brands'):
         save(args, name, *compare_client(args, name))
     if args.public:

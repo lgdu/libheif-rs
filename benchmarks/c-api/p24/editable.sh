@@ -8,6 +8,12 @@ if [[ -z ${P24_WRITER_LIB:-} ]]; then
 fi
 ln -sfn "$(realpath "$P24_WRITER_LIB")" "$run/rust/libheif.so.1"
 export P24_WRITEBACK=1 P235_REPORT="$P24_REPORT"
+for probe in display profiles; do
+    cc -std=c11 -Wall -Wextra -Werror -O2 -I"$prefix/include" "$src/../$probe.c" \
+        -L"$prefix/lib" -Wl,-rpath-link,"$prefix/lib:$LD_LIBRARY_PATH" -lheif -ldl -o "$run/$probe"
+done
+python3 "$src/../processing.py" --work "$run" --original "$prefix/lib/libheif.so.1" \
+    --rust "$run/rust/libheif.so.1" --verify-writeback
 python3 "$p24_dir/rewrite.py"
 python3 "$src/directory.py"
 python3 "$src/edits.py"

@@ -19,6 +19,8 @@ jobs:
     steps:
       - name: Install Emscripten, Rust and browsers
         run: |
+          # Firefox needs HOME to belong to its user inside the container.
+          export HOME=/root
           apt-get update
           apt-get install -y --no-install-recommends ca-certificates curl git python3-venv \
               build-essential cmake pkg-config nodejs emscripten rustup
@@ -34,7 +36,9 @@ jobs:
         with:
           persist-credentials: false
       - name: Build both Wasm libraries and run the same JavaScript client
-        run: bash bindings/browser/build.sh --check
+        run: |
+          export HOME=/root
+          bash bindings/browser/build.sh --check
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: embind-replay
