@@ -202,14 +202,16 @@ static void tiles(heif_context *c, unsigned id, int argc, char **argv) {
         heif_image *img = NULL;
         heif_decoding_options *o = heif_decoding_options_alloc();
         o->num_codec_threads = 1;
-        e = heif_image_handle_decode_image_tile(h, &img, heif_colorspace_YCbCr, heif_chroma_420, o,
-                                                atoi(argv[5]), atoi(argv[6]));
+        int full = !strcmp(argv[3], "tile444");
+        e = heif_image_handle_decode_image_tile(h, &img, heif_colorspace_YCbCr,
+                                                full ? heif_chroma_444 : heif_chroma_420, o, atoi(argv[5]),
+                                                atoi(argv[6]));
         heif_decoding_options_free(o);
         putchar(',');
         status(e);
         if (!e.code) {
             putchar(',');
-            planes(img, NULL);
+            planes(img, argc > 8 ? argv[8] : NULL);
             heif_image_release(img);
         }
     }
@@ -454,6 +456,8 @@ int main(int argc, char **argv) {
     assert(c);
     const char *op = argv[3];
     unsigned id = atoi(argv[4]);
+    if (!strcmp(op, "serial") || !strcmp(op, "parallel"))
+        heif_context_set_max_decoding_threads(c, !strcmp(op, "serial") ? 0 : 4);
     if (!strcmp(op, "decode") && argc > 10)
         heif_context_get_security_limits(c)->max_sequence_frames = atoi(argv[10]);
     heif_error e = heif_context_read_from_file(c, argv[2], NULL);
@@ -499,9 +503,9 @@ int main(int argc, char **argv) {
             choose(c, id);
         else if (!strcmp(op, "relations"))
             relations(c, id, atoi(argv[5]));
-        else if (!strcmp(op, "tile"))
+        else if (!strcmp(op, "tile") || !strcmp(op, "tile444"))
             tiles(c, id, argc, argv);
-        else if (!strcmp(op, "decode"))
+        else if (!strcmp(op, "decode") || !strcmp(op, "serial") || !strcmp(op, "parallel"))
             decode(c, id, argc, argv);
         else
             modify(c, id, op, argv[5]);

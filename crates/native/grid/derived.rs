@@ -248,7 +248,14 @@ impl<'a> DerivedDecoder<'a> {
                 timing,
                 observed,
             )?,
-            _ => planar::coded(n, self.process, threads, timing, self.backend)?,
+            _ => planar::coded(
+                n,
+                self.process,
+                threads,
+                timing,
+                self.backend,
+                observed.is_some_and(|o| o.options.strict),
+            )?,
         };
         if self.coverage && image.format.plane_count() != 1 {
             return Err(Invalid("derived alpha is not monochrome"));

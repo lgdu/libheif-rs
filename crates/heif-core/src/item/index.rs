@@ -82,6 +82,7 @@ pub struct ImageIndex<'a> {
     primary_id: u32,
     items: Vec<ItemInfo>,
     groups: Vec<Group<'a>>,
+    pub(super) libheif_grid_alpha: bool,
 }
 
 impl<'a> ImageIndex<'a> {
@@ -117,6 +118,15 @@ impl<'a> ImageIndex<'a> {
         Self::read_meta(file, meta, primary, None, true)
     }
 
+    /// Match the serial C decoder when combining alpha attached to
+    /// individual colour tiles. The canvas uses the first tile's prem
+    /// flag and the original samples. Missing components still fail.
+    /// Keep other item and reference checks unchanged.
+    #[doc(hidden)]
+    pub fn use_libheif_grid_alpha(&mut self) {
+        self.libheif_grid_alpha = true;
+    }
+
     pub(super) fn from_meta(file: &'a [u8], meta: &'a [u8], primary_id: usize) -> Result<Self> {
         Self::read_meta(file, meta, primary_id, None, false)
     }
@@ -143,6 +153,7 @@ impl<'a> ImageIndex<'a> {
             primary_id: primary_id as u32,
             items: Vec::new(),
             groups: Vec::new(),
+            libheif_grid_alpha: directory,
         };
         visit_items(required(meta, b"iinf")?, |v, flags, id, mut r| {
             if v < 2 {

@@ -279,6 +279,7 @@ fn decode_image(
     // Coded items go through the plane visitor to inspect the original
     // colour signal before colr overrides it. Keep direct Grid rendering.
     if !h.info.coded
+        && !h.info.tile_alpha
         && h.info.primary
         && colorspace == RGB
         && matches!(chroma, RGB8 | RGBA8)

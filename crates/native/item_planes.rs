@@ -65,7 +65,7 @@ fn visit<T>(
             workers: events.workers().min(64),
             options,
         });
-    let index = match alpha_index(data, threads) {
+    let mut index = match alpha_index(data, threads) {
         // The C directory can expose an unrelated hidden identity whose
         // target is absent. Only a separately addressable coded picture
         // may use this path. Keep the ordinary Rust visitor strict.
@@ -112,11 +112,25 @@ fn visit<T>(
     let kind = index.item(id).ok_or(Invalid("image item"))?.kind;
     let process = !options.ignore_transformations;
     let primary = id == index.primary_id();
+    if primary && &kind == b"grid" && observer.is_some() {
+        index.use_libheif_grid_alpha();
+    }
     let nested = primary && (index.is_nested_derived(id) || index.has_derived_alpha());
     let flat_grid =
         !primary && observer.is_some() && &kind == b"grid" && !index.is_nested_derived(id);
     let graph = !flat_grid
         && (nested || &kind == b"iovl" || !primary && matches!(&kind, b"grid" | b"iden"));
+    // Strict checks on nested coded leaves must not depend on whether
+    // the C client registered a progress callback.
+    let observed = observed.or_else(|| {
+        observer
+            .filter(|_| graph && options.strict)
+            .map(|events| Observed {
+                events,
+                workers: events.workers().min(64),
+                options,
+            })
+    });
     if graph
         && (options.autocorrect || (options.strict && observed.is_none()) || progress.is_some())
     {

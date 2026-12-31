@@ -100,7 +100,11 @@ pub(crate) fn planes(
                 .as_ref()
                 .is_some_and(|m| (m.width(), m.height()) != size)
         {
-            return Err(Failure::Invalid);
+            return Err(if options.ignore_transformations && !info.coded {
+                Failure::ImageSize
+            } else {
+                Failure::Invalid
+            });
         }
         let _intermediate = if options.defer_rgb8_scratch {
             let signal = view.source_color();

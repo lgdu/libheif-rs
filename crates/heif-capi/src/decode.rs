@@ -37,6 +37,7 @@ pub(super) struct Info {
     codec: Codec,
     avif_matrix: bool,
     mixed_grid: bool,
+    pub tile_alpha: bool,
     pub invalid_derivation: bool,
 }
 
@@ -74,6 +75,7 @@ impl Info {
             codec: Codec::Hevc,
             avif_matrix: false,
             mixed_grid: false,
+            tile_alpha: false,
             invalid_derivation: false,
         }
     }
@@ -113,6 +115,7 @@ impl From<ItemError> for Failure {
                 Self::Invalid
             }
             ItemError::Unsupported("essential property") => Self::EssentialProperty,
+            ItemError::Unsupported("partial tile alpha") => Self::GridComponents,
             ItemError::Unsupported(_) => Self::UnsupportedFeature,
             ItemError::Missing("primary item entry") => Self::NoPrimary,
             ItemError::Missing(_) | ItemError::Invalid(_) => Self::Invalid,
@@ -519,6 +522,7 @@ pub(super) fn describe(index: &ImageIndex<'_>, id: u32) -> Result<Info, Failure>
         codec,
         avif_matrix,
         mixed_grid,
+        tile_alpha: &kind == b"grid" && alpha && alpha_id.is_none(),
         invalid_derivation: false,
         preferred,
         overlay,

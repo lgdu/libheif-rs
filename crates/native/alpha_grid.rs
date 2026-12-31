@@ -145,8 +145,9 @@ fn tiled_primary(index: &ImageIndex<'_>, id: Option<u32>) -> Result<bool> {
 
 pub(super) fn premultiplied(index: &ImageIndex<'_>) -> bool {
     // All callers resolved the primary first. For per-tile masks, grid_plane
-    // validates every reverse link and requires a uniform association, so
-    // checking the first colour tile suffices, even for reused tile IDs.
+    // validates every reverse link. Rust requires uniform association.
+    // The C visitor uses the first tile, like libheif with zero grid
+    // workers, independent of which worker completes first.
     let primary = index.primary_id();
     let first = index
         .references()

@@ -116,8 +116,17 @@ impl<'a> OverlayDecoder<'a> {
             return d.run_observed(threads, timing, observed);
         }
         let n = self.image.node(id).ok_or(Invalid("overlay layer"))?;
-        let image = planar::coded(n, self.process, threads, timing, self.backend)?;
+        let image = planar::coded(
+            n,
+            self.process,
+            threads,
+            timing,
+            self.backend,
+            observed.is_some_and(|o| o.options.strict),
+        )?;
         if !self.process {
+            let mut image = image;
+            image.source_color = heif_pixels::source_color(n.item.color, image.source_color);
             return Ok(image);
         }
         planar::transform(

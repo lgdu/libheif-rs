@@ -68,9 +68,10 @@ pub(super) fn coded(
     threads: u32,
     timing: Option<&mut Timing>,
     backend: crate::DecoderBackend,
+    strict: bool,
 ) -> Result<PlanarImage> {
     let mut coded = n.item.coded_view();
-    if process && n.item.has_transform {
+    if strict || process && n.item.has_transform {
         coded.color = None;
     }
     if backend != crate::backend::DEFAULT {
@@ -79,9 +80,13 @@ pub(super) fn coded(
         #[cfg(not(heif_alt))]
         return Err(crate::DecodeError::BackendUnavailable(backend));
     }
-    Ok(with_tile(&coded, threads, timing, |pic| {
-        pic.view().to_planar()
-    })??)
+    with_tile(&coded, threads, timing, |pic| -> Result<_> {
+        let view = pic.view();
+        if strict {
+            super::validate_signal(view.source_color())?;
+        }
+        Ok(view.to_planar()?)
+    })?
 }
 
 pub(crate) fn transform(

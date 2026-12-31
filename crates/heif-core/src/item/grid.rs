@@ -422,7 +422,7 @@ impl<'a> ImageIndex<'a> {
     // Some writers attach an alpha item to each colour tile instead
     // of declaring a separate grid. Use the same ordered dimg positions,
     // extent budget and canvas descriptor for both planes. All tiles must
-    // agree on whether colour is premultiplied.
+    // agree on whether colour is premultiplied in the normal Rust API.
     pub(super) fn grid_plane(&self, id: u32, tile_alpha: bool) -> Result<Grid<'a>> {
         self.read_grid(id, tile_alpha, false)
     }
@@ -523,11 +523,19 @@ impl<'a> ImageIndex<'a> {
                 .map_err(|_| Error::Limit)?;
             let associated = masks[0].1.is_some();
             for (tile, (mask, prem)) in tiles.iter_mut().zip(masks) {
-                let mask = mask.ok_or(Error::Unsupported("partial tile alpha"))?;
+                // A C client can still enumerate the directory and decode
+                // individual children. Fail when requesting the actual
+                // alpha plane, before allocating a partially filled canvas.
+                let Some(mask) = mask else {
+                    if self.libheif_grid_alpha && !uncompressed && !tile_alpha && prem.is_none() {
+                        continue;
+                    }
+                    return Err(Error::Unsupported("partial tile alpha"));
+                };
                 if prem.is_some_and(|id| id != mask) {
                     return Err(Error::Invalid("premultiplied tile alpha reference"));
                 }
-                if prem.is_some() != associated {
+                if prem.is_some() != associated && (!self.libheif_grid_alpha || uncompressed) {
                     return Err(Error::Unsupported("mixed grid alpha association"));
                 }
                 if positions(&order, mask).next().is_some() {
