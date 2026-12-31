@@ -4,6 +4,11 @@ mod native;
 
 fn main() {
     native::init();
+    // The browser static archive links its Wasm codecs at the final em++ step.
+    // Host pkg-config results and native C adapters cannot be used here.
+    if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("emscripten") {
+        return;
+    }
     if std::env::var_os("CARGO_FEATURE_KVAZAAR").is_some() {
         native::build_encoder("kvazaar", "kvazaar");
     }

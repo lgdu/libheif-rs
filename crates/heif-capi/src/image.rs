@@ -399,6 +399,13 @@ pub(crate) unsafe extern "C" fn heif_decode_image(
                     && !h.info.unci
                     && !crate::builtin_decoder(if h.info.decoder() == "dav1d" { 4 } else { 1 }))
             {
+                if cfg!(target_os = "emscripten") && h.info.decoder() == "dav1d" {
+                    return Err(crate::error(
+                        11,
+                        6003,
+                        c"Error while loading plugin: Support for this compression format has not been built in: AV1 (a suitable decoder plugin is dav1d)",
+                    ));
+                }
                 return Err(crate::error(4, 3000, c"No decoder for this image"));
             } else if h.info.composite {
                 crate::composite::decode(h, &data, &o, colorspace, chroma)?

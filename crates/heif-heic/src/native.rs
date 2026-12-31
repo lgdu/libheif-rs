@@ -21,6 +21,8 @@ type Picture = *const c_void;
 unsafe extern "C" {
     fn de265_new_decoder() -> Context;
     fn de265_start_worker_threads(ctx: Context, threads: c_int) -> c_int;
+    #[cfg(all(target_os = "emscripten", feature = "emscripten-fast"))]
+    fn de265_set_parameter_bool(ctx: Context, param: c_int, value: c_int);
     fn de265_push_NAL(
         ctx: Context,
         data: *const c_void,
@@ -111,7 +113,19 @@ impl<'a> Decoder<'a> {
         unsafe {
             let ctx = NonNull::new(native(&mut timer, || de265_new_decoder())).ok_or(Codec)?;
             let mut this = Self { ctx, timer };
-            if threads > 0 {
+            #[cfg(all(target_os = "emscripten", feature = "emscripten-fast"))]
+            {
+                // Match plugins/decoder_libde265.cc in the 1.23.7 Embind build.
+                // Both switches are applied before submitting the first NAL.
+                const DISABLE_DEBLOCKING: c_int = 7;
+                const DISABLE_SAO: c_int = 8;
+                de265_set_parameter_bool(ctx.as_ptr(), DISABLE_DEBLOCKING, 1);
+                de265_set_parameter_bool(ctx.as_ptr(), DISABLE_SAO, 1);
+            }
+            // The single-thread Emscripten module has no worker pool. Even a
+            // one-worker request starts a pthread in libde265. Zero workers
+            // leaves all picture processing on this caller's thread.
+            if threads > 0 && !cfg!(target_os = "emscripten") {
                 check(native(&mut this.timer, || {
                     de265_start_worker_threads(ctx.as_ptr(), threads as c_int)
                 }))?;

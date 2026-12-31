@@ -546,6 +546,7 @@ impl<const N: usize> Applied<'_, N> {
         let n = dst.len() / 6;
         let step = self.plan.step();
         assert_eq!(src.len(), n * step);
+        #[allow(unused_mut)] // Only the SIMD paths advance the scalar starting position.
         let mut end = 0;
         let direct = (cfg!(heif_av1) || self.wide) && self.scale == 1 && x + n <= self.width;
         // The bilinear shuffles can advance by at most one gain texel.

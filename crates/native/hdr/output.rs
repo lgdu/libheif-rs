@@ -235,6 +235,7 @@ impl HlgTable {
     }
 
     fn render(&self, buf: &mut [u8], scale: f64) {
+        #[allow(unused_mut)] // Only the SIMD paths advance the scalar starting position.
         let mut done = 0;
         if scale <= 4. / 65535. {
             #[cfg(target_arch = "x86_64")]

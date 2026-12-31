@@ -99,6 +99,9 @@ impl Decoder {
         delay: u32,
         backend: crate::DecoderBackend,
     ) -> Result<Self, DecodeError> {
+        if cfg!(target_os = "emscripten") {
+            return Err(DecodeError::Unsupported("dav1d not linked"));
+        }
         let limit = track
             .width
             .checked_mul(track.height)
@@ -446,6 +449,11 @@ impl Decoder {
 
 impl Drop for Decoder {
     fn drop(&mut self) {
+        // A browser context can own an empty sequence cursor, never a dav1d allocation.
+        if cfg!(target_os = "emscripten") {
+            debug_assert!(self.ctx.is_none());
+            return;
+        }
         if let Some(ctx) = self.ctx {
             // SAFETY: exactly one owner, and no callback outlives decode().
             unsafe { heif_rs_sequence_close(ctx.as_ptr()) }

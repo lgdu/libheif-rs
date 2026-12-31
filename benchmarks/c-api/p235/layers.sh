@@ -23,7 +23,7 @@ if [[ -z ${P235_X:-} ]]; then
     cmake --build "$run/extra" --target heif --parallel "${JOBS:-4}"
     export P235_X="$run/extra/libheif"
 fi
-cargo build --locked -p heif-core -p heif-pixels -p heif-avif -p heif-heic -p heif-capi --features heif-capi/experimental-images,heif-capi/header-compression --target-dir "$run/exp-build"
+cargo build --locked -p heif-core -p heif-pixels -p heif-avif -p heif-heic -p heif-capi --features heif-capi/experimental-images,heif-capi/header-compression,heif-capi/imported-writeback --target-dir "$run/exp-build"
 lib="$run/exp-build/debug"
 args=(-L "dependency=$lib" -L "dependency=$lib/deps")
 for path in "$lib"/build/*/*/out; do

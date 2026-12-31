@@ -1,0 +1,56 @@
+name: Embind browser compatibility
+on: workflow_dispatch
+permissions:
+  contents: read
+defaults:
+  run:
+    shell: bash
+jobs:
+  compare:
+    name: Original C++ and Rust WebAssembly
+    runs-on: ubuntu-24.04
+    container: debian:trixie-slim
+    timeout-minutes: 50
+    env:
+      DEBIAN_FRONTEND: noninteractive
+      JOBS: "4"
+      BINARYEN_CORES: "4"
+      RUSTUP_TOOLCHAIN: "1.85.0"
+    steps:
+      - name: Install Emscripten, Rust and browsers
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends ca-certificates curl git python3-venv \
+              build-essential cmake pkg-config nodejs emscripten rustup
+          rustup toolchain install 1.85.0 --profile minimal --target wasm32-unknown-emscripten
+          python3 -m venv /opt/venv
+          /opt/venv/bin/pip install 'playwright==1.56.0'
+          /opt/venv/bin/playwright install --with-deps chromium firefox
+          echo /opt/venv/bin >> "$GITHUB_PATH"
+          emcc --version
+          rustc -V
+          node --version
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Build both Wasm libraries and run the same JavaScript client
+        run: bash bindings/browser/build.sh --check
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: embind-replay
+          path: |
+            target/embind/p24-browser.csv
+            target/embind/fast/libheif.js
+            target/embind/fast/libheif.wasm
+            target/embind/fast/SHA256SUMS
+            target/embind/fast/*COPYING*
+            target/embind/fast/LICENSE
+            target/embind/fast/*.NOTICE
+            target/embind/full/libheif.js
+            target/embind/full/libheif.wasm
+            target/embind/full/SHA256SUMS
+            target/embind/full/*COPYING*
+            target/embind/full/LICENSE
+            target/embind/full/*.NOTICE
+          retention-days: 10
+          if-no-files-found: error

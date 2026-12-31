@@ -17,6 +17,9 @@ crate-type = ["cdylib", "staticlib"]
 default = ["plugin-loading"]
 plugin-loading = []
 header-compression = []
+# Upstream 1.23.7 refuses to write a context that was opened for reading.
+# Opt in to retaining its original media and serializing subsequent edits.
+imported-writeback = []
 # The four upstream 1.23.7 experimental exports are not part of the stable ABI.
 experimental-images = []
 plugin-discovery = ["plugin-loading"]

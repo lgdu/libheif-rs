@@ -5,6 +5,7 @@ fn main() {
     }
     println!("cargo:rerun-if-env-changed=HEIF_RS_DISABLED");
     let disabled = std::env::var("HEIF_RS_DISABLED").unwrap_or_default();
+    let browser = std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("emscripten");
     for option in [
         "libde265",
         "dav1d",
@@ -14,7 +15,7 @@ fn main() {
         "parallel_tiles",
     ] {
         println!("cargo:rustc-check-cfg=cfg(heif_no_{option})");
-        if disabled.split(',').any(|v| v == option) {
+        if (browser && option != "libde265") || disabled.split(',').any(|v| v == option) {
             println!("cargo:rustc-cfg=heif_no_{option}");
         }
     }

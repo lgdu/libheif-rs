@@ -19,6 +19,7 @@ samples=$(mktemp -d "$work/edit.XXXXXXXX")
 trap 'rm -rf -- "$samples"' EXIT
 mkdir -p "$reports"
 python3 benchmarks/c-api/p211_clients.py --prefix "$prefix" --work "$work"
+python3 bindings/browser/check.py native "$work" "$src" --prefix "$prefix"
 bash benchmarks/c-api/p212_runtime.sh "$prefix" "$rust" "$samples" "$src"
 cp "$samples/p212-runtime.csv" "$reports/runtime.csv"
 

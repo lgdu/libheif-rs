@@ -14,6 +14,9 @@ pub fn sequence_signal(item: &PrimaryItem<'_>) -> Option<Nclx> {
     unsafe extern "C" {
         fn heif_rs_av1_signal(src: *const u8, len: usize, result: *mut u16) -> c_int;
     }
+    if cfg!(target_os = "emscripten") {
+        return None;
+    }
     let config = item.av1_config?.get(4..)?;
     for data in [item.data.as_ref(), config] {
         if data.is_empty() {
@@ -89,6 +92,9 @@ unsafe extern "C" {
 }
 
 pub(super) fn repeated_422p12_sequence(item: &PrimaryItem<'_>, obus: &[u8]) -> bool {
+    if cfg!(target_os = "emscripten") {
+        return false;
+    }
     // Exactly one unextended sequence header OBU with a short length.
     let [0x0a, n @ 1..=127, payload @ ..] = obus else {
         return false;
@@ -104,6 +110,9 @@ pub(super) fn repeated_422p12_sequence(item: &PrimaryItem<'_>, obus: &[u8]) -> b
 /// Version of the dav1d API used to compile the bridge. This can differ
 /// from the package version returned by `decoder_info`.
 pub fn dav1d_api_version() -> &'static str {
+    if cfg!(target_os = "emscripten") {
+        return "unavailable";
+    }
     // SAFETY: the C bridge returns a static NUL-terminated literal.
     unsafe { std::ffi::CStr::from_ptr(heif_rs_dav1d_api_version()) }
         .to_str()
@@ -111,6 +120,9 @@ pub fn dav1d_api_version() -> &'static str {
 }
 
 pub fn version() -> &'static str {
+    if cfg!(target_os = "emscripten") {
+        return "unavailable";
+    }
     // SAFETY: dav1d returns a process-lifetime, NUL-terminated version string.
     unsafe { std::ffi::CStr::from_ptr(dav1d_version()) }
         .to_str()
@@ -140,6 +152,9 @@ pub(super) fn decode<F, T>(
 where
     F: FnOnce(Planes<'_>) -> T,
 {
+    if cfg!(target_os = "emscripten") {
+        return Err(DecodeError::Unsupported("dav1d not linked"));
+    }
     let mut state = Request::<F, T> {
         width: item.width,
         height: item.height,
@@ -204,6 +219,9 @@ pub(super) fn decode_temporal<F, T>(
 where
     F: FnOnce(Planes<'_>) -> T,
 {
+    if cfg!(target_os = "emscripten") {
+        return Err(DecodeError::Unsupported("dav1d not linked"));
+    }
     let mut state = Request::<F, T> {
         width: item.width,
         height: item.height,

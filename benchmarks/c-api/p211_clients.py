@@ -117,7 +117,7 @@ def compare(prefix, work, tmp):
             brands.append(raw[:size])
             readers = []
             for decoder, reader in libs.items():
-                data = invoke(reader, client, reader, f"read-{decoder}", path, str(primary))
+                data = invoke(reader, client, reader, "read", path, str(primary))
                 items = sorted(csv.reader(data.splitlines()), key=lambda row: int(row[1]))
                 if [row[:4] for row in items] != [[str(primary), str(i), str(w), "64"]
                                                    for i, w in enumerate([64, 96])]:

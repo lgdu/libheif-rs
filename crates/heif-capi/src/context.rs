@@ -381,6 +381,11 @@ impl Context {
         }
         let doc = self.doc.as_ref().ok_or(Failure::NoPrimary)?;
         if !doc.writing {
+            // Preserve the 1.23.7 read-only contract by default. In particular
+            // an unsuccessful write must not enter the user's callback.
+            if !cfg!(feature = "imported-writeback") {
+                return Err(super::UNSUPPORTED);
+            }
             let limit = self.limits.input_limit();
             let loaded = match &doc.input {
                 Input::Stream(s) => Some(s.snapshot(limit)?),

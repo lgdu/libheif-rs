@@ -29,6 +29,7 @@ def save(report, name, header, rows):
 
 def main(run, reference, report):
     libs = {"upstream": reference, "rust": run / "rust"}
+    writeback = os.getenv("P24_WRITEBACK") == "1"
 
     def call(tool, side, *args):
         lib = libs[side]
@@ -60,9 +61,9 @@ def main(run, reference, report):
                     rows = call("graph", side, codec, command, file, *extra)
                     row = rows[0]
                     check(len(row) == 8 and row[:4] == ["2", kind, kind, kind], row, file)
-                    write = "4/0" if side == "upstream" else "0/0"
+                    write = "0/0" if writeback and side == "rust" else "4/0"
                     check(rows[1:] == ([["write", write]] if extra else []), rows)
-                    if extra and side == "rust":
+                    if extra and write == "0/0":
                         for reader in libs:
                             disk = call("graph", reader, codec, "read", saved)
                             check(disk == [row], command, reader, disk, row)

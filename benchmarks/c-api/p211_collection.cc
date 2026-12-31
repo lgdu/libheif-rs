@@ -109,8 +109,8 @@ int main(int argc, char** argv) {
         if (std::string(argv[2]) == "write") write_pair(argv[3], primary);
         else {
             const std::string mode(argv[2]);
-            assert(mode == "read-upstream" || mode == "read-rust");
-            read_pair(argv[3], primary, mode == "read-rust");
+            assert(mode == "read" || mode == "read-writeback");
+            read_pair(argv[3], primary, mode == "read-writeback");
         }
     } catch (const heif::Error& err) {
         fprintf(stderr, "%d/%d %s\n", err.get_code(), err.get_subcode(), err.get_message().c_str());

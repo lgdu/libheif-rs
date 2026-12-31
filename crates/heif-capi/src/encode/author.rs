@@ -544,7 +544,7 @@ fn associate(
     out: Slot<'_>,
 ) -> Result<(), Error> {
     let single = ctx.authored_unci();
-    let imported = ctx.imported_still();
+    let imported = cfg!(feature = "imported-writeback") && ctx.imported_still();
     if imported {
         ctx.prepare_import()?;
         if ImageIndex::parse(ctx.bytes())

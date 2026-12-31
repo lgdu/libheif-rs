@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: LGPL-3.0-or-later
 """Directory reads before decoding, after edits and with an unavailable hidden identity."""
 
+import os
 from struct import pack
 from boxes import Directory, aux, clap, coded, depth, group, grid, ispe, layer, part, pixi, properties
 from common import ALPHA, CODECS, LIBS, OK, WORK, Comparison, atom, check, client, fnv, run, save
@@ -99,16 +100,20 @@ def optional(test, codec):
                 props = test.call("props", 1)[1]
                 check(props.split()[x] == f"{x + 1}.{kind.hex()}.4.{fnv(payload)}", props)
                 test.raw(1, 1)
-                test.call(
-                    "property", 1, "added.bin",
-                    difference=lambda a, b: a == [OK, "4/0", "0", "4/0"] and b == [OK, OK, "5", OK],
-                )
-                added = (WORK / "added.bin").read_bytes()
+                added = None
+                if os.getenv("P24_WRITEBACK") == "1":
+                    test.call(
+                        "property", 1, "added.bin",
+                        difference=lambda a, b: a == [OK, "4/0", "0", "4/0"] and b == [OK, OK, "5", OK],
+                    )
+                    added = (WORK / "added.bin").read_bytes()
+                else:
+                    check(test.call("property", 1, "added.bin")[1:] == ["4/0", "0", "4/0"], case)
                 run("./make", "edit")
                 after = (WORK / "edited.bin").read_bytes()
                 before = properties(file)[1]
                 check(
-                    properties(added) == properties(after)
+                    (added is None or properties(added) == properties(after))
                     and before[x] == (x + 1, kind, value)
                     and properties(after)[1] == before + [(5, b"pasp", pack(">II", 4, 3))],
                     case,

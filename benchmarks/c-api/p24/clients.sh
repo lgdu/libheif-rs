@@ -19,7 +19,7 @@ if [[ ${1:-} == compression ]]; then
         "$p24_dir/slices.c" -L"$P235_X" -Wl,-rpath-link,"$LD_LIBRARY_PATH" -lheif -ldl -o "$run/slices"
     python3 "$p24_dir/slices.py"
 else
-    python3 "$p24_dir/rewrite.py"
+    # First run all default-only probes. Switch to the opt-in writer last.
     rustc --edition=2024 "${args[@]}" "$p24_dir/joint.rs" -o "$run/joint-rs"
     python3 "$p24_dir/joint.py"
     rustc --edition=2024 "${args[@]}" "$p24_dir/planes.rs" -o "$run/planes-rs"
@@ -34,4 +34,5 @@ else
         -Wl,-rpath-link,"$prefix/lib:$LD_LIBRARY_PATH" -lheif -o "$reg/reference"
     python3 benchmarks/sequence/regions.py --work "$reg" --check
     cp "$reg/regions.csv" "$P24_REPORT/p24-regions.csv"
+    (source "$p24_dir/editable.sh")
 fi
