@@ -1111,9 +1111,9 @@ def p219_audit():
         return list(csv.DictReader(f))
 
 
-def p219_calls():
+def direct_calls(phase):
     """Index observed callers, keeping the ABI data object separate from functions."""
-    with (BASE / "p219/direct.csv").open(newline="") as f:
+    with (BASE / phase / "direct.csv").open(newline="") as f:
         return list(csv.DictReader(f))
 
 
@@ -1306,3 +1306,126 @@ def p22(tables):
             tables["api"][i] = replace(row, evidence=" ".join(dict.fromkeys(paths)))
     if api:
         raise ValueError(f"Unknown C calls in P22 {sorted(api)}")
+
+
+def p23_audit():
+    """Keep the full P22 cohort, including the portions without physical tests."""
+    with (BASE / "p23/review.csv").open(newline="") as f:
+        entries = list(csv.DictReader(f))
+    previous = {(r["模块"], r["条目"]): r for r in p22_audit()}
+    if len(entries) != len(previous) or set(previous) != {(r["模块"], r["条目"]) for r in entries}:
+        raise ValueError("P23 must retain each reviewed feature exactly once")
+    reports = set()
+    for row in entries:
+        old = previous[row["模块"], row["条目"]]
+        if (not all(row.values()) or row["上游位置"] != old["上游位置"]
+                or row["下一项测试"] == old["下一项测试"]
+                or not re.fullmatch(r"P23\.[1-5]", row["批次"])):
+            raise ValueError(f"Missing or stale P23 audit for {row['条目']}")
+        links = row["对应报告或仓库路径"].split()
+        if not links or len(links) != len(set(links)) or any(
+            not re.fullmatch(r"docs/p23/[a-z0-9_-]+\.csv", path) or not (ROOT / path).is_file()
+            for path in links
+        ):
+            raise ValueError(f"Missing P23 report for {row['条目']}")
+        reports.update(Path(path).stem for path in links)
+    with (BASE / "p23/linux.csv").open(newline="") as f:
+        if missing := {r["panel"] for r in csv.DictReader(f)} - reports:
+            raise ValueError(f"Missing P23 Linux evidence {sorted(missing)}")
+    return entries
+
+
+def p23(tables):
+    audit = {(r["模块"], r["条目"]): r for r in p23_audit()}
+    proofs = {r["条目"]: r["对应报告或仓库路径"].split() for r in audit.values()}
+    # Updating a reference or compiling a consumer is distinct from
+    # implementing the operation in the library.
+    changed = {
+        "主图索引", "图像引用", "多图与主图选择", "统一 ID", "紧凑 mini 格式", "品牌编辑",
+        "AV1 配置", "HEVC 配置", "色度位置", "预乘 Alpha", "缩略图", "AVIF ISO HDR 合成", "旋转",
+        "叠加图", "网格解码", "网格编码", "实验性平铺图", "实验性金字塔", "NCLX 读取", "NCLX 写入",
+        "ICC 配置", "母版显示", "环境与白点亮度", "Exif", "XMP", "MIME 与 URI", "压缩",
+        "相机模型", "传感器", "逐帧解码", "序列编码", "原始样本", "轨道引用", "蒙版", "AVC", "JPEG",
+        "JPEG 2000", "HTJ2K", "非压缩图像", "多分量图像", "替代后端", "初始化与版本", "流式输入",
+        "文件及回调输出", "诊断输出", "资源限制", "编解码器发现", "参数反射", "动态插件", "插件 ABI",
+        "随附工具与集成",
+    }
+
+    def evidence(row, *files):
+        return " ".join(dict.fromkeys(row.evidence.split() + list(files)))
+
+    if missing := changed - proofs.keys():
+        raise ValueError(f"Missing P23 feature evidence {missing}")
+    for i, row in enumerate(tables["features"]):
+        if row.name == "HEIC Apple 增益图解码":
+            tables["features"][i] = replace(
+                row, phase="P23", evidence=evidence(row, "docs/p23/p233-orientation.csv",
+                                                   "crates/heif-core/src/item/exif.rs"),
+                gap=row.gap.rstrip("。") + "。 P23.3 从 Apple 旧版 MakerNote 读取增益参数。"
+                    "11 张方向 3、5、8 实拍核对采样中心和显示方向，HDR16 最大差 1。"
+            )
+        if row.implementation != "部分实现":
+            continue
+        entry = audit.pop((row.group, row.name))
+        scope = f'{entry["批次"]} {entry["本次核验范围"]}。{entry["剩余限制"]}。'
+        tables["features"][i] = replace(
+            row, phase="P23" if row.name in changed else row.phase,
+            gap=scope + " 此前记录　" + row.gap,
+            evidence=evidence(row, "docs/p23/review.csv", "docs/p23.zh-CN.md", *proofs[row.name])
+        )
+    if audit:
+        raise ValueError(f"Unmatched P23 features {sorted(audit)}")
+
+    backends = {
+        ("解码", "AVC", "ffmpeg"): ("AVC", "支持 avc1 与 avc3 分离场、场序和按第二场时间戳跳转。"),
+        ("解码", "HEIC", "WebCodecs"): ("WebCodecs", "配置声明与实际解码分开验证。没有硬件解码结论。"),
+        ("解码", "JPEG", "libjpeg(-turbo)"): ("JPEG", "支持四墨版覆盖率、显式极性和受支持设备配置的 sRGB 转换。"),
+        ("解码", "JPEG", "ffmpeg"): ("JPEG", "对照四分量输入。设备 ICC 的独立墨版路径使用 libjpeg-turbo。"),
+        ("解码", "JPEG2000", "OpenJPEG"): ("JPEG 2000", "有符号索引与混合位宽列支持严格及夹取策略。"),
+        ("编码", "HTJ2K", "OpenJPH"): ("HTJ2K", "非零原点和抽样分量按分辨率组织质量层。"),
+        ("解码", "HTJ2K", "OpenJPEG"): ("HTJ2K", "252 组按层、按分辨率和边缘块结果一致。"),
+        ("解码", "uncompressed", "built-in"): ("非压缩图像", "主辅分块独立读入并复核局部范围及临时预算。"),
+        ("解码", "VVC", "vvdec"): ("VVC", "ARM64 的 GCC 默认优化仍有 5 条不同码流不一致。保留标量。"),
+    }
+    for i, row in enumerate(tables["codecs"]):
+        if info := backends.pop((row.kind, row.group, row.name), None):
+            name, note = info
+            gap = row.gap.replace("分离场仍拒绝。", "").rstrip("。")
+            tables["codecs"][i] = replace(row, gap=gap + "。P23 " + note,
+                                         evidence=evidence(row, *proofs[name]))
+    if backends:
+        raise ValueError(f"Unmatched P23 codecs {sorted(backends)}")
+
+    calls = {
+        "heif_init": "初始化与版本", "heif_deinit": "初始化与版本",
+        "heif_load_plugin": "动态插件", "heif_load_plugins": "动态插件", "heif_unload_plugin": "动态插件",
+        "heif_check_filetype": "格式探测", "heif_context_read_from_reader": "替代后端",
+        "heif_context_get_primary_image_handle": "通用上下文", "heif_context_get_image_handle": "主图索引",
+        "heif_context_get_list_of_top_level_image_IDs": "多图与主图选择",
+        "heif_context_get_security_limits": "资源限制", "heif_context_debug_dump_boxes_to_file": "诊断输出",
+        "heif_context_get_entity_groups": "实体组", "heif_context_get_item_references": "图像引用",
+        "heif_context_get_region_item": "蒙版", "heif_context_encode_grid": "网格编码",
+        "heif_context_set_max_decoding_threads": "后端线程",
+        "heif_item_get_item_data": "主图数据区间", "heif_item_get_item_name": "通用 item",
+        "heif_item_get_properties_of_type": "属性关联", "heif_item_get_property_raw_data": "自定义属性",
+        "heif_image_handle_get_list_of_auxiliary_image_IDs": "任意辅助图",
+        "heif_image_handle_get_list_of_thumbnail_IDs": "缩略图",
+        "heif_image_handle_get_preferred_decoding_colorspace": "图像尺寸与位深",
+        "heif_image_extract_area": "区域和填充", "heif_image_scale_image": "缩放",
+        "heif_image_get_bits_per_pixel_range": "平面输出", "heif_image_is_premultiplied_alpha": "预乘 Alpha",
+        "heif_track_get_references_from_track": "轨道引用", "heif_track_decode_next_image": "替代后端",
+        "heif_decode_image": "公开 C ABI", "heif_register_decoder_plugin": "插件 ABI",
+        "heif_get_decoder_descriptors": "编解码器发现", "heif_encoder_parameter_get_name": "参数反射",
+    }
+    for i, row in enumerate(tables["api"]):
+        if name := calls.pop(row.name, None):
+            tables["api"][i] = replace(row, evidence=evidence(row, *proofs[name]))
+    if calls:
+        raise ValueError(f"Unknown C calls in P23 {sorted(calls)}")
+    for i, row in enumerate(tables["bindings"]):
+        if row.kind == "Go 接口" and row.name in ("ReadFromMemory", "DecodeImage"):
+            tables["bindings"][i] = replace(row, evidence=evidence(row, *proofs["Go 绑定"]))
+    for i, row in enumerate(tables["cpp"]):
+        if row.name.startswith(("read_from_file(", "get_primary_image_handle(", "decode_image(")):
+            tables["cpp"][i] = replace(row, evidence=evidence(row, "docs/p23/p235-history.csv",
+                                                              "docs/p23/p235-owners.csv"))

@@ -1,0 +1,9 @@
+codec,writer,hint,stream,native,c_444
+heic,upstream,0,unspecified,207e4f85b66ebf4d,bc9ee320287b656d
+heic,upstream,2,unspecified,207e4f85b66ebf4d,bc9ee320287b656d
+heic,rust,0,unspecified,207e4f85b66ebf4d,bc9ee320287b656d
+heic,rust,2,unspecified,207e4f85b66ebf4d,bc9ee320287b656d
+avif,upstream,0,unspecified,207e4f85b66ebf4d,bc9ee320287b656d
+avif,upstream,2,unspecified,207e4f85b66ebf4d,bc9ee320287b656d
+avif,rust,0,unspecified,207e4f85b66ebf4d,bc9ee320287b656d
+avif,rust,2,unspecified,207e4f85b66ebf4d,bc9ee320287b656d

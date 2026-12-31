@@ -10,7 +10,7 @@
 | Work with large or transparent photos | [Tiles](images.md#grids-and-overlays) · [Alpha](images.md#choosing-rgba-precision) · [HDR gain maps](hdr.md) |
 | Edit image collections | [Thumbnails and depth](images.md#collections-thumbnails-alpha-and-depth) · [Metadata](images.md#image-and-sample-metadata) |
 | Play, seek or encode animations | [HEIC and AVIF sequences](animation.md) |
-| Evaluate the library | [Supported features](compatibility.md) · [Benchmarks](performance.md) · [Current gaps](../p22/review.csv) · [0.3.0 migration](../upgrading-0.3.md) |
+| Evaluate the library | [Supported features](compatibility.md) · [Benchmarks](performance.md) · [Current gaps](../p23/review.csv) · [0.3.0 migration](../upgrading-0.3.md) |
 
 ## Use libde265-rs with Rust
 

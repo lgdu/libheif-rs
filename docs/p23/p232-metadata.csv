@@ -1,0 +1,3 @@
+case,scale,movie,metadata,gpmd,fdsc,fragments,trun,offsets32,offsets64,roll,prol,restarted,repacked,libheif,rust
+hero8,90000,1138560,1141110,13,987,5,9,3,2,4,4,9,13,read 2/0,exact
+max-heromode,90000,946560,948870,11,821,4,8,2,2,3,3,7,11,read 2/0,exact

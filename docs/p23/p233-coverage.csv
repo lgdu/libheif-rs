@@ -1,0 +1,20 @@
+file,tile,encoded_width,encoded_height,visible_pixels,channels_equal,coverage_sha256,default,inverted_complement,icc_bytes,intents,max_delta,libheif_jpeg,libheif_ffmpeg
+tiff_strip_cmyk_jpeg,0,100,100,10000,40000,b9b5e925cf2b9f599fb60a6262ef301465999e53cf072a5f902c987f4cdef0cc,unspecified CMYK polarity,40000,0,0,,decode 2/0,decode 2/0
+tiff_tiled_cmyk_jpeg,0,32,32,1024,4096,979f696af384d4921752cef3556c9ca508cb3e8a23443fa07c9304c103b5cf31,unspecified CMYK polarity,4096,0,0,,decode 2/0,decode 2/0
+tiff_tiled_cmyk_jpeg,1,32,32,1024,4096,53be81acbb0dcd33a3429a153b2061d1fd5bed0e5bf1ee49a241b6a794db7e40,unspecified CMYK polarity,4096,0,0,,decode 2/0,decode 2/0
+tiff_tiled_cmyk_jpeg,2,32,32,1024,4096,3cc6c5a9630bc2f9b16ea0cd64f3c592db3e6055399bbed64cf6eafc58db9077,unspecified CMYK polarity,4096,0,0,,decode 2/0,decode 2/0
+tiff_tiled_cmyk_jpeg,3,32,32,128,512,8686d42f8a11f7dc7a7f472d11fea19b30615a897d4cfa03b063a6af028d3913,unspecified CMYK polarity,4096,0,0,,decode 2/0,decode 2/0
+tiff_tiled_cmyk_jpeg,4,32,32,1024,4096,17008888bc9d22a4dfe76e915f929dca72ad2c83b5ebf1b0a44c75ea0d94b9c9,unspecified CMYK polarity,4096,0,0,,decode 2/0,decode 2/0
+tiff_tiled_cmyk_jpeg,5,32,32,1024,4096,f9c01332b461cbe9a2501802f9dc97f94243bd5a928af54b620fec78b74fecc4,unspecified CMYK polarity,4096,0,0,,decode 2/0,decode 2/0
+tiff_tiled_cmyk_jpeg,6,32,32,1024,4096,b98293505d79efb8a06ed9870a9b9720512129caad146f1f4315eb1f55ee2fc5,unspecified CMYK polarity,4096,0,0,,decode 2/0,decode 2/0
+tiff_tiled_cmyk_jpeg,7,32,32,128,512,14d7a2515ce5b6f356488b98666bcfce6d6a0e1a81447762d7edac51fa44975c,unspecified CMYK polarity,4096,0,0,,decode 2/0,decode 2/0
+tiff_tiled_cmyk_jpeg,8,32,32,1024,4096,9c5c9e0a75e6e47a548ec01cdde34458b293e5003a70c19315fee1368bebcb49,unspecified CMYK polarity,4096,0,0,,decode 2/0,decode 2/0
+tiff_tiled_cmyk_jpeg,9,32,32,1024,4096,9c5c9e0a75e6e47a548ec01cdde34458b293e5003a70c19315fee1368bebcb49,unspecified CMYK polarity,4096,0,0,,decode 2/0,decode 2/0
+tiff_tiled_cmyk_jpeg,10,32,32,1024,4096,9c5c9e0a75e6e47a548ec01cdde34458b293e5003a70c19315fee1368bebcb49,unspecified CMYK polarity,4096,0,0,,decode 2/0,decode 2/0
+tiff_tiled_cmyk_jpeg,11,32,32,128,512,9c5c9e0a75e6e47a548ec01cdde34458b293e5003a70c19315fee1368bebcb49,unspecified CMYK polarity,4096,0,0,,decode 2/0,decode 2/0
+tiff_tiled_cmyk_jpeg,12,32,32,128,512,9c5c9e0a75e6e47a548ec01cdde34458b293e5003a70c19315fee1368bebcb49,unspecified CMYK polarity,4096,0,0,,decode 2/0,decode 2/0
+tiff_tiled_cmyk_jpeg,13,32,32,128,512,9c5c9e0a75e6e47a548ec01cdde34458b293e5003a70c19315fee1368bebcb49,unspecified CMYK polarity,4096,0,0,,decode 2/0,decode 2/0
+tiff_tiled_cmyk_jpeg,14,32,32,128,512,9c5c9e0a75e6e47a548ec01cdde34458b293e5003a70c19315fee1368bebcb49,unspecified CMYK polarity,4096,0,0,,decode 2/0,decode 2/0
+tiff_tiled_cmyk_jpeg,15,32,32,16,64,9c5c9e0a75e6e47a548ec01cdde34458b293e5003a70c19315fee1368bebcb49,unspecified CMYK polarity,4096,0,0,,decode 2/0,decode 2/0
+TwelveMonkeys0-derived,0,128,128,16384,65536,320b14bd3299bdae473a621ae241bb043496b805a1fd70ecfe31b7ee20481cfb,unspecified CMYK polarity,65536,701852,4,1,decode 2/0,decode 2/0
+TwelveMonkeys1-derived,0,128,128,16384,65536,a42d5327405c2afec77ae33fcc820d2fbf6627e43bbe4bf3ab8598fa325b125d,unspecified CMYK polarity,65536,557168,4,1,decode 2/0,decode 2/0

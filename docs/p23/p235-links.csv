@@ -1,0 +1,11 @@
+codec,format,colors,max16,unequal_words
+heic,mft1,4355,0,0
+avif,mft1,4355,0,0
+heic,mft2,4355,1,183
+avif,mft2,4355,1,183
+heic,mAB,4355,1,183
+avif,mAB,4355,1,183
+heic,mpet,4355,1,11
+avif,mpet,4355,1,11
+heic,mpet-log-exp,4355,1,16
+avif,mpet-log-exp,4355,1,16

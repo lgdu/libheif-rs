@@ -1,0 +1,3 @@
+codec,id,count,y_bits,custom_bits,alpha_bits,y_stride,custom_stride,y_live,custom_live,y,data
+heic,4,6,10,12,10,128,128,1,1,2d2f20db3c435d04,0aa845cdff1a2786
+avif,4,6,10,12,10,128,128,1,1,2d2f20db3c435d04,0aa845cdff1a2786

@@ -1,0 +1,35 @@
+file,storage,idr_rank,entry,width,height,pps,b_frames,frames,pairs,samples,loop_exact,seeks_exact,ffmpeg_mp4,libheif_output,libheif_timed_exact,libheif_woven_exact,libheif_stop,libheif_still,libheif_420_output,libheif_420_woven,libheif_420_stop,sha256
+CAFI1_SVA_C.264,pair,0,avc1,720,480,1,16,33,33,33,66,14,33,33,33,33,end,exact,33,0,end,7939bdef344505a9414977e237a5cc3df0a7d4a33ceebb501bdab3829527f1c9
+CAFI1_SVA_C.264,split,0,avc1,720,480,1,16,33,33,66,132,14,33,33,0,33,decode 7/0,exact,33,0,decode 7/0,a4ef2e9617cb1fb055b6c3383c12f7285e71632d64fb93a21877e44f91dbe408
+CVFI1_SVA_C.264,pair,0,avc1,720,480,1,0,7,7,7,14,12,7,7,7,7,end,exact,7,0,end,a6e33d22a8e9dd581ab0c5d50d4caeb328ad29c5cad83a913da2270d4df8e2ce
+CVFI1_SVA_C.264,split,0,avc1,720,480,1,0,7,7,14,28,14,7,7,0,7,decode 7/0,exact,7,0,decode 7/0,0146423bb649980227cb981f37a7dd505d6968796baf0ef91eac4adcfbc5f8b5
+CVFI1_Sony_D.jsv,pair,0,avc3,720,480,10,0,17,17,17,34,14,17,0,0,0,read 2/0,exact,0,0,read 2/0,86838cf018c111e067f395a92840b86c1f3282d44d2b10255e1a9ffef96a1ea7
+CVFI1_Sony_D.jsv,split,0,avc3,720,480,10,0,17,17,34,68,14,17,0,0,0,read 2/0,exact,0,0,read 2/0,e194e40f52cc356c287fa28e87d0f9b74d187a87acad9fef14cc655133b1dc53
+CVFI2_SVA_C.264,pair,0,avc1,720,480,1,6,13,13,13,26,14,13,13,13,13,end,exact,13,0,end,bcb8627bd7b8a3cee5d6a7be005e838f9aa6c84e14cd1f921cecf1bfb880863e
+CVFI2_SVA_C.264,split,0,avc1,720,480,1,6,13,13,26,52,14,13,13,0,13,decode 7/0,exact,13,0,decode 7/0,f0037c26e7cb6e48cb16dc7cb81554cdae1b7934f5bf8e9453768f1a556dc900
+CVFI2_Sony_H.jsv,pair,0,avc3,720,480,7,10,17,17,17,34,14,17,0,0,0,read 2/0,exact,0,0,read 2/0,a118461f86c652e1d4deda2e1991dd867cb722aa67db6068b95042d2baaa4529
+CVFI2_Sony_H.jsv,split,0,avc3,720,480,7,10,17,17,34,68,14,17,0,0,0,read 2/0,exact,0,0,read 2/0,75916bf1e8d97c2e8c6f404c580477a235ef419cbd0a2deb48a12cab855070be
+CVNLFI1_Sony_C.jsv,pair,0,avc3,720,480,10,0,17,17,17,34,14,17,0,0,0,read 2/0,exact,0,0,read 2/0,b04ea631b9570bdfa0d88e4e1a76145d002e68210b1471a8466f0f9b8aa9cd98
+CVNLFI1_Sony_C.jsv,split,0,avc3,720,480,10,0,17,17,34,68,14,17,0,0,0,read 2/0,exact,0,0,read 2/0,26bbcd9854375e8ee66e08e6e9c7b56a6f03bcf0370b755763cb2cc54668e8cd
+CVNLFI2_Sony_H.jsv,pair,0,avc3,720,480,7,10,17,17,17,34,14,17,0,0,0,read 2/0,exact,0,0,read 2/0,d4b6cbda7b6e3f02fffbb0a2affc7ea3b4f8bd89d4691ebebbc3238a72d0bcc6
+CVNLFI2_Sony_H.jsv,split,0,avc3,720,480,7,10,17,17,34,68,14,17,0,0,0,read 2/0,exact,0,0,read 2/0,e8e0832713ac63ccaf9725a68a17d5218d9886698ef05f0d85ec9e1fdfe49a85
+CVPA1_TOSHIBA_B.264,pair,2,avc3,352,288,8,58,90,48,90,180,14,90,0,0,0,read 2/0,exact,0,0,read 2/0,08813c6b5bfa6c929c8f8a680a831f66384dca651a9070156fecaf23618efbeb
+CVPA1_TOSHIBA_B.264,split,2,avc3,352,288,8,58,90,48,138,276,14,90,0,0,0,read 2/0,exact,0,0,read 2/0,56fd39a512645f5b1ad12a9654d0dd1cd7ba792c4ff67fa454882de3ee53427b
+FI1_Sony_E.jsv,pair,0,avc1,192,128,1,0,17,17,17,34,14,17,17,17,17,end,exact,17,0,end,627954bd69bd1f387460e75f002b34ca104165aaf5a983f5e0a476433f6a62a8
+FI1_Sony_E.jsv,split,0,avc1,192,128,1,0,17,17,34,68,14,17,17,0,17,decode 7/0,exact,17,0,decode 7/0,552a04c89999a03e118e53650cea8341807eb85137a8797aa9c9bb4f9aebe924
+Sharp_MP_Field_1_B.jvt,pair,0,avc1,720,480,1,0,15,15,15,30,14,15,15,15,15,end,exact,15,0,end,5f377601d143c472ac713360f400924f37d18f91a9ee8fc5d058c6bc9b0cae18
+Sharp_MP_Field_1_B.jvt,split,0,avc1,720,480,1,0,15,15,30,60,14,15,15,0,15,decode 7/0,exact,15,0,decode 7/0,15fd55c5a3c5747bf78221b2d17324d8771cf8e71ea3b5a5b873c289df5b56b3
+Sharp_MP_Field_2_B.jvt,pair,0,avc1,720,480,1,0,15,15,15,30,14,15,15,15,15,end,exact,15,0,end,54539c14374715a12f63f6888f6bb285bf7fc884af50ab00a64c5d491fd8a41d
+Sharp_MP_Field_2_B.jvt,split,0,avc1,720,480,1,0,15,15,30,60,14,15,15,0,15,decode 7/0,exact,15,0,decode 7/0,9197612e3f4ec8987a13d22a196cd12bdc75bf98a8b284907e7e11deda6e23a2
+Sharp_MP_Field_3_B.jvt,pair,0,avc1,720,480,1,9,15,15,15,30,14,15,15,15,15,end,exact,15,0,end,103135e265ae3d3351a24a8e84a1e06422d6f3f52f2c196d3047a3a12115a003
+Sharp_MP_Field_3_B.jvt,split,0,avc1,720,480,1,9,15,15,30,60,14,15,15,0,15,decode 7/0,exact,15,0,decode 7/0,ab9e4ef45a6984a7feeefa2f042a42be8538e93e2d83a18b8474bf60b944e082
+Sharp_MP_PAFF_1r2.jvt,pair,0,avc1,720,480,1,9,15,8,15,30,14,15,15,15,15,end,exact,15,0,end,2e6bb03e719418a530156932b89b453df9a64d4bb9ee812b6d561e16c4e39a2f
+Sharp_MP_PAFF_1r2.jvt,split,0,avc1,720,480,1,9,15,8,23,46,14,15,15,0,15,decode 7/0,exact,15,0,decode 7/0,48541ec0df6e9dd961c106e3a9be10c99f7ec083cb4cf72f36a43c2b898fa5d1
+Sharp_MP_PAFF_2.jvt,pair,0,avc1,720,480,1,9,15,8,15,30,14,15,15,15,15,end,exact,15,0,end,d7b28e00d01189bfe97eb6c0b0ccf55962d143cb83bf74fc774c680ebcd4b73a
+Sharp_MP_PAFF_2.jvt,split,0,avc1,720,480,1,9,15,8,23,46,14,15,15,0,15,decode 7/0,exact,15,0,decode 7/0,871a8fb5faba1c8b15fd89a5b840c73f0bdd4b75f56b99960b50daa13d527c06
+camp_mot_picaff0_full.26l,pair,0,avc1,720,480,1,18,30,15,30,60,14,30,30,30,30,end,exact,30,0,end,ee951b0714811be993e98194d3bf44f445a180a2af3b18f45a94a9f6a7fe9a41
+camp_mot_picaff0_full.26l,split,0,avc1,720,480,1,18,30,15,45,90,14,30,30,1,30,decode 7/0,exact,30,0,decode 7/0,9a438b4a6f91487ed1fab89a95f5941f369fc540024f07f97a6d266245c2eb5f
+cvmp_mot_picaff0_full_B.26l,pair,0,avc1,720,480,1,18,30,15,30,60,14,30,30,30,30,end,exact,30,0,end,d5fbeb6a91bcb6f520d17fab46bd50620690c969ee3a2d33aa3ace9e76d286f7
+cvmp_mot_picaff0_full_B.26l,split,0,avc1,720,480,1,18,30,15,45,90,14,30,30,1,30,decode 7/0,exact,30,0,decode 7/0,2678f9e3e3608b08a93766e3af6b3838c07b24c1b1ffa12185ce04928cb8de68
+slice2_field_aurora4.264,pair,0,avc1,352,288,2,45,50,50,50,100,14,50,50,50,50,end,exact,50,0,end,2bc3dda459cf300e312b1db8a78d0bc0615f98093671890eb77d6f9113cfd42b
+slice2_field_aurora4.264,split,0,avc1,352,288,2,45,50,50,100,200,14,50,50,0,50,decode 7/0,exact,50,0,decode 7/0,0847835d882b10aaa8f9812b90ef79cf81defd114855989f97850c47999f01f0

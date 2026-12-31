@@ -1,0 +1,17 @@
+codec,alpha,chroma,precision,auto_bits,pixels,changed,max_abs,fnv
+heic,10,13,Preserve,10,4096,0,0,0b7eb5aca4d43ace
+heic,10,13,Libheif,10,4096,3071,13,4479c770b330076a
+heic,10,15,Preserve,10,4096,0,0,978fb1591dbd05a4
+heic,10,15,Libheif,10,4096,3071,13,766440a661871b78
+heic,12,13,Preserve,12,4096,0,0,a6083b2e5c1a3d2c
+heic,12,13,Libheif,10,4096,3841,15,d24f55b6dc41eef7
+heic,12,15,Preserve,12,4096,0,0,cbcc0269705b1732
+heic,12,15,Libheif,10,4096,3841,15,f2772154148fe0bf
+avif,10,13,Preserve,10,4096,0,0,0b7eb5aca4d43ace
+avif,10,13,Libheif,10,4096,3071,13,4479c770b330076a
+avif,10,15,Preserve,10,4096,0,0,978fb1591dbd05a4
+avif,10,15,Libheif,10,4096,3071,13,766440a661871b78
+avif,12,13,Preserve,12,4096,0,0,a6083b2e5c1a3d2c
+avif,12,13,Libheif,10,4096,3841,15,d24f55b6dc41eef7
+avif,12,15,Preserve,12,4096,0,0,cbcc0269705b1732
+avif,12,15,Libheif,10,4096,3841,15,f2772154148fe0bf

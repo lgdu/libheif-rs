@@ -1,0 +1,5 @@
+codec,cut,fragments,groups,packets,entries,verified_lanes,short_read_retries,source_bytes,max_buffered
+hevc,time,24,2,72,72,216,2,10294,6190
+hevc,sync,2,2,72,72,216,2,5102,3594
+av1,time,24,2,72,72,216,2,9883,5798
+av1,sync,2,2,72,72,216,2,4691,3202

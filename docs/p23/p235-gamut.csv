@@ -1,0 +1,9 @@
+codec,writer,primaries,transfer,matrix,full,rgb10,st428_max16,icc_max16,signed_vectors,lcms_samples,lcms_max_unclipped16
+heic,upstream,11,17,6,1,e1509699f6a09035,0,1,80,5123,1.3848
+heic,upstream,12,13,6,1,e1509699f6a09035,,,80,5123,1.3848
+heic,rust,11,17,6,1,e1509699f6a09035,0,1,80,5123,1.3848
+heic,rust,12,13,6,1,e1509699f6a09035,,,80,5123,1.3848
+avif,upstream,11,17,6,1,e1509699f6a09035,0,1,80,5123,1.3848
+avif,upstream,12,13,6,1,e1509699f6a09035,,,80,5123,1.3848
+avif,rust,11,17,6,1,e1509699f6a09035,0,1,80,5123,1.3848
+avif,rust,12,13,6,1,e1509699f6a09035,,,80,5123,1.3848

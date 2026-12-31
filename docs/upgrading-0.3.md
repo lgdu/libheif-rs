@@ -1,12 +1,23 @@
 # Moving from v0.2.0 to the 0.3.0 candidate
 
-[Release history](https://github.com/lgdu/libheif-rs/releases) · [Validation and remaining differences (中文)](p22.zh-CN.md)
+[Release history](https://github.com/lgdu/libheif-rs/releases) · [Validation and remaining differences (中文)](p23.zh-CN.md)
 
-The workspace version is **0.3.0**. This is a candidate. The published SDK links still point to v0.2.0. For a trial build, pin the [tested source](https://github.com/lgdu/libheif-rs/tree/d3047e1f6210119b9c3b6f85a1fbd1c08e5534c0) across the workspace. Keep the existing system installation while testing the application privately.
+The workspace version is **0.3.0**. This is a candidate. The published SDK links still point to v0.2.0. For a trial build, pin the [tested source](https://github.com/lgdu/libheif-rs/tree/99eba5b91e3748f9fa1f19fd0a80ee5184701a42) across the workspace. Keep the existing system installation while testing the application privately.
+
+Already testing the [P22 build](https://github.com/lgdu/libheif-rs/tree/d3047e1f6210119b9c3b6f85a1fbd1c08e5534c0)? Both snapshots report 0.3.0. Check the commit in the [SDK inventory](p23/sdks.csv) and rebuild Rust clients that construct the structs below.
 
 ## Rust clients
 
-The [downstream compile test](p22/enums.csv) uses Rust 1.85.0 and all features. It found no changed variant patterns across 141 public enum paths from v0.2.0, counting re-exports. This checks exhaustive matching. It cannot establish compatibility of every Rust signature, trait bound or serialized layout.
+The [downstream enum test](p23/enums.csv) uses Rust 1.85.0 and all features. It found no changed variant patterns across 141 public enum paths from v0.2.0, counting re-exports. This checks exhaustive matching. It cannot establish compatibility of every Rust signature, trait bound or serialized layout.
+
+The [struct checks](p23/records.csv) cover 329 public paths from v0.2.0, 339 from P22 and 358 in this candidate. **Two structs gained a required field.** An exhaustive pattern can now give `E0027` and a literal can give `E0063`. The test compiles the old clients against both versions and recompiles the updated clients. Opaque types have only their public paths checked.
+
+| Struct | Updating a literal | Reading a value |
+| --- | --- | --- |
+| `heif_core::TiledLayout` | For a two-dimensional layout, add `extra_dimensions: Vec::new()`. Preserve the extra dimensions when copying a parsed layout. | Use `tile_count()` for the total across all axes and `tiled_item_at` for an explicit slice. |
+| `heif_core::jpeg2000::Codestream`, also exported as `heif_j2k::Codestream` | Set `quality_layers` to the main COD marker's layer count. Use `1` for a known single-layer stream. | Prefer `Codestream::parse` for direct unsigned components. The `layers` argument to `decode_resolution_layers` accepts `0` to request all layers. |
+
+Add `..` to patterns that only need selected fields. Recompile every workspace crate together. The Rust checks use the same compiler and features on both sides.
 
 **If you tracked development builds through P21.4**, update exhaustive matches on both `heif_heic::IccIntent` and `heif_avif::IccIntent`. They now include the fourth ICC rendering intent. Map the value deliberately. For example, a client converting intents to ICC header values can use this function.
 
@@ -30,21 +41,29 @@ Keep a wildcard arm for the new non-exhaustive `heif_avc::FieldOrder` and `heif_
 | Finishing a finite fragmented stream | Signal `finish()`, then drain remaining packets. An initial movie can hold samples even if no following fragment arrived. |
 | Replaying HEVC video with multiple sample descriptions | Use `export_for_player` with `VisualHandler::Video` when a downstream reader keeps an old size across fragments. Explicitly fill gaps if the player repeats the previous frame. |
 | Reading indexed JPEG 2000 with opacity | Use `heif_j2k::decode_indexed_with_backend` and inspect `IndexedImage::premultiplied`. The fourth channel can have a different precision. |
-| Reading interlaced AVC | `decode_with_field_order` reports order for complete frames. Expect a field order swap after cropping an odd number of rows at the top. Separate coded fields remain unsupported. |
+| Reading interlaced AVC | `decode_with_field_order` reports order for complete frames. Expect a field order swap after cropping an odd number of rows at the top. `SequenceDecoder::last_field()` identifies separately timed top or bottom fields. These have half-height component planes. Check the returned field before presenting it. |
 | Encoding a separate opacity grid | Supply straight base RGB and `IsoAlphaGrid` with its own size and transforms. Set `IsoGridOptions::alpha_tile_size`. Keep matching grid sizes for readers that require them. |
-| Comparing HDR and ICC output | Choose the rendering intent explicitly. Absolute white can differ from macOS ColorSync. See the [same-vector Little CMS controls](p22/p223-lcms.csv) and [ColorSync results](p22/p223-colorsync-macos.csv). |
+| Reopening a fragmented movie | Use `visual_checkpoint` and `restore_visual` with the same immutable source. Keep the returned time origin when using `from_window_at`. For raw samples use `packet_checkpoint`. |
+| Bounding the input queue | `FragmentWindow::with_storage_budget` counts buffered input and pending ranges together. Track decoder allocations and caller-owned output separately. |
+| Playing HEVC description switches | For players that ignore `tfhd` changes, try `export_for_player_in_band` at independent IDRs. It emits `hev1`, which libheif 1.23.7 can reject. Retain the original export when targeting that reader. |
+| Decoding four inks | `heif_jpeg::decode_cmyk` accepts a polarity policy. Choose `RequireAdobe` when the convention is unknown. Use `Coverage` only when the producer documents it. Check the profile and intent before calling `to_srgb`. |
+| Comparing HDR and ICC output | Choose the rendering intent explicitly. Absolute white can differ from macOS ColorSync. See the [same-vector Little CMS controls](p23/p233-white-lcms.csv) and [ColorSync results](p23/p233-white-macos.csv). |
 
 ## C and C++ applications
 
-The compatibility target stays at libheif 1.23.7, with 465 functions and the public data object `heif_error_success`. Test the exact [architecture and library form](p22/sdks.csv) used by the app. Native dependencies vary by package.
+The compatibility target stays at libheif 1.23.7, with 465 functions and the public data object `heif_error_success`. Test the exact [architecture and library form](p23/sdks.csv) used by the app. Native dependencies vary by package.
 
 - Keep a custom reader, its user data and any borrowed input alive through the last retained handle. After reloading a context, request a new handle for the new file. A retained Rust-backed handle continues to point to its original image, even if the item ID is reused.
+- The [historical client panel](p23/p235-history.csv) exercises headers from 1.15.2 through 1.23.7 on Linux, macOS and MinGW. Allocate options with the matching API and set the documented version when passing an older struct. The probes use the same calls for all ten header versions, with each version’s own option size and decoder plugin layout.
 - A failed media read can be retried on the handle. Release unwanted output frames before retrying under a memory limit. Rust accounts for live plugin v5 planes too. A rejected allocation keeps the pending frame available.
 - To remove a shared reference from one parent only, use `RegionWriter::write_without_image_reference` from Rust. A full C context write after reading a file can still return `4/0`.
+- Release sessions before an explicit module update. The [unload tests](p23/p235-reload-rust-1.csv) include automatic discovery and explicit opens of the same path. A third-party plugin that owns internal scratch space must report it through the supported allocation callbacks for that space to count against the limit.
 - VVdeC 3.3.0 and 3.4.0-dev use the scalar decoder on ARM64. This preserves the tested output of nine encoder settings (eight distinct payloads) across both versions. The setting only applies to this optional VVC backend.
 
 ## Browser and mobile consumers
 
 For monochrome HEIC on a browser with a failing native decoder, give `decodeStill` both `softwareFallback` and `preferSoftwareMonochrome: true`. The default routing remains available. A directly selected software decode reports no native failure.
+
+A positive WebCodecs configuration probe does not guarantee successful decoding or identify the hardware. The [still-image checks](p23/p232-surfaces.csv) distinguish a decoded browser surface from the software fallback. If exact RGBA values matter, use the tested software path.
 
 Follow the [mobile build and cancellation guide](../tools/release/mobile/README.md). Use one cancellation token per decode and ignore late results after a newer request. A codec call already in progress can finish before cancellation is observed. Older Android AARs do not expose the two-argument Java method. Keep the v0.2.0 AAR's filename when testing the compatibility adapter.

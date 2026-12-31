@@ -97,7 +97,8 @@ class MatrixTests(unittest.TestCase):
                             ("config", "BUILD_SHARED_LIBS"), ("config", "WITH_LIBSHARPYUV"),
                             ("api", "heif_color_conversion_options_set_defaults")):
             row, = [r for r in self.latest[table] if r.name == name]
-            expected = {"独立图块": "P21", "ICC 配置": "P21", "AVIF ISO 增益图封装": "P22"}
+            expected = {"独立图块": "P21", "ICC 配置": "P23", "AVIF ISO 增益图封装": "P22",
+                        "叠加图": "P23", "动态插件": "P23"}
             self.assertEqual(row.phase, expected.get(name, "P20"))
             self.assertIn("docs/p20.zh-CN.md", row.evidence.split())
 
@@ -182,7 +183,7 @@ class MatrixTests(unittest.TestCase):
         for name, proof in (("HEIC Apple 增益图解码", "docs/p20/apple.csv"),
                             ("AVIF ISO HDR 合成", "docs/p20/pq.csv"),
                             ("网格解码", "crates/native/grid/scalar.rs")):
-            self.assertEqual(features[name].phase, "P20" if name == "HEIC Apple 增益图解码" else "P22")
+            self.assertEqual(features[name].phase, "P23")
             self.assertIn(proof, features[name].evidence.split())
 
     def test_p20_layer_grids_and_native_abis(self):
@@ -4417,9 +4418,8 @@ class MatrixTests(unittest.TestCase):
             self.assertEqual(list(self.tables), list(embedded["rows"]))
             self.assertEqual(len(embedded["audit"]), 96)
             self.assertEqual(Counter(r["批次"] for r in embedded["audit"]),
-                             {"P21.5": 1, "P21.6": 3, "P21.7": 3, "P21.8": 8, "P21.9": 43,
-                              "P22.1": 9, "P22.2": 12, "P22.3": 13, "P22.4": 3, "P22.5": 1})
-            with (ROOT / "docs/p219/direct.csv").open(newline="") as stream:
+                             {"P23.1": 2, "P23.2": 10, "P23.3": 9, "P23.4": 6, "P23.5": 69})
+            with (ROOT / "docs/p23/direct.csv").open(newline="") as stream:
                 self.assertEqual(embedded["calls"], list(csv.DictReader(stream)))
             with (ROOT / "docs/c-abi-rust.csv").open(newline="") as stream:
                 functions = {r["name"] for r in csv.DictReader(stream) if r["elf_type"] == "FUNC"}

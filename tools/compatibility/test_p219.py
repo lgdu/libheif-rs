@@ -8,7 +8,7 @@ from itertools import product
 import unittest
 
 from catalog import ROOT
-from review import p219_audit, p219_calls
+from review import direct_calls, p219_audit
 
 DOCS = ROOT / "docs"
 HERE = DOCS / "p219"
@@ -109,7 +109,7 @@ class P219(unittest.TestCase):
                          {"heif_error_ok", "heif_error_unsupported_parameter", "heif_error_invalid_parameter_value"})
         self.assertEqual({r["条目"] for r in read("../compatibility/api.csv")},
                          functions | {"heif_error_success"} | {r["name"] for r in excluded})
-        calls = p219_calls()
+        calls = direct_calls("p219")
         ordinary = []
         for arch in ARCHES:
             rows = [r for r in calls if r["arch"] == arch]

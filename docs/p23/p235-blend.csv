@@ -1,0 +1,9 @@
+codec,headroom,reference,items,transparent,outside_bt2020,different_rgb,max_rgb,max_alpha,output
+heic,1,xyz,9,697,115,0,0,0,fea6c2f6864a4476
+heic,1,lcms,9,697,115,17,1,0,fea6c2f6864a4476
+heic,2,xyz,9,697,113,0,0,0,71180e1ae8139651
+heic,2,lcms,9,697,113,12,1,0,71180e1ae8139651
+avif,1,xyz,9,697,115,0,0,0,fea6c2f6864a4476
+avif,1,lcms,9,697,115,17,1,0,fea6c2f6864a4476
+avif,2,xyz,9,697,113,0,0,0,71180e1ae8139651
+avif,2,lcms,9,697,113,12,1,0,71180e1ae8139651

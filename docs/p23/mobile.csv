@@ -1,0 +1,13 @@
+platform,target,arch,form,client,version,result,large_grid,cancel,foreground,pressure,cold_restart
+android,emulator,x86_64,shared,C/C++,0.3.0,ran,100fa22a39ccee22,tile-retry,,,
+android,device,aarch64,shared,C/C++,0.3.0,linked-only,,,,,
+android,emulator,x86_64,static,C/C++,0.3.0,ran,100fa22a39ccee22,tile-retry,,,
+android,device,aarch64,static,C/C++,0.3.0,linked-only,,,,,
+android,emulator,x86_64,shared,Kotlin+JNI,0.3.0,ran,100fa22a39ccee22,signal,displayed,background-trim,100fa22a39ccee22
+android,emulator,x86_64,shared,Kotlin+JNI,0.2.0,ran,100fa22a39ccee22,adapter,displayed,background-trim,100fa22a39ccee22
+ios,device,arm64,static,C/C++/Swift,0.3.0,linked-only,,,,,
+ios,simulator,arm64,static,C/C++/Swift,0.3.0,ran,100fa22a39ccee22,tile-retry+token,displayed,injected-delegate,100fa22a39ccee22
+ios,simulator,x86_64,static,C/C++/Swift,0.3.0,linked-only,,,,,
+ios,device,arm64,shared,C/C++/Swift,0.3.0,linked-only,,,,,
+ios,simulator,arm64,shared,C/C++/Swift,0.3.0,ran,100fa22a39ccee22,tile-retry+token,displayed,injected-delegate,100fa22a39ccee22
+ios,simulator,x86_64,shared,C/C++/Swift,0.3.0,linked-only,,,,,

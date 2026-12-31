@@ -27,10 +27,18 @@ tr:hover{background:#f5faf8}td b{display:block;font-weight:620}td small{display:
 summary{cursor:pointer;color:var(--green);font-size:13px;margin-top:6px}
 .review{border-left:3px solid #4a978d;padding-left:9px;margin-bottom:8px}
 .review strong{display:block;color:#14644a;font-size:13px}
+.proofs{display:flex;flex-wrap:wrap;gap:0 12px;margin-top:3px}
+.proofs a{overflow-wrap:anywhere}
 td a{display:block;font-size:13px;margin:3px 0}.tag{font-size:13px;border-radius:4px;padding:3px 7px;display:inline-block;background:#edf1f3;color:#4a5b66}
 .ok{background:#d9f4e8;color:#14644a}.part{background:#fff0cd;color:#805710}.diff{background:#ffe0d6;color:#8c3413}
 #empty{padding:24px;text-align:center}footer{color:#4c6369;font-size:13px;padding-top:14px}
-header a{white-space:nowrap}
+header a{white-space:nowrap}#version{margin-right:12px}
+@media(min-width:761px){
+  .controls label:first-child{flex:1 1 160px;min-width:155px}
+  .controls .search{flex:1.2 1 185px;min-width:155px}
+  .controls label:nth-last-child(2){flex:1 1 164px;min-width:135px}
+  #abiGroup{flex:1 1 160px;min-width:125px}
+}
 @media(max-width:760px){
   header{padding:15px 4vw}header p{font-size:13px}#version{display:block}
   main{padding:12px 3vw}#cards{gap:6px;margin-bottom:12px}
@@ -39,6 +47,7 @@ header a{white-space:nowrap}
   .controls{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px 9px}
   .controls label:nth-child(-n+2){grid-column:1/-1}
   label>*{margin-top:2px}.bar{padding:11px 0}
+  #clearFilters{grid-column:1/-1;padding:5px 8px}
   .box{max-height:75vh}
   table,tbody{display:block;min-width:0}
   colgroup{display:none}
@@ -54,7 +63,7 @@ header a{white-space:nowrap}
 </style>
 <header>
 <h1>libheif-rs　功能兼容性矩阵</h1>
-<p><span id="version"></span> <a href="https://github.com/lgdu/libheif-rs/blob/main/docs/roadmap.zh-CN.md">开发计划</a>　·　<a href="https://github.com/lgdu/libheif-rs/blob/main/docs/compatibility.zh-CN.md">统计口径</a>　·　<a href="https://github.com/lgdu/libheif-rs/blob/main/docs/p22.zh-CN.md">P22 验收</a></p>
+<p><span id="version"></span> <a href="https://github.com/lgdu/libheif-rs/blob/main/docs/roadmap.zh-CN.md">开发计划</a>　·　<a href="https://github.com/lgdu/libheif-rs/blob/main/docs/compatibility.zh-CN.md">统计口径</a>　·　<a href="https://github.com/lgdu/libheif-rs/blob/main/docs/p23.zh-CN.md">P23 验收</a></p>
 </header>
 <main>
 <div id="cards"></div>
@@ -72,7 +81,7 @@ header a{white-space:nowrap}
 <div class="bar"><span id="total" aria-live="polite"></span>
 <div class="pager"><button id="prev">上一页</button><span id="page"></span><button id="next">下一页</button></div></div>
 <div class="box" tabindex="0">
-<table><colgroup><col style="width:22%"><col style="width:25%"><col style="width:10%"><col style="width:11%"><col style="width:25%"><col style="width:7%"></colgroup>
+<table><colgroup><col style="width:19%"><col style="width:18%"><col style="width:9%"><col style="width:10%"><col style="width:38%"><col style="width:6%"></colgroup>
 <thead><tr><th>条目与来源</th><th>上游声明或范围</th><th>实现</th><th>验证</th><th>当前行为与证据</th><th>阶段</th></tr></thead>
 <tbody id="body"></tbody></table><div id="empty" hidden>未找到符合条件的条目。可清除筛选或选择全部清单。</div>
 </div>
@@ -126,8 +135,11 @@ const phases = [...new Set(all.flatMap(([,r]) => r[8].split(" → ")))].sort((a,
 options("phase", [["", "全部"], ...phases.map(x => [x,x])]);
 const batches = [...new Set(data.audit.map(a => a.批次))].sort();
 options("batch", [["", "全部"], ...batches.map(x => [x, x+" · "+data.audit.filter(a => a.批次 === x).length])]);
-const modes = [...new Set(data.audit.map(a => a.复核方式))];
-options("audit", [["", "全部"], ...modes.map(x => [x, x+" · "+data.audit.filter(a => a.复核方式 === x).length])]);
+const needsDevice = a => a?.复核方式.includes("真机跳过");
+const pending = data.audit.filter(needsDevice).length;
+const modes = [...new Set(data.audit.map(a => a.复核方式))].sort((a,b) => a.localeCompare(b, "zh-CN"));
+options("audit", [["", "全部"], ["devices", "待真机验证 · "+pending],
+  ...modes.map(x => [x, x+" · "+data.audit.filter(a => a.复核方式 === x).length])]);
 function node(parent, tag, text, cls) {
   const el = document.createElement(tag);
   el.textContent = text;
@@ -150,6 +162,15 @@ for (const [label, impl, check] of [["功能条目","",""],["已实现","已实�
   node(card,"strong",n); node(card,"small",label);
   card.onclick = () => focusGroup("features", impl, check);
 }
+const deviceCard = node($("cards"), "button", "");
+node(deviceCard, "strong", pending);
+node(deviceCard, "small", "待真机验证");
+deviceCard.onclick = () => {
+  $("filters").reset();
+  $("table").value="features";
+  $("audit").value="devices";
+  refresh();
+};
 function tag(parent, value) {
   const cls = ({"已实现":"ok","已移植":"ok","已验证":"ok","部分实现":"part","局部验证":"part","差异复现":"diff"})[value] || "";
   node(node(parent,"td",""),"span",value,"tag "+cls);
@@ -166,7 +187,8 @@ function render() {
         (phase && !r[8].split(" → ").includes(phase))) return false;
     if (scope && !scope[1](r)) return false;
     const a = record(key,r);
-    if ((mode && a?.复核方式 !== mode) || (batch && a?.批次 !== batch)) return false;
+    if (mode === "devices" ? !needsDevice(a) : mode && a?.复核方式 !== mode) return false;
+    if (batch && a?.批次 !== batch) return false;
     const callers = key === "api" ? calls.get(r[2]) : undefined;
     const text = [data.names[key], ...r, ...Object.values(a || {}), ...(callers || []).flat()].join(" ").toLowerCase();
     return terms.every(term => text.includes(term));
@@ -188,7 +210,11 @@ function render() {
       const box=node(note,"div","","review");
       node(box,"strong",a.批次+" · "+a.复核方式);
       node(box,"div",a.本次核验范围);
+      node(box,"div","限制　"+a.剩余限制);
       node(box,"small","下一项测试　"+a.下一项测试);
+      const links = node(box,"div","","proofs");
+      for (const path of a.对应报告或仓库路径.split(" "))
+        link(links,path.split("/").pop(),"https://github.com/lgdu/libheif-rs/blob/main/"+path);
     } else node(note,"div",r[6]);
     if (a || r[7]) {
       const details=node(note,"details","");
@@ -197,7 +223,7 @@ function render() {
       if (key === "api" && calls.has(r[2])) {
         node(details,"strong","两端均实际调用的客户端");
         for (const [arch, clients] of calls.get(r[2])) node(details,"div",arch+" · "+clients);
-        link(details,"双平台调用清单","https://github.com/lgdu/libheif-rs/blob/main/docs/p219/direct.csv");
+        link(details,"双平台调用清单","https://github.com/lgdu/libheif-rs/blob/main/docs/p23/direct.csv");
       }
       if (key === "api" && r[2] === "heif_error_success") {
         node(details,"div","公开数据对象。C 客户端读取错误码、子码和消息指针。");
@@ -222,6 +248,7 @@ $("filters").onsubmit=e=>e.preventDefault();
 $("clearFilters").onclick=()=>focusGroup();
 $("next").onclick=()=>{page++;render();};
 $("prev").onclick=()=>{page--;render();};
-focusGroup();
+if (location.hash === "#devices") deviceCard.click();
+else focusGroup();
 </script>
 </html>

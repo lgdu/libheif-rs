@@ -112,6 +112,15 @@ marked as non-output. For gapless picture and Alpha tracks, the explicit
 lossless export above retains each frame's native size and removes those
 pictures. See the [player results](../sequence-remux.csv).
 
+If a player keeps the old dimensions across a `tfhd` description switch,
+try `HeicTrack::export_for_player_in_band` with `VisualHandler::Video`.
+This writes a single `hev1` description and repeats VPS, SPS and PPS at each
+independent IDR. Keep the NAL length width, profile, chroma and depth constant.
+Auxiliary tracks retain their own descriptions. In the [playback checks](../p23/p232-switch.csv),
+FFmpeg and GStreamer each matched all 48 `hev1` frames. Keep the original
+export for readers such as libheif 1.23.7 that reject these `hev1` inputs.
+For an empty interval, [check the first visible frame after a seek](../p23/p232-entry.csv).
+
 [Audio edits](../sequence-audio.zh-CN.md) support encoder priming, gaps and
 multiple `mp4a` descriptions. `SequenceMuxer::copy_audio_clip` trims the
 existing presentation. Set `allow_edits` when re-exporting it. This preserves
@@ -286,6 +295,20 @@ Six of the 48 files written by libheif 1.23.7 had duplicate composition
 timestamps. Rust rejected those tracks and still read their primary images.
 
 ## Streaming and audio
+
+Use `FragmentWindow::with_storage_budget` to cap compressed input and the
+delivery queue together. The budget counts reserved capacity. Allow separate
+space for track descriptions, bookmarks, temporary parsing, decoders and output.
+
+- To resume visual decoding, save `visual_checkpoint(track_id)` on a complete
+  group. Call `restore_visual` on the same window and immutable seekable source.
+  If a read fails, retry with the original checkpoint. Pass the original
+  presentation timestamp to `SequenceDecoder::from_window_at` and keep its
+  returned group time origin. [The replay example](../../benchmarks/sequence/p232/ranges.rs)
+  checks colour, alpha and depth against sequential output.
+- To continue reading compressed packets, save `packet_checkpoint()` and
+  call the checkpoint's `reopen` method. The next packet can depend on earlier
+  samples for decoding. Use the visual checkpoint when that preroll matters.
 
 [Bounded window decoding](../p141e.zh-CN.md) · [Independent playback and audio preroll](../p141-fragments.zh-CN.md) · [Capture metadata and image coordinates](../p141-capture.zh-CN.md)
 

@@ -4,12 +4,18 @@
 
 ## Testing the 0.3.0 candidate
 
-The [upgrade guide](../upgrading-0.3.md) covers Rust enum matching, C reader lifetimes
-and mobile cancellation. The [P22 comparison](../p22.zh-CN.md) uses the same
-libheif 1.23.7 reference on Linux x86-64 and ARM64. Check the [96 partially
-implemented features](../p22/review.csv) for the tested behavior and outstanding
-differences. Android and iOS results currently cover [simulators and link tests](../p22/mobile.csv).
-Physical device testing is pending.
+The [upgrade guide](../upgrading-0.3.md) covers two new Rust struct fields,
+C reader lifetimes and mobile cancellation. The [P23 comparison](../p23.zh-CN.md)
+replayed the [same public corpus](../p23/public.csv) against libheif 1.23.7
+on Linux x86-64 and ARM64. Each host matched 350 primary images and 119 animation
+frames. Six files produced no primary image in either library. Rust also decoded
+the requested operating point of `quebec_3layer_op2.avif`.
+
+Check the [96 partial features](../p23/review.csv) for specific limits and
+the [tested libraries](../p23/sdks.csv) for codec dependencies.
+[Android and iOS](../p23/mobile.csv) coverage includes cancellation, cold starts
+and restored previews in the emulators and simulators. Device targets were
+compiled and linked. Physical devices and display luminance remain untested.
 
 ## C and C++ SDKs
 
@@ -23,8 +29,8 @@ On each Linux architecture the [release checks](../../.github/workflows/release-
 run upstream clients against the unpacked SDK. Of 357 public
 images, 350 decoded with identical pixels and compared metadata, six were
 rejected by both libraries and one AVIF decoded only with Rust. The SDK is
-intended for application-local use. Check the [remaining gaps](../p19/gaps.csv)
-for your workflow.
+intended for application-local use. Check the [release limitations](../p19/gaps.csv)
+for v0.2.0 and the [current review](../p23/review.csv) for the candidate.
 
 ## Rust crates and codecs
 
@@ -104,6 +110,8 @@ option, codec combination and test case. [Generate a searchable offline view](..
 [功能兼容性矩阵](../compatibility.zh-CN.md) · [中文开发计划](../roadmap.zh-CN.md) · [性能验收方法](../benchmarks.zh-CN.md) · [本地素材与自托管 runner](../corpus.zh-CN.md)
 
 ## Verification reports
+
+[P23 comparison](../p23.zh-CN.md) · [Player entry points](../p23/p232-entry.csv) · [CMYK and YCCK](../p23/p233-ink.csv) · [Decoder retries](../p23/p234-retries.csv) · [Historical C and C++ clients](../p23/p235-history.csv) · [P22 baseline](../p22.zh-CN.md)
 
 [P19 acceptance](../p19.zh-CN.md) · [Color precision](../p191-color.zh-CN.md) · [Grid and overlay](../p192-grid.zh-CN.md) · [Plugins and SDKs](../p193-distribution.zh-CN.md) · [Browser playback](../p194-web.zh-CN.md) · [Decoding and seeking](../p195-perf.zh-CN.md) · [Remaining coverage](../p19/gaps.csv)
 

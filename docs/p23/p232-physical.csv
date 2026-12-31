@@ -1,0 +1,15 @@
+case,track,format,packets,timescale,ffprobe,bytes_dts_pts_sync,duration,missing,different,direct_table,libheif,rust
+bear-1280x720-hevc,1,hevc,82,30000,82,82,82,0,0,82,read 2/0,exact
+bear-1280x720-hevc,2,aac,119,44100,119,119,117,0,2,119,,
+bear-av1-opus,1,av1,82,30000,82,82,61,21,0,82,read 2/0,exact
+bear-av1-opus,2,opus,137,48000,137,137,0,137,0,137,,
+hero8,1,h264,379,90000,379,379,379,0,0,0,,
+hero8,2,aac,593,48000,593,593,593,0,0,0,,
+hero8,3,unknown,1,90000,1,1,1,0,0,0,,
+hero8,4,bin_data,13,1000,13,13,13,0,0,0,exact,exact
+hero8,5,unknown,987,90000,0,0,0,0,0,987,exact,exact
+max-heromode,1,h264,315,90000,315,315,315,0,0,0,,
+max-heromode,2,aac,493,48000,493,493,493,0,0,0,,
+max-heromode,3,unknown,1,90000,1,1,1,0,0,0,,
+max-heromode,4,bin_data,11,1000,11,11,11,0,0,0,exact,exact
+max-heromode,5,unknown,821,90000,0,0,0,0,0,821,exact,exact

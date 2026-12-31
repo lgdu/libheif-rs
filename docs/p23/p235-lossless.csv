@@ -1,0 +1,17 @@
+codec,switches,plane,lossless,samples,changed,max_abs
+heic,0,YUV,0,6144,5878,105
+heic,0,Alpha,0,4096,3898,66
+heic,1,YUV,1,6144,0,0
+heic,1,Alpha,0,4096,3898,66
+heic,2,YUV,0,6144,5878,105
+heic,2,Alpha,1,4096,0,0
+heic,3,YUV,1,6144,0,0
+heic,3,Alpha,1,4096,0,0
+avif,0,YUV,0,6144,5905,116
+avif,0,Alpha,0,4096,3919,75
+avif,1,YUV,1,6144,0,0
+avif,1,Alpha,0,4096,3919,75
+avif,2,YUV,0,6144,5905,116
+avif,2,Alpha,1,4096,0,0
+avif,3,YUV,1,6144,0,0
+avif,3,Alpha,1,4096,0,0

@@ -1,0 +1,5 @@
+codec,cut,window,queue,budget,released,paused_pushes,frames,planes,short_read_retry,cap_minus_one
+hevc,time,6190,5232,11422,2013,64,12,36,1,1
+hevc,sync,3594,480,4074,2013,64,12,36,1,1
+av1,time,5798,5232,11030,1704,64,12,36,1,1
+av1,sync,3202,480,3682,1704,64,12,36,1,1
