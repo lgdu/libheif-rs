@@ -7,6 +7,30 @@ use super::{
 };
 use crate::{Boxes, FileType};
 
+// Some writers include a self-contained DataInformationBox even when
+// iloc uses reference index zero. Never import a URL or another data source.
+pub(super) fn check_local_references(data: &[u8]) -> Result<()> {
+    let mut boxes = children(data);
+    let dref = boxes.next().ok_or(Error::Missing("dref"))??;
+    if &dref.kind != b"dref" || boxes.next().is_some() {
+        return Err(Error::Unsupported("non-local data information"));
+    }
+    let mut r = Reader(dref.payload);
+    r.full(0, 0)?;
+    let count = r.uint(4)?;
+    let mut entries = children(r.0);
+    for _ in 0..count {
+        let entry = entries.next().ok_or(Error::Truncated)??;
+        if &entry.kind != b"url " || entry.payload != [0, 0, 0, 1] {
+            return Err(Error::Unsupported("non-local data reference"));
+        }
+    }
+    if entries.next().is_some() {
+        return Err(Error::Invalid("data reference count"));
+    }
+    Ok(())
+}
+
 struct Entry {
     id: u32,
     local: bool,

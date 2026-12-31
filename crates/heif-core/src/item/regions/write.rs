@@ -202,18 +202,26 @@ pub struct RegionWriter<'a> {
     // Only directory edits use this path. Existing media remain in their
     // original boxes, including bytes shared by a cover and movie samples.
     preserve: Option<usize>,
-    groups: BTreeSet<usize>,
+    groups: EntityGroups,
 }
 
-// Limit group relocation to known,
-// item-only groups. Even a valid altr that includes movie tracks needs a
-// different resolver and cannot be copied on the basis of the item table.
-fn check_groups(index: &ImageIndex<'_>, groups: &[u8]) -> Result<BTreeSet<usize>> {
+#[derive(Default)]
+struct EntityGroups {
+    ids: BTreeSet<usize>,
+    members: BTreeSet<usize>,
+}
+
+// Renumbering needs fully resolved, item-only groups. Directory-only edits
+// copy the group list verbatim and can also retain opaque groups. Reserve
+// every referenced entity number, including other namespaces and dangling
+// members, so attaching metadata cannot accidentally bind an existing ID.
+fn check_groups(index: &ImageIndex<'_>, groups: &[u8], preserve: bool) -> Result<EntityGroups> {
     let mut ids = BTreeSet::new();
+    let mut reserved = BTreeSet::new();
     let mut left = MAX_ITEMS;
     for group in children(groups) {
         let group = group?;
-        if !matches!(&group.kind, b"altr" | b"pymd") {
+        if !preserve && !matches!(&group.kind, b"altr" | b"pymd") {
             return Err(Error::Unsupported("region entity group"));
         }
         let mut r = Reader(group.payload);
@@ -224,27 +232,36 @@ fn check_groups(index: &ImageIndex<'_>, groups: &[u8]) -> Result<BTreeSet<usize>
         }
         let count = r.uint(4)?;
         left = left.checked_sub(count).ok_or(Error::Limit)?;
-        if &group.kind == b"altr" {
-            if count < 2 {
-                return Err(Error::Invalid("alternative group size"));
+        if (&group.kind == b"altr" && count < 2) || (&group.kind == b"ster" && count != 2) {
+            return Err(Error::Invalid("entity group size"));
+        }
+        let mut members = BTreeSet::new();
+        for _ in 0..count {
+            let target = r.uint(4)?;
+            if target == 0 || !members.insert(target) {
+                return Err(Error::Invalid("entity group member"));
             }
-            let mut members = BTreeSet::new();
-            for _ in 0..count {
-                let target = r.uint(4)? as u32;
-                if !members.insert(target)
-                    || !index
-                        .item(target)
-                        .is_some_and(|i| i.is_image || &i.kind == b"tmap")
-                {
-                    return Err(Error::Invalid("alternative group member"));
-                }
+            if &group.kind == b"altr"
+                && !index.item(target as u32).is_some_and(|i| {
+                    i.is_image || &i.kind == b"tmap" || (preserve && &i.kind == b"sato")
+                })
+            {
+                return Err(Error::Invalid("alternative group member"));
             }
+            if preserve {
+                reserved.insert(target);
+            }
+        }
+        if matches!(&group.kind, b"altr" | b"ster") {
             r.end()?;
         }
     }
     index.iso_rendition_order()?;
     index.pyramids()?;
-    Ok(ids)
+    Ok(EntityGroups {
+        ids,
+        members: reserved,
+    })
 }
 
 impl<'a> RegionWriter<'a> {
@@ -303,9 +320,18 @@ impl<'a> RegionWriter<'a> {
                 return Err(Error::Unsupported("region file layout"));
             }
         }
+        if preserve.is_some() {
+            if let Some(dinf) = unique(index.meta, b"dinf")? {
+                preserve::check_local_references(dinf)?;
+            }
+        }
         for b in children(index.meta) {
+            let b = b?;
+            if &b.kind == b"dinf" && preserve.is_some() {
+                continue;
+            }
             if !matches!(
-                &b?.kind,
+                &b.kind,
                 b"hdlr"
                     | b"pitm"
                     | b"iloc"
@@ -320,7 +346,7 @@ impl<'a> RegionWriter<'a> {
             }
         }
         let groups = unique(index.meta, b"grpl")?
-            .map(|g| check_groups(&index, g))
+            .map(|g| check_groups(&index, g, preserve.is_some()))
             .transpose()?
             .unwrap_or_default();
         Ok(Self {
@@ -346,7 +372,9 @@ impl<'a> RegionWriter<'a> {
         let last = self.index.items().last().ok_or(Error::Missing("image"))?.id;
         let mut id = self.additions.last().map_or(last, |e| u32::from(e.id)) + 1;
         if self.preserve.is_some() {
-            while self.groups.contains(&(id as usize)) {
+            while self.groups.ids.contains(&(id as usize))
+                || self.groups.members.contains(&(id as usize))
+            {
                 id += 1;
             }
         }
@@ -641,7 +669,10 @@ impl<'a> RegionWriter<'a> {
         let mut replaced = BTreeSet::new();
         let mut pending = Vec::new();
         visit_associations(iprp, |id, a| {
-            if links.contains_key(&id) || self.index.item(id).is_none() {
+            // Properties can belong to the stereo pair itself. A number that
+            // occurs only as a group member is not a declared property owner.
+            let group = self.preserve.is_some() && self.groups.ids.contains(&(id as usize));
+            if links.contains_key(&id) || (!group && self.index.item(id).is_none()) {
                 return Err(Error::Invalid("annotation ipma"));
             }
             a.for_each(|_, _| Ok(()))?;
@@ -767,10 +798,15 @@ impl<'a> RegionWriter<'a> {
         self.write_imported(w, &mut links, n)?;
         w.end(pc);
         let pa = w.start(b"ipma");
-        w.u32(0);
+        let wide = links.keys().any(|&id| id > u32::from(u16::MAX));
+        w.u32(u32::from(wide) << 24);
         w.u32(links.len() as u32);
         for (id, fields) in links {
-            w.u16(id as u16);
+            if wide {
+                w.u32(id);
+            } else {
+                w.u16(id as u16);
+            }
             w.0.push(u8::try_from(fields.len()).map_err(|_| Error::Limit)?);
             w.0.extend(fields);
         }
@@ -921,6 +957,9 @@ impl<'a> RegionWriter<'a> {
         let meta = w.start(b"meta");
         w.u32(0);
         w.leaf(b"hdlr", required(index.meta, b"hdlr")?);
+        if let Some(data) = unique(index.meta, b"dinf")? {
+            w.leaf(b"dinf", data);
+        }
         self.write_primary(&mut w)?;
         if let Some(groups) = unique(index.meta, b"grpl")? {
             // Entity groups reference IDs, never offsets. Do not introduce

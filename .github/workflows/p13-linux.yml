@@ -70,7 +70,7 @@ jobs:
             target/libheif-bench/install/include "$PWD/target/c-api/rust/libheif.so.1" target/c-api/p22
           bash benchmarks/c-api/p222_cases.sh
           bash benchmarks/c-api/p234_cases.sh
-          bash benchmarks/c-api/p235/run.sh --sdk
+          P24_CORPUS_WRITER=target/c-api/imported bash benchmarks/c-api/p235/run.sh --sdk
       - name: Check external multi-description and long-GOP playback
         if: inputs.public_samples
         env:
@@ -130,7 +130,14 @@ jobs:
         if: inputs.public_samples
         env:
           DOWNLOAD_PUBLIC: '1'
-        run: bash benchmarks/c-api/native.sh public
+        run: |
+          bash benchmarks/c-api/native.sh public
+          export LD_LIBRARY_PATH="$PWD/target/c-api/de265/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+          python3 benchmarks/c-api/p24/public_write.py \
+            --read-client target/c-api/client --write-client target/c-api/imported/write \
+            --original target/libheif-bench/install/lib/libheif.so.1 \
+            --rust target/c-api/rust/libheif.so.1 --editable target/c-api/imported/libheif.so.1 \
+            --output target/c-api/p24/p24-public-write.csv
       - name: Compare P13.5 through P13.8 C and C++ calls
         if: inputs.public_samples
         run: bash benchmarks/c-api/native.sh review

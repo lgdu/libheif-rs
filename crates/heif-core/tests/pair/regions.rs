@@ -622,3 +622,141 @@ fn directory_write_retries_short_writes_without_consuming_edits() {
         assert!(index.validate_item_extents(1).is_err());
     }
 }
+
+fn insert_directory_boxes(data: Vec<u8>, boxes: &[u8]) -> Vec<u8> {
+    append_boxes(data, boxes, &[b"meta"])
+}
+
+fn append_boxes(mut data: Vec<u8>, boxes: &[u8], parents: &[&[u8; 4]]) -> Vec<u8> {
+    let mut offsets = Vec::new();
+    ImageIndex::parse(&data)
+        .unwrap()
+        .visit_extents(|_, _, method, _, _, _, field| {
+            assert_eq!((method, field.len()), (0, 4));
+            offsets.push(field.as_ptr() as usize - data.as_ptr() as usize);
+            Ok(())
+        })
+        .unwrap();
+    offsets.extend(parents.iter().map(|tag| super::offset(&data, tag) - 8));
+    let size = *offsets.last().unwrap();
+    let end = size + u32::from_be_bytes(data[size..size + 4].try_into().unwrap()) as usize;
+    for at in offsets {
+        let field = &mut data[at..at + 4];
+        let n = u32::from_be_bytes(field.try_into().unwrap());
+        field.copy_from_slice(&(n + boxes.len() as u32).to_be_bytes());
+    }
+    data.splice(end..end, boxes.iter().copied());
+    data
+}
+
+#[test]
+fn preserve_local_data_information_but_do_not_follow_external_references() {
+    let dinf = b"\0\0\0\x24dinf\0\0\0\x1cdref\0\0\0\0\0\0\0\x01\0\0\0\x0curl \0\0\0\x01";
+    for av1 in [true, false] {
+        let image = single(av1, 1, 64, 64);
+        let input = insert_directory_boxes(image.clone(), dinf);
+        let mut w = RegionWriter::preserving_media(&input, 1 << 20).unwrap();
+        w.add_compatible_brand(*b"test").unwrap();
+        let id = w
+            .add_metadata_block(1, *b"test", b"", b"", vec![7, 8])
+            .unwrap();
+        let output = w.write_with_item_ids(&[(1, 31), (id, 32)]).unwrap();
+        assert!(output.windows(dinf.len()).any(|s| s == dinf));
+        let dst = ImageIndex::parse(&output).unwrap();
+        assert_eq!(dst.primary().unwrap().id, 31);
+        assert_eq!(dst.raw_item_data(32, 10).unwrap().as_ref(), &[7, 8]);
+        assert_eq!(
+            dst.raw_item_data(31, 4096).unwrap(),
+            ImageIndex::parse(&image)
+                .unwrap()
+                .raw_item_data(1, 4096)
+                .unwrap()
+        );
+        for (at, value) in [
+            (8, 1),
+            (16, 1),
+            (23, 0),
+            (23, 2),
+            (28, b'X'),
+            (35, 0),
+            (35, 3),
+        ] {
+            let mut changed = *dinf;
+            changed[at] = value;
+            let external = insert_directory_boxes(image.clone(), &changed);
+            assert!(RegionWriter::preserving_media(&external, 1 << 20).is_err());
+        }
+        let duplicate = insert_directory_boxes(input, dinf);
+        assert!(RegionWriter::preserving_media(&duplicate, 1 << 20).is_err());
+    }
+}
+
+#[test]
+fn directory_edits_reserve_opaque_group_members_without_rebinding_them() {
+    // Item 1 is present. The second member is unresolved. Neither it nor
+    // the group number may be allocated to a newly attached item.
+    let mut group =
+        *b"\0\0\0\x24grpl\0\0\0\x1cster\0\0\0\0\0\0\0\x02\0\0\0\x02\0\0\0\x01\0\0\0\x03";
+    for kind in [b"ster", b"tsyn", b"zzzz"] {
+        group[12..16].copy_from_slice(kind);
+        let input = insert_directory_boxes(single(true, 1, 64, 64), &group);
+        assert!(RegionWriter::new(&input).is_err());
+        let mut edit = RegionWriter::preserving_media(&input, 1 << 20).unwrap();
+        edit.add_compatible_brand(*b"test").unwrap();
+        let id = edit
+            .add_metadata_block(1, *b"test", b"", b"", vec![9])
+            .unwrap();
+        assert_eq!(id, 4);
+        assert!(edit.write_with_item_ids(&[(1, 3)]).is_err());
+        let output = edit.write().unwrap();
+        assert!(output.windows(group.len()).any(|s| s == group));
+        let idx = ImageIndex::parse(&output).unwrap();
+        assert!(idx.item(2).is_none() && idx.item(3).is_none());
+        assert_eq!(idx.raw_item_data(4, 10).unwrap().as_ref(), &[9]);
+        for (at, value) in [(23, 0), (27, 3), (35, 0), (35, 1)] {
+            let mut bad = group;
+            bad[at] = value;
+            let rejected = insert_directory_boxes(single(true, 1, 64, 64), &bad);
+            assert!(RegionWriter::preserving_media(&rejected, 1 << 20).is_err());
+        }
+    }
+}
+
+#[test]
+fn directory_edits_keep_stereo_and_wide_group_properties() {
+    let photo = single(false, 1, 64, 64);
+    let pair = mux_images(&[&photo, &photo], 1).unwrap();
+    for (kind, id) in [(b"ster", 3u32), (b"altr", 0x10003)] {
+        let mut group =
+            *b"\0\0\0\x24grpl\0\0\0\x1cster\0\0\0\0\0\0\0\x03\0\0\0\x02\0\0\0\x01\0\0\0\x02";
+        group[12..16].copy_from_slice(kind);
+        group[20..24].copy_from_slice(&id.to_be_bytes());
+        let with_groups = insert_directory_boxes(pair.clone(), &group);
+        let mut owner = *b"\0\0\0\x16ipma\x01\0\0\0\0\0\0\x01\0\0\0\x03\x01\x81";
+        owner[16..20].copy_from_slice(&id.to_be_bytes());
+        let input = append_boxes(with_groups.clone(), &owner, &[b"meta", b"iprp"]);
+        let mut edit = RegionWriter::preserving_media(&input, 1 << 20).unwrap();
+        edit.add_compatible_brand(*b"test").unwrap();
+        let output = if kind == b"altr" {
+            edit.write_with_item_ids(&[(1, 10)]).unwrap()
+        } else {
+            edit.write().unwrap()
+        };
+        let start = super::offset(&output, b"ipma");
+        let size = u32::from_be_bytes(output[start - 8..start - 4].try_into().unwrap()) as usize;
+        let ipma = &output[start..start + size - 8];
+        let wide = id > 65535;
+        assert_eq!(ipma[0], u8::from(wide));
+        assert_eq!(&ipma[4..8], &3u32.to_be_bytes());
+        assert!(ipma.ends_with(&owner[if wide { 16 } else { 18 }..]));
+        assert!(ImageIndex::parse(&output).unwrap().item(id).is_none());
+        // An undeclared group is not a property owner.
+        owner[19] = 4;
+        let bad = append_boxes(with_groups, &owner, &[b"meta", b"iprp"]);
+        assert!(
+            RegionWriter::preserving_media(&bad, 1 << 20)
+                .and_then(|w| w.write())
+                .is_err()
+        );
+    }
+}

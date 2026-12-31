@@ -30,6 +30,7 @@ PANELS = {
     "p24-movie-alpha": (84, "codec case frame plane"),
     "p24-open": (32, "ctts cra clock split"),
     "p24-packed": (78, "layout storage version"),
+    "p24-public-write": (357, "codec source path"),
     "p24-regions": (228, "codec writer mask_kind mask_bits mode"),
     "p24-sensor": (192, "compression x y order turn mirror"),
     "p24-separate": (18, "depth crop nal_length"),

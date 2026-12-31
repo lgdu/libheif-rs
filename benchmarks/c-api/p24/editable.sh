@@ -45,3 +45,11 @@ for who in upstream extended; do
         sed "s/^/$who,/" "$run/extended-pair" >> "$P24_REPORT/p24-collection.csv"
     done
 done
+
+# The shared build and the clients disappear with the interop scratch directory.
+# Keep only these two binaries for the later public-corpus step, never in reports.
+if [[ -n ${P24_CORPUS_WRITER:-} ]]; then
+    mkdir -p "$P24_CORPUS_WRITER"
+    cp -L "$P24_WRITER_LIB" "$P24_CORPUS_WRITER/libheif.so.1"
+    cp "$run/write" "$P24_CORPUS_WRITER/write"
+fi

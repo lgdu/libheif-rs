@@ -179,6 +179,11 @@ impl RegionWriter<'_> {
         if unique(self.index.file, b"moov")?.is_some() {
             return Err(Error::Unsupported("movie item renumbering"));
         }
+        if self.preserve.is_some() {
+            if let Some(groups) = unique(self.index.meta, b"grpl")? {
+                super::check_groups(&self.index, groups, false)?;
+            }
+        }
         let mut output = self.write()?;
         let index = ImageIndex::parse(&output)?;
         let mut ids = BTreeMap::new();
@@ -198,8 +203,8 @@ impl RegionWriter<'_> {
             }
         }
         let mut map = Relocation { ids, used };
-        // write() normalizes iloc and ipma to version 0. Keep all field
-        // widths, property indices and packet positions fixed.
+        // Keep all field widths, property indices and packet positions fixed.
+        // A preserved directory can contain idat and multiple extents.
         let meta = children(&output).nth(1).ok_or(Error::Missing("meta"))??;
         if &meta.kind != b"meta" {
             return Err(Error::Missing("meta"));
@@ -254,9 +259,25 @@ impl Relocation {
                     self.item(i, 4, if i.first() == Some(&3) { 4 } else { 2 })
                 })?,
                 b"iloc" => {
+                    // Both writers emit 32-bit offset/length pairs without
+                    // base or index fields. Version 1 adds a construction method.
+                    let header = match p.first() {
+                        Some(0) => 6,
+                        Some(1) => 8,
+                        _ => return Err(Error::Invalid("location version")),
+                    };
+                    if word(p, 4, 2)? != [0x44, 0] {
+                        return Err(Error::Invalid("location widths"));
+                    }
                     let count = Reader(word(p, 6, 2)?).uint(2)?;
-                    for j in 0..count {
-                        self.item(p, 8 + 14 * j, 2)?;
+                    let mut pos = 8;
+                    for _ in 0..count {
+                        self.item(p, pos, 2)?;
+                        let extents = Reader(word(p, pos + header - 2, 2)?).uint(2)?;
+                        pos += header + 8 * extents;
+                    }
+                    if pos != p.len() {
+                        return Err(Error::Invalid("location table size"));
                     }
                 }
                 b"iprp" => each(p, |t, ipma| {
@@ -265,17 +286,23 @@ impl Relocation {
                     }
                     let mut rows = BTreeMap::new();
                     let mut r = Reader(ipma);
-                    r.full(0, 0)?;
+                    let (version, _) = r.full(1, 0)?;
+                    let width = if version == 0 { 2 } else { 4 };
                     for _ in 0..r.uint(4)? {
-                        let id = r.uint(2)? as u32;
+                        let id = r.uint(width)? as u32;
                         let n = r.uint(1)?;
                         let fields = r.take(n)?;
-                        rows.insert(*self.ids.get(&id).unwrap_or(&id), fields);
+                        if rows
+                            .insert(*self.ids.get(&id).unwrap_or(&id), fields)
+                            .is_some()
+                        {
+                            return Err(Error::Invalid("property owner collision"));
+                        }
                     }
                     r.end()?;
                     let mut output = Vec::new();
                     for (id, fields) in rows {
-                        output.extend((id as u16).to_be_bytes());
+                        output.extend(&id.to_be_bytes()[4 - width..]);
                         output.push(fields.len() as u8);
                         output.extend(fields);
                     }

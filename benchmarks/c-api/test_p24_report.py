@@ -7,7 +7,8 @@ import unittest
 from unittest.mock import patch
 from zipfile import ZipFile
 
-from p219_report import digest, sequence_replay
+from p219_report import digest, read, sequence_replay
+from p24_support import platform_changes
 from p219_sdks import tool
 from p225_archives import checked_remotely
 from p24_mobile import check_archive
@@ -17,6 +18,7 @@ from p24_report import ARCHES, PANELS, REPLAY, reconcile, stem, write
 with patch.object(sys, "path", [str(Path(__file__).parent / "p24"), *sys.path]):
     from p24.cli import stable_output
     from p24.cli_plugins import payload
+    from p24.public_write import check_edit
 
 
 class P24Comparison(unittest.TestCase):
@@ -35,10 +37,65 @@ class P24Comparison(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "no symbols"):
                 tool("readobj", "lib.a")
 
+    def test_brand_only_write_does_not_change_media_or_groups(self):
+        def atom(kind, data):
+            return (len(data) + 8).to_bytes(4, "big") + kind + data
+
+        def example(brand):
+            return (atom(b"ftyp", b"heic\0\0\0\0mif1heic" + brand) +
+                    atom(b"meta", bytes(4) + atom(b"grpl", b"groups") +
+                         atom(b"dinf", b"local") + atom(b"idat", b"tile") +
+                         atom(b"iref", bytes(4) + atom(b"thmb", bytes(6))) +
+                         atom(b"iprp", atom(b"ipco", atom(b"irot", b"\x02")) +
+                              atom(b"ipma", b"\x01\0\0\x01\0\0\0\x01\0\x01\0\x03\x01\x80\x01"))) +
+                    b"\0\0\0\x01mdat" + (20).to_bytes(8, "big") + b"AVIF" +
+                    b"\0\0\0\0mdatHEIC")
+
+        before, after = example(b""), example(b"p024")
+        self.assertEqual(check_edit(before, after), (1, 1))
+        for data in (b"heic", b"mif1", b"groups", b"local", b"tile", b"AVIF", b"HEIC", b"p024"):
+            with self.subTest(field=data), self.assertRaises(ValueError):
+                check_edit(before, after.replace(data, b"x" * len(data), 1))
+        for data in (b"thmb", b"irot", b"\0\x01\0\x03", b"\x80\x01"):
+            with self.subTest(field=data), self.assertRaises(ValueError):
+                check_edit(before, after.replace(data, bytes(len(data))))
+        with self.assertRaises(ValueError):
+            check_edit(before, after[:-14])
+
     def test_inventory(self):
-        self.assertEqual(29, len(PANELS))
-        self.assertEqual(4360, sum(n for n, _ in PANELS.values()))
+        self.assertEqual(30, len(PANELS))
+        self.assertEqual(4717, sum(n for n, _ in PANELS.values()))
         self.assertEqual(658, sum(PANELS[k][0] for k in REPLAY))
+
+    def test_platform_changes_preserve_original_measurements(self):
+        with (TemporaryDirectory() as tmp,
+              patch.dict("p22_report.PANELS", {}, clear=True),
+              patch.dict("p23_report.PANELS", {"p234-pool": (1, "id")}, clear=True),
+              patch.dict(PANELS, {"p24-direct-linux": (1, "symbol")}, clear=True)):
+            base = Path(tmp)
+            paths = {arch: base / arch for arch in ARCHES}
+            for arch, folder in paths.items():
+                for phase in ("p23", "p24"):
+                    (folder / phase).mkdir(parents=True)
+                write(folder / "p23", "p234-pool", [
+                    dict(id="0", before_hwm_kib=6, after_hwm_kib=10 + int(arch == "aarch64"), planes="ok")
+                ])
+                write(folder / "p24", "p24-direct-linux-" + arch, [
+                    dict(symbol="call", target="linux-" + arch, count=2)
+                ])
+            platform_changes(paths, base)
+            self.assertEqual(read(base / "platform-differences.csv"), [
+                dict(phase="p23", panel="p234-pool", row_key="id=0", field="after_hwm_kib",
+                     x86_64="10", aarch64="11")
+            ])
+            first, second = read(base / "platform-comparison.csv")
+            self.assertEqual((first["different"], second["different"]), ("1", "0"))
+            self.assertEqual(second["host_label"], "target")
+            write(paths["x86_64"] / "p23", "p234-pool", [
+                dict(id="0", before_hwm_kib=6, after_hwm_kib=10, planes="changed")
+            ])
+            with self.assertRaisesRegex(ValueError, "planes"):
+                platform_changes(paths, base)
 
     def test_missing_duplicate_and_same_wrong(self):
         panel = "p24-open"

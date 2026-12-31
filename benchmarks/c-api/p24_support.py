@@ -8,6 +8,9 @@ from pathlib import Path
 from shutil import copyfile
 
 from p219_report import ARCHES, DOCS, digest, read, require, unique, write
+import p22_report as p22
+import p23_report as p23
+import p24_report as p24
 from p24_report import match
 
 DESKTOP = ("linux-aarch64", "linux-x86_64", "macos-arm64", "windows-gnu", "windows-msvc")
@@ -158,6 +161,53 @@ def conditional(hosts, out):
     return len(settings)
 
 
+def platform_changes(paths, out):
+    """Retain the original field values alongside the phase-specific checks.
+
+    Exclude only the host labels checked in the two normalizers. In particular,
+    preserve per-architecture reference pixels, schedules and floating point data.
+    """
+    changes = []
+    panels = []
+    for phase, source in (("p22", p22), ("p23", p23), ("p24", p24)):
+        for panel, (count, fields) in source.PANELS.items():
+            keys = fields.split()
+            tables = {}
+            normalized = {}
+            for arch in ARCHES:
+                name = p24.stem(panel, arch) if source is p24 else panel
+                file = paths[arch] / phase / f"{name}.csv"
+                rows = read(file)
+                if source is p23:
+                    normalized[arch] = source.canonical(panel, rows)
+                else:
+                    normalized[arch] = source.canonical(arch, panel, rows)
+                tables[arch] = {tuple(row[k] for k in keys): row for row in rows}
+            match(panel, normalized["x86_64"], normalized["aarch64"], "Linux hosts")
+            labels = None
+            if source is p22 and panel in p22.HOST:
+                labels = "arch"
+            if source is p24 and panel in p24.NATIVE:
+                labels = "target"
+            changed = 0
+            before = len(changes)
+            for key in sorted(tables["x86_64"]):
+                x, a = (tables[arch][key] for arch in ("x86_64", "aarch64"))
+                require(x.keys() == a.keys(), f"{panel}: different fields")
+                different = [k for k in x if k != labels and x[k] != a[k]]
+                if different:
+                    changed += 1
+                    row_key = " ".join(f"{k}={v}" for k, v in zip(keys, key, strict=True))
+                    for field in different:
+                        changes.append(dict(phase=phase, panel=panel, row_key=row_key, field=field,
+                                            x86_64=x[field], aarch64=a[field]))
+            panels.append(dict(phase=phase, panel=panel, rows=count, identical=count - changed,
+                               different=changed, differing_fields=len(changes) - before,
+                               host_label=labels or ""))
+    write(out, "platform-comparison", panels)
+    write(out, "platform-differences", changes)
+
+
 def public(paths, out):
     summary = []
     for arch in ARCHES:
@@ -190,6 +240,7 @@ def main():
     vvc(hosts, args.replay, out)
     linux = {arch: downloads / f"reports-{arch}" for arch in ARCHES}
     public(linux, out)
+    platform_changes(linux, out)
     windows = downloads / "sdk-windows-x86_64-gnu/apps"
     desktop({**{f"linux-{a}": p / "p24" for a, p in linux.items()},
              "macos-arm64": downloads / "sdk-macos-arm64/apps",
