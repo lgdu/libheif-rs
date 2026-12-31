@@ -18,9 +18,12 @@ cc -Wall -Wextra -Werror -I"$3/source/include" "$src/../p192_avif.c" "$3/build/l
 p24="$src/../p24"
 export P24_REPORT="$C_API_WORK/p24" PYTHONPATH="$src:$p24${PYTHONPATH:+:$PYTHONPATH}"
 mkdir -p "$P24_REPORT"
-cargo build --locked -p heif-core --features compression
-lib=$(realpath "${CARGO_TARGET_DIR:-target}/debug")
-rustc --edition=2024 -L "dependency=$lib/deps" --extern heif_core="$lib/libheif_core.rlib" \
+# The preset and sharp builds also produce heif-core with different feature
+# sets. Keep this probe's rlib and its transitive dependencies together.
+lib="$P235_WORK/core/debug"
+CARGO_PROFILE_DEV_DEBUG=0 CARGO_INCREMENTAL=0 cargo build --locked \
+    --target-dir "$P235_WORK/core" -p heif-core --features compression
+rustc --edition=2024 -L "dependency=$lib" -L "dependency=$lib/deps" --extern heif_core="$lib/libheif_core.rlib" \
     "$p24/preflight.rs" -o "$P235_WORK/preflight"
 python3 "$p24/preflight.py"
 cc -std=c11 -O2 -Wall -Wextra -Werror -Wno-unused-function -I"$1/include" \
