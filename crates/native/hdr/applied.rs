@@ -293,6 +293,7 @@ struct Applied<'a, const N: usize> {
     dx: u64,
     dy: u64,
     lut: [Vec<f64>; N],
+    log_step: [f64; N],
     quant: f64,
 }
 
@@ -374,6 +375,12 @@ impl<'a, const N: usize> Applied<'a, N> {
                 .map(|i| factor(&plan, c, i.min(last) as f64 / last as f64))
                 .collect()
         });
+        let log_step = std::array::from_fn(|c| {
+            let m = &plan.metadata;
+            (m.gain_map_max[c] - m.gain_map_min[c])
+                * plan.weight
+                * (std::f64::consts::LN_2 / 16320.)
+        });
         Ok(Self {
             plan,
             rows,
@@ -393,6 +400,7 @@ impl<'a, const N: usize> Applied<'a, N> {
             dx,
             dy,
             lut,
+            log_step,
             quant,
         })
     }
@@ -408,11 +416,15 @@ impl<'a, const N: usize> Applied<'a, N> {
             let max = if self.wide { 1023. } else { 255. };
             return factor(&self.plan, c, sum as f64 / (den * max));
         }
-        // Interpolate factors only for unit gamma. Preserve the original
-        // integer bilinear numerator up to this point (<= 1020*MAX_PIXELS).
+        // Interpolate codes, not exposure factors. For gamma 1, the
+        // remaining log gain in one 1/64-code interval is at most
+        // 64 * ln(2) / 16320. Exp through order four has error < 1.3e-15.
+        // Use the same polynomial and operation order in AVX2 and NEON.
         let pos = (sum * 64) as f64 / den;
         let i = pos as usize;
-        table[i] + (table[i + 1] - table[i]) * (pos - i as f64)
+        let r = self.log_step[c] * (pos - i as f64);
+        let exp = 1. + r * (1. + r * (0.5 + r * (1. / 6. + r * (1. / 24.))));
+        table[i] * exp
     }
 
     #[inline(always)]
@@ -658,6 +670,37 @@ mod tests {
             }
             out
         };
+        // Non-integral sampling in both dimensions, including a vector
+        // prefix and a scalar tail. Check unit-gamma factors at the edges
+        // of the permitted range against the unquantized exponent.
+        for weight in [-1., 0.375] {
+            let mut plan = test_plan((108, 114), 10);
+            plan.weight = weight;
+            plan.metadata.gamma = [1.; 3];
+            plan.metadata.gain_map_min = [-32., -0.25, 0.];
+            plan.metadata.gain_map_max = [7., 4.5, 2.];
+            let mut data = samples(48 * 78, false);
+            let op = Applied::<3>::new(plan, (48, 78), &mut data, false).unwrap();
+            assert!(op.fractional);
+            let max = op.dx * op.dy * 255;
+            for c in 0..3 {
+                for sum in (0..max).step_by(17).chain([max]) {
+                    let exact = factor(&op.plan, c, sum as f64 / max as f64);
+                    assert!((op.gain::<true>(c, sum) / exact - 1.).abs() < 2e-14);
+                }
+            }
+            let src = samples(108, true);
+            let mut expected = vec![0; 108 * 6];
+            let mut actual = expected.clone();
+            for y in [0, 19, 80, 113] {
+                op.rows.with_pair(y, 0, |a, b, dy| {
+                    let pair = (a, b, dy / op.divisor_y);
+                    op.blend::<true>(0, &src, &mut expected, false, pair);
+                    op.span::<true>(0, &src, &mut actual, false, pair);
+                });
+                assert_eq!(expected, actual);
+            }
+        }
         for (width, height) in [(40, 4), (80, 8), (30, 3), (60, 6)] {
             for (depth, wide) in [(8, false), (10, false), (8, true), (10, true)] {
                 if wide && width != 40 {

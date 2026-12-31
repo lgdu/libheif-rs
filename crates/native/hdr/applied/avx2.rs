@@ -112,15 +112,18 @@ impl<const N: usize> Applied<'_, N> {
                 } else {
                     _mm256_castsi256_si128(indices[c])
                 };
-                // The fractional position is in [0,16320]. The duplicated
-                // endpoint also covers the adjacent load.
+                // The fractional position is in [0,16320]. See Applied::gain.
                 let gain = if FRAC {
                     let pos = _mm256_div_pd(_mm256_cvtepi32_pd(_mm_slli_epi32::<6>(idx)), d);
                     let j = _mm256_cvttpd_epi32(pos);
                     let t = _mm256_sub_pd(pos, _mm256_cvtepi32_pd(j));
-                    let l = _mm256_i32gather_pd::<8>(table, j);
-                    let r = _mm256_i32gather_pd::<8>(table.add(1), j);
-                    _mm256_add_pd(l, _mm256_mul_pd(t, _mm256_sub_pd(r, l)))
+                    let anchor = _mm256_i32gather_pd::<8>(table, j);
+                    let r = _mm256_mul_pd(_mm256_set1_pd(self.log_step[c]), t);
+                    let mut exp = _mm256_set1_pd(1. / 24.);
+                    for a in [1. / 6., 0.5, 1., 1.] {
+                        exp = _mm256_add_pd(_mm256_set1_pd(a), _mm256_mul_pd(r, exp));
+                    }
+                    _mm256_mul_pd(anchor, exp)
                 } else {
                     _mm256_i32gather_pd::<8>(table, idx)
                 };

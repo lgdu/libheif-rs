@@ -7,10 +7,14 @@ use std::arch::aarch64::*;
 
 #[inline]
 #[target_feature(enable = "neon")]
-unsafe fn gains<const FRAC: bool>(lut: &[f64], sum: uint32x2_t, den: f64) -> float64x2_t {
+unsafe fn gains<const FRAC: bool>(
+    lut: &[f64],
+    sum: uint32x2_t,
+    den: f64,
+    log_step: f64,
+) -> float64x2_t {
     // SAFETY: span checks the exact index range. In the fractional
-    // case the clamped weighted sum gives positions 0..=16320 and each
-    // LUT duplicates its last element for the second lane of the load.
+    // case the clamped weighted sum gives positions 0..=16320.
     unsafe {
         if !FRAC {
             let lo = vget_lane_u32::<0>(sum) as usize;
@@ -21,11 +25,15 @@ unsafe fn gains<const FRAC: bool>(lut: &[f64], sum: uint32x2_t, den: f64) -> flo
         let pos = vdivq_f64(vmulq_n_f64(n, 64.), vdupq_n_f64(den));
         let index = vcvtq_u64_f64(pos);
         let t = vsubq_f64(pos, vcvtq_f64_u64(index));
-        let a = vld1q_f64(lut.as_ptr().add(vgetq_lane_u64::<0>(index) as usize));
-        let b = vld1q_f64(lut.as_ptr().add(vgetq_lane_u64::<1>(index) as usize));
-        let lo = vzip1q_f64(a, b);
-        let hi = vzip2q_f64(a, b);
-        vaddq_f64(lo, vmulq_f64(vsubq_f64(hi, lo), t))
+        let lo = vgetq_lane_u64::<0>(index) as usize;
+        let hi = vgetq_lane_u64::<1>(index) as usize;
+        let anchor = vld1q_f64([*lut.get_unchecked(lo), *lut.get_unchecked(hi)].as_ptr());
+        let r = vmulq_n_f64(t, log_step);
+        let mut exp = vdupq_n_f64(1. / 24.);
+        for a in [1. / 6., 0.5, 1., 1.] {
+            exp = vaddq_f64(vdupq_n_f64(a), vmulq_f64(r, exp));
+        }
+        vmulq_f64(anchor, exp)
     }
 }
 
@@ -162,7 +170,7 @@ impl<const N: usize> Applied<'_, N> {
                     }
                     let input = convert(base, &p.before);
                     let scaled = [0, 1, 2].map(|c| {
-                        let f = gains::<FRAC>(&self.lut[c], sums[c], den);
+                        let f = gains::<FRAC>(&self.lut[c], sums[c], den, self.log_step[c]);
                         let v = vaddq_f64(input[c], vdupq_n_f64(m.base_offset[c]));
                         vsubq_f64(vmulq_f64(v, f), vdupq_n_f64(m.alternate_offset[c]))
                     });

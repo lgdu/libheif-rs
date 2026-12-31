@@ -38,3 +38,9 @@ rustc --edition=2024 "${args[@]}" "$src/paths.rs" -o "$run/paths"
 python3 "$src/geometry.py"
 rustc --edition=2024 "${args[@]}" "$src/gamut.rs" -o "$run/gamut"
 python3 "$src/gamut.py"
+rustc --edition=2024 "${args[@]}" "$src/cascade.rs" -o "$run/cascade"
+python3 "$src/cascade.py"
+cc -std=c11 -Wall -Wextra -Werror -Wno-unused-function -O2 -I"$prefix/include" \
+    "$src/interrupt.c" -Wl,--export-dynamic -L"$prefix/lib" -Wl,-rpath-link,"$prefix/lib:$LD_LIBRARY_PATH" \
+    -lheif -ldl $(pkg-config --cflags libde265 dav1d) -o "$run/interrupt"
+python3 "$src/interrupt.py"
