@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: LGPL-3.0-or-later
-"""Client identity and coverage checks for the two independent plugin probes."""
+"""Client identity and coverage checks for independent plugin probes."""
 
 from collections import defaultdict
 from pathlib import Path
@@ -30,7 +30,7 @@ class DirectCalls(unittest.TestCase):
     def test_fourth_provider_has_an_independent_shutdown_counter(self):
         with TemporaryDirectory() as tmp, patch.dict(os.environ, {"CC": "echo", "C_API_WORK": tmp}):
             cc = driver(Path(tmp), "CC")
-            for source in ["client.c", "p193_plugins.c", "discovery.c", "consumer.cc"]:
+            for source in ("client.c", "p193_plugins.c", "discovery.c", "p235/reload.c", "consumer.cc"):
                 with self.subTest(source=source):
                     args = [cc, "benchmarks/c-api/" + source, "-o", tmp + "/consumer"]
                     line = subprocess.check_output(args, text=True)

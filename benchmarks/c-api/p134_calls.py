@@ -84,15 +84,15 @@ def header(directory, names, libraries):
 def driver(directory, compiler):
     # Scope the extra include to this project's executable comparison clients.
     # Leave the ABI probe, plugin DSOs and discovery's independently built
-    # fourth library out of this three-provider census. The lifecycle
-    # executable also runs against the fourth library and unloads modules;
-    # it has its own counters and must not inherit the census destructor.
+    # fourth library out of this three-provider census. Both lifecycle
+    # executables also use that fourth library and count unloads through
+    # process exit. The census destructor cannot identify this provider.
     path = directory / compiler
     compiler = shlex.quote(os.environ.get(compiler, "cc" if compiler == "CC" else "c++"))
     path.write_text(f"""#!/usr/bin/env bash
 set -eu
 case " $* " in
-  *" -shared "*|*benchmarks/c-api/discovery.c*|*benchmarks/c-api/p193_plugins.c*) ;;
+  *" -shared "*|*benchmarks/c-api/discovery.c*|*benchmarks/c-api/p193_plugins.c*|*benchmarks/c-api/p235/reload.c*) ;;
   *benchmarks/c-api/*)
     for ((i=1; i<$#; i++)); do
         if [[ ${{!i}} == -o ]]; then
