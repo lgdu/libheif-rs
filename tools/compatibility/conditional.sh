@@ -75,7 +75,8 @@ python3 benchmarks/c-api/p219_conditional.py "$modern" --source "$LIBHEIF_TESTS/
 P201_DIR="$modern" HEIF_P20_GRID_OUTPUT="$modern/grid" HEIF_P20_LAYER_INPUT="$modern/layers" \
     HEIF_RS_DISABLED="${HEIF_RS_DISABLED:+$HEIF_RS_DISABLED,}sharpyuv" \
     run modern cargo test --locked --offline --all-features -p heif-avif -p heif-pixels \
-    --lib --test color_state -- --ignored independent_writer p202_strict_transparent_tail_tiles edges::compare_reference
+    --lib --test color_state -- --ignored independent_writer p202_strict_transparent_tail_tiles \
+    edges::compare_reference rounding::compare_order
 python3 benchmarks/c-api/p219_conditional.py "$modern" --verify
 [[ -z ${incomplete:-} ]] || { echo "Regular tests failed" >&2; exit 1; }
 python3 tools/compatibility/conditional.py "$work" "$simd"

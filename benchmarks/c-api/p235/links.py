@@ -42,7 +42,7 @@ def compare():
 
 if __name__ == "__main__":
     save(
-        "links",
+        "track-links",
         "codec reverse cover step track targets incoming_cdsc incoming_zzzz capacity_checks",
         compare(),
     )

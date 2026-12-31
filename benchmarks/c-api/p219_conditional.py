@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: LGPL-3.0-or-later
-"""Prepare the three P20 tests which take external corpus and color inputs."""
+"""Prepare the P20 and P23 tests which take external corpus and color inputs."""
 
 import argparse
 import csv
@@ -14,6 +14,7 @@ import sys
 
 from p201_color import ROOT, reference
 from p20_layers import OTHER
+from p235.rounding import verify as verify_rounding
 
 sys.path.insert(0, str(ROOT / "benchmarks"))
 from pinned_input import fetch
@@ -41,12 +42,14 @@ def prepare(work, source, build, download):
     (work / "grid").mkdir(exist_ok=True)
     exe, env = reference(source, build, work, False)
     env.update(P201_W="13", P201_H="9", P201_PATTERN="1")
-    subprocess.run(
-        [exe, "P20 color edges", "--rng-seed", "135", "-r", "compact"], cwd=work, env=env, check=True
-    )
+    for case in ("P20 color edges", "P23 rounding order"):
+        subprocess.run(
+            [exe, case, "--rng-seed", "135", "-r", "compact"], cwd=work, env=env, check=True
+        )
 
 
 def verify(work):
+    verify_rounding(work, native=False, sharp=False)
     with (ROOT / "docs/p20/edges.csv").open() as f:
         expected = [
             row

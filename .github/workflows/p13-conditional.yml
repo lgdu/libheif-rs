@@ -143,6 +143,7 @@ jobs:
           if-no-files-found: warn
           path: |
             target/conditional/run.*/conditional.csv
+            target/conditional/run.*/p20/p235-rounding.csv
             target/conditional/run.*/*.log
             target/conditional/run.*/*.err
             target/conditional/run.*/x264.csv
