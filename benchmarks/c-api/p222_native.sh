@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: LGPL-3.0-or-later
-# Compile each translation unit once against the public 1.23.7 headers.
+# Compile each translation unit once per header version and swap the shared library.
 set -euo pipefail
 source_tree=${1:?libheif-1.23.7 source directory}
 headers=${2:?installed headers}
@@ -53,6 +53,7 @@ mkdir -p "$P235_REPORT"
 "${CXX:-c++}" -std=c++17 -pthread "${common[@]}" "$src/p235/owners.cc" "$ref" "${link[@]}" -o "$work/owners"
 "${CC:-cc}" -std=c11 "${common[@]}" "$src/p235/private.c" "$ref" "${link[@]}" -o "$work/private"
 python3 "$src/p235/owners.py" --prepare
+source "$src/p235/history.sh"
 inputs=("$source_tree"/tests/data/clap_cropped.{heic,avif})
 for side in upstream rust; do
     (
@@ -72,11 +73,15 @@ for side in upstream rust; do
                 "$work/private" "$fmt" "$first"
             done
         done >"$dir/private.txt"
+        while read -r version opts; do
+            for lang in c cxx; do "$work/app-$version-$lang" "${inputs[@]}"; done
+        done <"$work/versions" >"$dir/history.txt"
     )
 done
 python3 "$src/p222_native.py" "$work" "$report"
 python3 "$src/p235/owners.py"
 python3 "$src/p235/private.py"
+python3 "$src/p235/history.py" compare
 if [[ $(uname -s) != Linux ]]; then
     bash "$src/p235/reload.sh" "$headers" "$ref" 1 "$P235_REPORT" upstream
 fi
