@@ -166,6 +166,11 @@ def main():
         env = dict(os.environ, LIBHEIF_PLUGIN_PATH=str(empty), HEIF_TEST_INTRA="1")
         key = "PATH" if WIN else "DYLD_LIBRARY_PATH" if APPLE else "LD_LIBRARY_PATH"
         base = env.get(key, "")
+        if a.msvc:
+            # Use cl/link from vcvars64 for the build, then load precisely the
+            # UCRT64 dependencies used for both libraries. Hosted Windows PATH
+            # also includes incompatible copies of the same DLLs.
+            base = os.environ["P24_UCRT_BIN"] + os.pathsep + base
         results = []
         log = work / "calls.txt"
 
@@ -175,7 +180,10 @@ def main():
             log.unlink(missing_ok=True)
             proc = subprocess.run([work / (name + EXE), provider, *map(str, args)], timeout=120, cwd=work,
                                   env=env, capture_output=True)
-            need(not proc.returncode, name, args[:3], proc.returncode,
+            if a.msvc and proc.returncode in (0xC0000135, 0xC0000139):
+                for target in (provider, work / (name + EXE)):
+                    subprocess.run(["dumpbin", "/nologo", "/dependents", target], check=True)
+            need(not proc.returncode, provider.parent.name, name, args[:3], proc.returncode,
                  proc.stdout[-512:], proc.stderr[-1000:])
             lines = log.read_text().splitlines()
             need(lines, name)
