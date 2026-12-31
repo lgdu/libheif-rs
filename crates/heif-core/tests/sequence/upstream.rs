@@ -205,3 +205,45 @@ fn metadata_uri_repeated_references_and_sample_bound() {
     bytes[pos..pos + 4].copy_from_slice(b"free");
     assert!(SequenceMovie::parse(&bytes).is_err());
 }
+
+#[test]
+fn replace_reference_lists_by_real_id_atomically() {
+    let mut mux = SequenceMuxer::metadata_only(1000).unwrap();
+    for x in [1, 2, 3] {
+        let sample = MetadataSample {
+            bytes: &[x],
+            duration: 10,
+        };
+        mux.add_uri_track("urn:test:edit", 1000, &[sample]).unwrap();
+    }
+    let bytes = mux.finish_with_track_ids(&[13, 92, 5], false).unwrap();
+    let movie = SequenceMovie::parse(&bytes).unwrap();
+    let edge = |target| heif_core::SequenceReference {
+        target,
+        kind: *b"cdsc",
+    };
+    let targets = [edge(13), edge(5), edge(13)];
+    for invalid in [0, 92, 777] {
+        assert!(movie.rewrite_references(&[(92, &[edge(invalid)])]).is_err());
+    }
+    assert!(
+        movie
+            .rewrite_references(&[(92, &[]), (92, &targets)])
+            .is_err()
+    );
+    assert!(
+        movie
+            .rewrite_references(&[(5, &vec![edge(13); 1025])])
+            .is_err()
+    );
+    let bytes = movie
+        .rewrite_references(&[(92, &targets), (5, &[edge(13)])])
+        .unwrap();
+    let movie = SequenceMovie::parse(&bytes).unwrap();
+    assert_eq!(movie.track(92).unwrap().references(), targets);
+    assert!(movie.referring_tracks(13, *b"cdsc").eq([92, 5]));
+    let bytes = movie.rewrite_references(&[(92, &[])]).unwrap();
+    let movie = SequenceMovie::parse(&bytes).unwrap();
+    assert!(movie.referring_tracks(13, *b"cdsc").eq([5]));
+    assert_eq!(movie.samples(92).unwrap()[0].bytes, [2]);
+}

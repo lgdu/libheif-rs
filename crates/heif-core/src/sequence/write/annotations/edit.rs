@@ -3,7 +3,7 @@
 //! must not leak into the rewritten file. Keep the original sample groups.
 use super::{Boxes, Error, MAX_PACKET, Result, TrackMetadata, Writer, encode_streams, track_id};
 use crate::sequence::{full, index_with_chunks, optional, required};
-use crate::{AnnotationWriter, SequenceMovie, SequenceTrack};
+use crate::{AnnotationWriter, SequenceMovie, SequenceReference, SequenceTrack};
 
 impl SequenceMovie<'_> {
     /// Update existing unfragmented tracks without re-encoding any samples.
@@ -16,13 +16,28 @@ impl SequenceMovie<'_> {
         }
         let mut w = Writer(Vec::new());
         w.leaf(b"ftyp", required(self.file, b"ftyp")?);
-        self.rewrite_after_cover(w, edits, Default::default())
+        self.rewrite_after_cover(w, edits, &[], Default::default())
+    }
+
+    /// Replace the outgoing references of selected tracks in a flat movie.
+    /// Each ID occurs once. An empty slice unlinks the source. Group types by
+    /// first use and retain the exact target order, including repetitions.
+    /// Auxiliary, premultiplication and calibration roles must be preserved.
+    /// Media and cover data are repacked without decoding.
+    pub fn rewrite_references(&self, tracks: &[(u32, &[SequenceReference])]) -> Result<Vec<u8>> {
+        if optional(self.file, b"meta")?.is_some() {
+            return AnnotationWriter::open(self.file, true)?.write_with_track_references(tracks);
+        }
+        let mut w = Writer(Vec::new());
+        w.leaf(b"ftyp", required(self.file, b"ftyp")?);
+        self.rewrite_after_cover(w, &[], tracks, Default::default())
     }
 
     pub(crate) fn rewrite_after_cover(
         &self,
         mut out: Writer,
         edits: &[(u32, &TrackMetadata)],
+        links: &[(u32, &[SequenceReference])],
         mut patches: std::collections::BTreeMap<u32, Vec<usize>>,
     ) -> Result<Vec<u8>> {
         if self.file.len() > MAX_PACKET || edits.len() > self.tracks().len() {
@@ -39,6 +54,36 @@ impl SequenceMovie<'_> {
                 return Err(Error::Invalid("annotation track ID"));
             }
         }
+        if links.len() > self.tracks().len() {
+            return Err(Error::Limit);
+        }
+        for (i, &(id, refs)) in links.iter().enumerate() {
+            if refs.len() > crate::sequence::movie::MAX_REFS {
+                return Err(Error::Limit);
+            }
+            if id == 0 {
+                return Err(Error::Invalid("track edit requires a real ID"));
+            }
+            let t = self.track(id).ok_or(Error::Missing("track ID"))?;
+            if links[..i].iter().any(|p| p.0 == id) {
+                return Err(Error::Invalid("duplicate track edit"));
+            }
+            let calibration = t.descriptions().iter().any(|entry| {
+                matches!(
+                    entry.uri,
+                    Some(crate::DEPTH_CALIBRATION_URI | crate::TIMED_DEPTH_CALIBRATION_URI)
+                )
+            });
+            for kind in [*b"auxl", *b"prem", *b"cdsc"] {
+                if (calibration || kind != *b"cdsc")
+                    && !t
+                        .targets(kind)
+                        .eq(refs.iter().filter(|r| r.kind == kind).map(|r| r.target))
+                {
+                    return Err(Error::Unsupported("change track role"));
+                }
+            }
+        }
         let mut moov = Writer(Vec::new());
         let mdat = out.start(b"mdat");
         let mut tracks = self.tracks().iter();
@@ -53,7 +98,8 @@ impl SequenceMovie<'_> {
                             out.patch(at, out.0.len());
                         }
                     }
-                    self.rewrite_track(t, edit, &mut out, &mut moov)?;
+                    let refs = links.iter().find(|p| p.0 == t.id).map(|p| p.1);
+                    self.rewrite_track(t, edit, refs, &mut out, &mut moov)?;
                 }
                 b"mvhd" | b"free" | b"udta" | b"iods" => moov.leaf(&b.kind, b.payload),
                 _ => return Err(Error::Unsupported("movie annotation layout")),
@@ -64,6 +110,10 @@ impl SequenceMovie<'_> {
         }
         out.end(mdat);
         out.leaf(b"moov", &moov.0);
+        if !links.is_empty() {
+            // Reject dangling IDs and invalid role combinations atomically.
+            SequenceMovie::parse(&out.0)?;
+        }
         Ok(out.0)
     }
 
@@ -71,6 +121,7 @@ impl SequenceMovie<'_> {
         &self,
         t: &SequenceTrack<'_>,
         edit: Option<&TrackMetadata>,
+        references: Option<&[SequenceReference]>,
         data: &mut Writer,
         movie: &mut Writer,
     ) -> Result<()> {
@@ -113,6 +164,7 @@ impl SequenceMovie<'_> {
             let b = b?;
             match &b.kind {
                 b"meta" => (),
+                b"tref" if references.is_some() => (),
                 b"mdia" => rewrite_child(movie, &b.kind, b.payload, b"minf", |w, minf| {
                     rewrite_child(w, b"minf", minf, b"stbl", |w, table| {
                         let stbl = w.start(b"stbl");
@@ -154,6 +206,9 @@ impl SequenceMovie<'_> {
                 }
                 _ => return Err(Error::Unsupported("track annotation layout")),
             }
+        }
+        if let Some(references) = references {
+            super::super::mux::write_references(movie, &mut references.to_vec(), true);
         }
         if let Some(meta) = optional(t.trak, b"meta")? {
             crate::item::annotations::repack_track(

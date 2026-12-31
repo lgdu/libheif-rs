@@ -757,7 +757,7 @@ impl<'a> RegionWriter<'a> {
             payload,
             essential,
         };
-        self.write_edits(&[], None, None, Some(prop))
+        self.write_edits(&[], &[], None, None, Some(prop))
     }
 
     /// Append one item reference without changing the existing IDs or packets.
@@ -781,6 +781,7 @@ impl<'a> RegionWriter<'a> {
             return Err(Error::Limit);
         }
         self.write_edits(
+            &[],
             &[],
             Some(ReferenceEdit::Add(kind, from, targets)),
             None,
@@ -820,6 +821,7 @@ impl<'a> RegionWriter<'a> {
         }
         self.write_edits(
             &[],
+            &[],
             Some(ReferenceEdit::Remove(kind, child, master)),
             None,
             None,
@@ -835,7 +837,7 @@ impl<'a> RegionWriter<'a> {
         if name.len() > self.remaining {
             return Err(Error::Limit);
         }
-        self.write_edits(&[], None, Some((id, name)), None)
+        self.write_edits(&[], &[], None, Some((id, name)), None)
     }
 
     /// Also replace complete track annotations by real track ID. Repack all
@@ -844,12 +846,22 @@ impl<'a> RegionWriter<'a> {
         &self,
         edits: &[(u32, &crate::TrackMetadata)],
     ) -> Result<Vec<u8>> {
-        self.write_edits(edits, None, None, None)
+        self.write_edits(edits, &[], None, None, None)
+    }
+
+    /// Replace complete outgoing track reference lists while editing the cover.
+    /// See [crate::SequenceMovie::rewrite_references] for ordering and restrictions.
+    pub fn write_with_track_references(
+        &self,
+        tracks: &[(u32, &[crate::SequenceReference])],
+    ) -> Result<Vec<u8>> {
+        self.write_edits(&[], tracks, None, None, None)
     }
 
     fn write_edits(
         &self,
         edits: &[(u32, &crate::TrackMetadata)],
+        tracks: &[(u32, &[crate::SequenceReference])],
         reference: Option<ReferenceEdit<'_>>,
         rename: Option<(u32, &[u8])>,
         extra: Option<PropertyAddition<'_>>,
@@ -1084,9 +1096,9 @@ impl<'a> RegionWriter<'a> {
             w.end(data);
         }
         if let Some(movie) = movie {
-            return movie.rewrite_after_cover(w, edits, patches);
+            return movie.rewrite_after_cover(w, edits, tracks, patches);
         }
-        if !edits.is_empty() {
+        if !edits.is_empty() || !tracks.is_empty() {
             return Err(Error::Missing("moov"));
         }
         Ok(w.0)

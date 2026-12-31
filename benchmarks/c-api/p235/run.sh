@@ -9,6 +9,8 @@ mkdir -p "$P235_REPORT"
 bash "$src/clients.sh"
 rustc --edition=2024 "${args[@]}" "$src/make.rs" -o "$run/make"
 (cd "$run" && ./make)
+rustc --edition=2024 "${args[@]}" "$src/links.rs" -o "$run/links"
+python3 "$src/links.py"
 python3 "$src/directory.py"
 python3 "$src/edits.py"
 python3 "$src/compact.py"

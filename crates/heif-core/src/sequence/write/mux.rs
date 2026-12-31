@@ -519,29 +519,7 @@ impl SequenceMuxer {
             }
             let trak = out.start(b"trak");
             out.0.extend_from_slice(&t.header.0);
-            if !t.refs.is_empty() {
-                let tref = out.start(b"tref");
-                if ids.is_some() {
-                    // Box_tref preserves insertion order for reference types
-                    // and for all targets (including duplicates) of a type.
-                    let mut order = std::collections::BTreeMap::new();
-                    for edge in &t.refs {
-                        let rank = order.len();
-                        order.entry(edge.kind).or_insert(rank);
-                    }
-                    t.refs.sort_by_key(|edge| order[&edge.kind]);
-                } else {
-                    t.refs.sort_by_key(|edge| edge.kind);
-                }
-                for group in t.refs.chunk_by(|a, b| a.kind == b.kind) {
-                    let pos = out.start(&group[0].kind);
-                    for edge in group {
-                        out.u32(edge.target);
-                    }
-                    out.end(pos);
-                }
-                out.end(tref);
-            }
+            write_references(&mut out, &mut t.refs, ids.is_some());
             out.0.extend_from_slice(&t.media.0);
             out.end(trak);
         }
@@ -571,4 +549,34 @@ impl SequenceMuxer {
         }
         Ok(out.0)
     }
+}
+
+pub(super) fn write_references(
+    out: &mut Writer,
+    refs: &mut [SequenceReference],
+    insertion_order: bool,
+) {
+    if refs.is_empty() {
+        return;
+    }
+    let tref = out.start(b"tref");
+    if insertion_order {
+        // Box_tref groups by first use. Target order and duplicates matter.
+        let mut order = std::collections::BTreeMap::new();
+        for edge in refs.iter() {
+            let rank = order.len();
+            order.entry(edge.kind).or_insert(rank);
+        }
+        refs.sort_by_key(|edge| order[&edge.kind]);
+    } else {
+        refs.sort_by_key(|edge| edge.kind);
+    }
+    for group in refs.chunk_by(|a, b| a.kind == b.kind) {
+        let pos = out.start(&group[0].kind);
+        for edge in group {
+            out.u32(edge.target);
+        }
+        out.end(pos);
+    }
+    out.end(tref);
 }
