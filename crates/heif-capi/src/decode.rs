@@ -39,6 +39,8 @@ pub(super) struct Info {
     mixed_grid: bool,
     pub tile_alpha: bool,
     pub irregular_grid: bool,
+    pub grid_signal: Option<heif_core::Nclx>,
+    pub grid_profiles_differ: bool,
     pub invalid_derivation: bool,
 }
 
@@ -78,6 +80,8 @@ impl Info {
             mixed_grid: false,
             tile_alpha: false,
             irregular_grid: false,
+            grid_signal: None,
+            grid_profiles_differ: false,
             invalid_derivation: false,
         }
     }
@@ -145,6 +149,7 @@ macro_rules! codec_error {
                     Unsupported(
                         "mixed grid formats" | "mixed grid formats after tile transform",
                     ) => Self::MixedGrid,
+                    Unsupported("mixed grid color signals") => Self::GridSignals,
                     Unsupported(_) | BackendUnavailable(_) => Self::UnsupportedFeature,
                     Invalid("unknown primaries") => Self::Signal(133),
                     Invalid("unknown transfer") => Self::Signal(134),
@@ -322,6 +327,22 @@ fn overlay_format(canvas: &OverlayImage<'_>) -> Result<(Codec, i32, i32, i32), F
     Ok((codec, luma, luma, 3))
 }
 
+// Grid warning metadata only. Do not decode an extra picture or fall
+// back to an arbitrary SPS if the stream can select several signals.
+fn tile_signal(item: &heif_core::PrimaryItem<'_>) -> Option<heif_core::Nclx> {
+    if &item.kind == b"av01" {
+        return heif_avif::sequence_signal(item);
+    }
+    let config = item.hevc_config?;
+    let entry = heif_core::HevcEntry::parse(config).ok()?;
+    let mut sets = entry.config_nals().iter().filter(|u| u[0] >> 1 == 33);
+    let sps = sets.next()?;
+    if sets.next().is_some() {
+        return None;
+    }
+    heif_core::HevcSps::video_signal(&sps[2..], config[16] & 3, config[17] & 7).ok()?
+}
+
 fn resolve(index: &ImageIndex<'_>, id: u32) -> Result<Info, Failure> {
     let mut info = match describe(index, id) {
         Ok(info) => info,
@@ -406,6 +427,8 @@ pub(super) fn describe(index: &ImageIndex<'_>, id: u32) -> Result<Info, Failure>
     let mut identity = false;
     let mut mixed_grid = false;
     let mut irregular_grid = false;
+    let mut grid_signal = None;
+    let mut grid_profiles_differ = false;
     let (stored, display, format, alpha) = match &kind {
         b"tili" => {
             let layout = index.tiled_layout(id)?;
@@ -472,6 +495,11 @@ pub(super) fn describe(index: &ImageIndex<'_>, id: u32) -> Result<Info, Failure>
             };
             identity = grid.color.is_some_and(|c| c.matrix == 0);
             let first = grid.tiles.first().ok_or(Failure::Invalid)?;
+            profile = grid.color;
+            grid_profiles_differ = grid.tiles.iter().any(|t| t.color != first.color);
+            if grid.color.is_some() {
+                grid_signal = first.color.or_else(|| tile_signal(first));
+            }
             // Alpha grid validation can fail before the color decoder obtains
             // the tile layout. Preserve libheif's more specific diagnostic.
             if grid.has_alpha && &first.kind == b"av01" {
@@ -540,6 +568,8 @@ pub(super) fn describe(index: &ImageIndex<'_>, id: u32) -> Result<Info, Failure>
         mixed_grid,
         tile_alpha: &kind == b"grid" && alpha && alpha_id.is_none(),
         irregular_grid,
+        grid_signal,
+        grid_profiles_differ,
         invalid_derivation: false,
         preferred,
         overlay,

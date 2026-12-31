@@ -16,3 +16,6 @@ cc -std=c11 -O2 -Wall -Wextra -Werror -Wno-unused-function -I"$1/include" \
 cc -Wall -Wextra -Werror -I"$3/source/include" "$src/../p192_avif.c" "$3/build/libavif.a" \
     -ldav1d -pthread -lm -o "$P235_WORK/avif"
 python3 "$src/branded.py"
+cc -std=c11 -O2 -Wall -Wextra -Werror -Wno-unused-function -I"$1/include" \
+    "$src/signal.c" -L"$P235_REF" -Wl,-rpath-link,"$P235_REF:$LD_LIBRARY_PATH" -lheif -ldl -o "$P235_WORK/signal"
+python3 "$src/profiles.py"

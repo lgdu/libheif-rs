@@ -118,8 +118,8 @@ pub use heif_core::{
     ContentLightLevel, DecoderBackend, DecoderInfo, HdrMetadata, IsoPresentation, IsoRendition,
     IsoRenditionProperties, MasteringDisplayColourVolume,
 };
-pub use native::dav1d_api_version;
 pub use native::sequence::{SequenceCursor, SequenceDecoder, SequenceFrame, SequenceOptions};
+pub use native::{dav1d_api_version, sequence_signal};
 #[cfg(feature = "encode")]
 mod parameters;
 #[path = "../../native/rgba.rs"]

@@ -2,7 +2,7 @@
 //! Progressive 4:2:0 sampling sites. Parsing the extra part of the SPS
 //! is opt-in, independent of the geometry check performed on every decode.
 use super::{Bits, HevcSps, Invalid, Limit, Result, Unsupported};
-use crate::{HevcEntry, PrimaryItem};
+use crate::{HevcEntry, Nclx, PrimaryItem};
 
 /// H.273 4:2:0 chroma sample locations relative to the first luma sample
 /// of each 2×2 block. Applies to the stored raster before display transforms.
@@ -101,11 +101,28 @@ impl HevcSps {
     /// Read the explicit VUI location in a single 4:2:0 SPS. As for
     /// [Self::parse], exclude the two-byte NAL header, retain escape bytes.
     pub fn chroma_location(payload: &[u8], depth_minus_8: u8) -> Result<Option<ChromaLocation>> {
+        match Self::vui(payload, 1, depth_minus_8)? {
+            Some(mut bits) => bits.vui_location(),
+            None => Ok(None),
+        }
+    }
+
+    /// Read HEVC video_signal_type, before any container profile is applied.
+    /// The input is a single SPS without its NAL header, as in [Self::parse].
+    /// Unspecified primaries, transfer and matrix use code point 2.
+    pub fn video_signal(payload: &[u8], chroma_id: u8, depth_minus_8: u8) -> Result<Option<Nclx>> {
+        match Self::vui(payload, chroma_id, depth_minus_8)? {
+            Some(mut bits) => bits.vui_signal(),
+            None => Ok(None),
+        }
+    }
+
+    fn vui(payload: &[u8], chroma_id: u8, depth_minus_8: u8) -> Result<Option<Bits<'_>>> {
         let mut bits = Bits {
             src: payload,
             ..Bits::default()
         };
-        Self::prefix(&mut bits, 1, depth_minus_8)?;
+        Self::prefix(&mut bits, chroma_id, depth_minus_8)?;
         let layers = (payload[0] >> 1) & 7;
         let poc = bits.ue()?;
         if poc > 12 {
@@ -142,7 +159,7 @@ impl HevcSps {
         if bits.read(1)? == 0 {
             return Ok(None);
         }
-        bits.vui_location()
+        Ok(Some(bits))
     }
 }
 
@@ -204,19 +221,37 @@ impl Bits<'_> {
         Ok(())
     }
 
-    fn vui_location(&mut self) -> Result<Option<ChromaLocation>> {
+    fn vui_signal(&mut self) -> Result<Option<Nclx>> {
         if self.read(1)? != 0 && self.read(8)? == 255 {
             self.read(32)?;
         }
         if self.read(1)? != 0 {
             self.read(1)?;
         }
-        if self.read(1)? != 0 {
-            self.read(4)?;
-            if self.read(1)? != 0 {
-                self.read(24)?;
-            }
+        if self.read(1)? == 0 {
+            return Ok(None);
         }
+        self.read(3)?;
+        let full_range = self.read(1)? != 0;
+        let (primaries, transfer, matrix) = if self.read(1)? == 0 {
+            (2, 2, 2)
+        } else {
+            (
+                self.read(8)? as u16,
+                self.read(8)? as u16,
+                self.read(8)? as u16,
+            )
+        };
+        Ok(Some(Nclx {
+            primaries,
+            transfer,
+            matrix,
+            full_range,
+        }))
+    }
+
+    fn vui_location(&mut self) -> Result<Option<ChromaLocation>> {
+        self.vui_signal()?;
         if self.read(1)? == 0 {
             return Ok(None);
         }

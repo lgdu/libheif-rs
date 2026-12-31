@@ -206,7 +206,7 @@ pub(crate) fn assemble_using(
     timing: Option<&mut Timing>,
     decode: impl Fn(usize, Option<&mut Timing>) -> Result<PlanarImage> + Sync,
 ) -> Result<PlanarImage> {
-    assemble_with_progress(grid, threads, timing, Progress::Serial(None), decode)
+    assemble_with_progress(grid, threads, timing, Progress::Serial(None), None, decode)
 }
 
 pub(crate) fn assemble_with_progress(
@@ -214,6 +214,7 @@ pub(crate) fn assemble_with_progress(
     threads: u32,
     timing: Option<&mut Timing>,
     progress: Progress<'_>,
+    libheif: Option<heif_pixels::ItemPlaneOptions>,
     decode: impl Fn(usize, Option<&mut Timing>) -> Result<PlanarImage> + Sync,
 ) -> Result<PlanarImage> {
     if grid.has_alpha {
@@ -231,21 +232,51 @@ pub(crate) fn assemble_with_progress(
         .max()
         .unwrap_or(1)
         .max(1);
-    let first = assemble_tiles(
+    // In the C API a grid copies native samples before applying the
+    // canvas profile. Inherit the first contributing tile's signal in
+    // dimg order, even if another worker finished first. Native Rust
+    // callers continue to require an unambiguous, uniform colour space.
+    let first_signal = Mutex::new(None::<(usize, Nclx)>);
+    let mut first = assemble_tiles(
         (width, height),
         (grid.columns, grid.rows),
         (tw, th),
         (largest, threads),
         timing,
         progress,
-        decode,
+        |i, t| {
+            let mut tile = decode(i, t)?;
+            if libheif.is_some() {
+                let mut saved = first_signal.lock().map_err(|_| Invalid("grid signal"))?;
+                if saved.is_none_or(|(j, _)| i < j) {
+                    *saved = Some((i, tile.source_color));
+                }
+                // Only the label is normalized during the byte copy.
+                // Conversion and chroma expansion have already taken place.
+                tile.source_color = heif_pixels::ENCODE_COLOR;
+            }
+            Ok(tile)
+        },
     )?;
+    let mut profile = grid.color;
+    if let Some(options) = libheif {
+        let (_, signal) = first_signal
+            .into_inner()
+            .map_err(|_| Invalid("grid signal"))?
+            .ok_or(Invalid("grid cancelled"))?;
+        first.source_color = signal;
+        if options.autocorrect && signal.full_range {
+            if let Some(c) = &mut profile {
+                c.full_range = true;
+            }
+        }
+    }
     transform(
         first,
         &grid.orientation,
         grid.clean_aperture,
         grid.crop_index,
-        grid.color,
+        profile,
     )
 }
 

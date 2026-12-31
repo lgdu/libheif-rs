@@ -164,7 +164,15 @@ fn visit<T>(
                     .map_err(Container)?
                     .is_some_and(|a| index.item(a).is_some_and(|i| &i.kind == b"grid")))
     {
-        grid_pair(&index, id, threads, options, progress, observed)?
+        grid_pair(
+            &index,
+            id,
+            threads,
+            options,
+            progress,
+            observed,
+            observer.is_some(),
+        )?
     } else if matches!(&kind, b"grid" | b"iden") {
         let graph = if observer.is_some() {
             index.selected_derived_image(id)
@@ -388,9 +396,20 @@ fn grid_pair(
     options: ItemPlaneOptions,
     mut progress: Observer<'_>,
     observed: Option<Observed<'_>>,
+    libheif: bool,
 ) -> Result<(PlanarImage, Option<PlanarImage>, bool)> {
     let process = !options.ignore_transformations;
-    let mut grid = index.selected_grid(id).map_err(Container)?;
+    let mut grid = if libheif
+        && id == index.primary_id()
+        && index.item(id).is_some_and(|i| &i.kind == b"grid")
+    {
+        // Ordinary C image reads allow conflicting tile colr. The ISO
+        // gain-map visitor still requires identical AV1 configurations.
+        index.grid()
+    } else {
+        index.selected_grid(id)
+    }
+    .map_err(Container)?;
     // A standalone AVIF alpha Grid may reference exactly the same colour
     // tiles as its master. Its single pixi channel describes coverage, not
     // the coded plane count. Preserve the decoded colour on direct access.
@@ -444,7 +463,7 @@ fn grid_pair(
         } else {
             Progress::Serial(None)
         };
-        render_grid(grid, threads, options, observer)
+        render_grid(grid, threads, options, observer, libheif)
     };
     let color = render(&grid)?;
     let alpha = if let Some((a, shared)) = mask {
@@ -453,7 +472,7 @@ fn grid_pair(
         // colour child has its own Alpha. Only an independent Alpha Grid
         // should begin a second sequence of C callbacks and cancel polls.
         let plane = if observed.is_some() && a.id == grid.id {
-            render_grid(&a, threads, options, Progress::Serial(None))?
+            render_grid(&a, threads, options, Progress::Serial(None), libheif)?
         } else {
             render(&a)?
         };
@@ -475,34 +494,42 @@ fn render_grid(
     threads: u32,
     options: ItemPlaneOptions,
     observer: Progress<'_>,
+    libheif: bool,
 ) -> Result<PlanarImage> {
     let process = !options.ignore_transformations;
     let (w, h) = grid.tile_dimensions().map_err(Container)?;
-    planar::assemble_with_progress(grid, threads, None, observer, |i, _| {
-        if !options.autocorrect && !options.strict && process {
-            return planar::child(grid, i, None);
-        }
-        let (ops, crop) = if process {
-            (grid.tile_orientation(i), grid.tile_crop_index(i))
-        } else {
-            (&[][..], 0)
-        };
-        let image = decode_child(&grid.tiles[i], 1, ops, crop, options, None)?;
-        if process || (image.width, image.height) == (w, h) {
-            return Ok(image);
-        }
-        // Drop only trailing padding that would overlap the next
-        // tile. Never use an untransformed tile to fill a larger slot.
-        let right = image
-            .width
-            .checked_sub(w)
-            .ok_or(Invalid("raw tile width"))?;
-        let bottom = image
-            .height
-            .checked_sub(h)
-            .ok_or(Invalid("raw tile height"))?;
-        Ok(image.crop(0, right, 0, bottom)?)
-    })
+    planar::assemble_with_progress(
+        grid,
+        threads,
+        None,
+        observer,
+        libheif.then_some(options),
+        |i, _| {
+            if !options.autocorrect && !options.strict && process {
+                return planar::child(grid, i, None);
+            }
+            let (ops, crop) = if process {
+                (grid.tile_orientation(i), grid.tile_crop_index(i))
+            } else {
+                (&[][..], 0)
+            };
+            let image = decode_child(&grid.tiles[i], 1, ops, crop, options, None)?;
+            if process || (image.width, image.height) == (w, h) {
+                return Ok(image);
+            }
+            // Drop only trailing padding that would overlap the next
+            // tile. Never use an untransformed tile to fill a larger slot.
+            let right = image
+                .width
+                .checked_sub(w)
+                .ok_or(Invalid("raw tile width"))?;
+            let bottom = image
+                .height
+                .checked_sub(h)
+                .ok_or(Invalid("raw tile height"))?;
+            Ok(image.crop(0, right, 0, bottom)?)
+        },
+    )
 }
 
 /// Decode the stored extent of one item without attaching its auxiliary.
@@ -537,7 +564,7 @@ pub fn decode_tile_canvas(
         } else {
             Progress::Serial(None)
         };
-        return render_grid(&grid, threads, options, progress);
+        return render_grid(&grid, threads, options, progress, true);
     }
     let expected = if cfg!(heif_av1) { b"av01" } else { b"hvc1" };
     if &kind != expected {

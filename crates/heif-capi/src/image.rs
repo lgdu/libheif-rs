@@ -280,6 +280,7 @@ fn decode_image(
     // colour signal before colr overrides it. Keep direct Grid rendering.
     if !h.info.coded
         && !h.info.tile_alpha
+        && !h.info.grid_profiles_differ
         && h.info.primary
         && colorspace == RGB
         && matches!(chroma, RGB8 | RGBA8)
@@ -292,13 +293,17 @@ fn decode_image(
         && !o.passthrough
     {
         let alpha = chroma == RGBA8;
-        let pixels = if o.strict {
-            let Some(rgb) = decode::strict_grid(data, &h.info, o.grid_threads)? else {
-                return decode::planes(data, &h.info, colorspace, chroma, o, threads);
-            };
-            rgb
+        let direct = if o.strict {
+            decode::strict_grid(data, &h.info, o.grid_threads)
         } else {
-            decode::rgb(data, &h.info, alpha, threads)?
+            decode::rgb(data, &h.info, alpha, threads).map(Some)
+        };
+        let pixels = match direct {
+            Ok(Some(pixels)) => pixels,
+            Ok(None) | Err(Failure::GridSignals) => {
+                return decode::planes(data, &h.info, colorspace, chroma, o, threads);
+            }
+            Err(e) => return Err(e),
         };
         return Ok(packed(
             chroma,

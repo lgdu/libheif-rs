@@ -236,7 +236,8 @@ static void decode(heif_context *c, unsigned id, int argc, char **argv) {
     printf(",%d.%d,", space, chroma);
     heif_decoding_options *o = heif_decoding_options_alloc();
     assert(o && argc >= 9);
-    o->strict_decoding = atoi(argv[5]);
+    o->strict_decoding = atoi(argv[5]) & 1;
+    o->autocorrect_broken_input = (atoi(argv[5]) >> 1) & 1;
     o->ignore_transformations = atoi(argv[6]);
     o->num_codec_threads = 1;
     heif_image *img = NULL;

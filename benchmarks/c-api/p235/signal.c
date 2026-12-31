@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
 #include "pictures.h"
 
-static void write_sample(const char *codec, const char *path, int mono, int value) {
+static void write_sample(const char *codec, const char *path, int mono, int value, char **cicp) {
     heif_context *c = heif_context_alloc();
     heif_encoder *e = encoder(c, codec);
     heif_image *img = raster(64, 64, mono ? heif_chroma_monochrome : heif_chroma_420, 10, 0, 1);
@@ -11,6 +11,12 @@ static void write_sample(const char *codec, const char *path, int mono, int valu
     p->transfer_characteristics = (heif_transfer_characteristics)13;
     p->matrix_coefficients = (heif_matrix_coefficients)6;
     p->full_range_flag = !mono || value;
+    if (cicp) {
+        p->color_primaries = (heif_color_primaries)atoi(cicp[0]);
+        p->transfer_characteristics = (heif_transfer_characteristics)atoi(cicp[1]);
+        p->matrix_coefficients = (heif_matrix_coefficients)atoi(cicp[2]);
+        p->full_range_flag = atoi(cicp[3]);
+    }
     OK(heif_image_set_nclx_color_profile(img, p));
     o->output_nclx_profile = p;
     for (int k = 0; k < (mono ? 1 : 3); ++k) {
@@ -26,7 +32,7 @@ static void write_sample(const char *codec, const char *path, int mono, int valu
                 memcpy(base + y * stride + 2 * x, &v, 2);
             }
     }
-    if (!mono) {
+    if (!mono && !cicp) {
         OK(heif_image_set_chroma_location(img, value));
         assert(heif_image_has_chroma_location(img) && heif_image_get_chroma_location(img) == value);
     }
@@ -49,6 +55,7 @@ static void profile(const heif_color_profile_nclx *p, heif_error e) {
 }
 static void inspect(const char *path, int space, int chroma, int passthrough) {
     heif_context *c = heif_context_alloc();
+    heif_context_set_max_decoding_threads(c, 0);
     OK(heif_context_read_from_file(c, path, NULL));
     heif_image_handle *h = NULL;
     OK(heif_context_get_primary_image_handle(c, &h));
@@ -96,12 +103,12 @@ static void inspect(const char *path, int space, int chroma, int passthrough) {
 }
 
 int main(int argc, char **argv) {
-    assert(argc == 6 || argc == 7);
+    assert(argc == 6 || argc == 7 || argc == 10);
     init(argv[1]);
     if (!strcmp(argv[2], "read")) {
         assert(argc == 7);
         inspect(argv[3], atoi(argv[4]), atoi(argv[5]), atoi(argv[6]));
     } else
-        write_sample(argv[2], argv[3], atoi(argv[4]), atoi(argv[5]));
+        write_sample(argv[2], argv[3], atoi(argv[4]), atoi(argv[5]), argc == 10 ? argv + 6 : NULL);
     heif_deinit();
 }

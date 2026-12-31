@@ -7,6 +7,33 @@ use heif_pixels::{Format, PixelError, PlaneView};
 use std::ffi::{c_int, c_void};
 use std::panic::{self, AssertUnwindSafe};
 
+/// Inspect an AV1 sequence header without decoding a picture. Headers in
+/// the coded item supersede the copy in the configuration record.
+#[doc(hidden)]
+pub fn sequence_signal(item: &PrimaryItem<'_>) -> Option<Nclx> {
+    unsafe extern "C" {
+        fn heif_rs_av1_signal(src: *const u8, len: usize, result: *mut u16) -> c_int;
+    }
+    let config = item.av1_config?.get(4..)?;
+    for data in [item.data.as_ref(), config] {
+        if data.is_empty() {
+            continue;
+        }
+        let mut v = [0; 4];
+        // SAFETY: both slices live until the synchronous metadata parse
+        // returns. The bridge writes four u16 values on success only.
+        if unsafe { heif_rs_av1_signal(data.as_ptr(), data.len(), v.as_mut_ptr()) } != 0 {
+            return Some(Nclx {
+                primaries: v[0],
+                transfer: v[1],
+                matrix: v[2],
+                full_range: v[3] != 0,
+            });
+        }
+    }
+    None
+}
+
 #[repr(C)]
 #[derive(Default)]
 pub struct Timing {

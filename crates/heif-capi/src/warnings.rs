@@ -91,7 +91,12 @@ pub(super) fn collect(h: &Handle, o: &Settings) -> Result<Vec<Warning>, Error> {
         list.try_reserve_exact(grid).map_err(|_| ALLOCATION)?;
         list.resize(grid, Warning::plugin(12, 0));
     }
-    let Some(mut signal) = *o.color_signal.lock().map_err(|_| Failure::Decode)? else {
+    let Some(mut signal) = o
+        .color_signal
+        .lock()
+        .map_err(|_| Failure::Decode)?
+        .or(h.info.grid_signal)
+    else {
         return Ok(list);
     };
     // Both plugins use the NCLX setters, which reset reserved values to 2.

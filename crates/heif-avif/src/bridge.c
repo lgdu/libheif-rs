@@ -29,6 +29,17 @@ static void borrowed(const uint8_t *data, void *cookie) {
     (void)cookie;
 }
 
+// Return only sequence metadata. No decoder or picture allocation.
+int heif_rs_av1_signal(const uint8_t *bytes, size_t size, uint16_t out[4]) {
+    Dav1dSequenceHeader seq;
+    if (dav1d_parse_sequence_header(&seq, bytes, size)) return 0;
+    out[0] = seq.pri;
+    out[1] = seq.trc;
+    out[2] = seq.mtrx;
+    out[3] = seq.color_range;
+    return 1;
+}
+
 // Read the actual operating point. Alternative encoders can emit a full
 // header even for a still, with timing or decoder-model fields before it.
 int heif_rs_av1_encoder_config(const uint8_t *bytes, size_t size, unsigned width,
