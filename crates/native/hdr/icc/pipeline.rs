@@ -39,12 +39,19 @@ impl Curves {
         std::array::from_fn(|i| self.0[i].linear(v[i]))
     }
 
-    // Wide-gamut colors, notably BT.2020 yellow, can have Lab b* > 127.
-    // For an analytical B shaper retain that value until the affine stage.
-    // A sampled curve has no definition beyond its end knots.
-    fn before_matrix(&self, pcs: [f64; 3]) -> [f64; 3] {
+    // The affine stage may leave the unit interval on either side. In
+    // particular D50-adapted red can have negative Z and wide-gamut yellow
+    // can have Lab b* > 127. Pass signed components through identity B
+    // curves, in both directions. A sampled curve ends at its last knot.
+    fn apply_pcs(&self, pcs: [f64; 3]) -> [f64; 3] {
         std::array::from_fn(|i| {
             let curve = &self.0[i];
+            if matches!(
+                curve,
+                Curve::Linear | Curve::Gamma(1.) | Curve::Parametric(0, [1., ..])
+            ) {
+                return pcs[i];
+            }
             if !matches!(curve, Curve::Samples(_)) {
                 let y = curve.evaluate(pcs[i].max(0.));
                 if y.is_finite() && y <= f64::from(f32::MAX) {
@@ -241,7 +248,7 @@ impl Pipeline {
         if let Some((m, matrix)) = &self.middle {
             v = matrix.apply(m.apply(v));
         }
-        let xyz = self.pcs_to_xyz(self.pcs.apply(v));
+        let xyz = self.pcs_to_xyz(self.pcs.apply_pcs(v));
         if self.perceptual_black {
             decode_reference_black(xyz)
         } else {
@@ -296,7 +303,7 @@ impl Pipeline {
             xyz.map(|v| v * (32768. / 65535.))
         };
         let mut v = if let Some((m, matrix)) = &self.middle {
-            m.apply(matrix.apply(self.pcs.before_matrix(pcs)))
+            m.apply(matrix.apply(self.pcs.apply_pcs(pcs)))
         } else {
             self.pcs.apply(pcs)
         };

@@ -78,3 +78,16 @@ def transform(
         close(src)
         if output:
             close(output)
+
+
+XYZ_FLT = 1 << 22 | 9 << 16 | 3 << 3 | 4
+
+
+def xyz_profile():
+    create = use("CreateXYZProfile", Ptr)
+    p = create()
+    check(p)
+    try:
+        return as_bytes(p)
+    finally:
+        close(p)

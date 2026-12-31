@@ -59,7 +59,7 @@ impl<'a> Signal<'a> {
 impl Conversion<'_> {
     // Alpha multiplication in a prem item happened in the encoded domain.
     // Undo it before applying the transfer curve, then associate in linear RGB.
-    pub(crate) fn map(&self, codes: [f64; 3], a: f64, prem: bool) -> [f32; 4] {
+    pub(crate) fn map(&self, codes: [f64; 3], a: f64, prem: bool) -> [f64; 4] {
         if a == 0. {
             return [0.; 4];
         }
@@ -70,13 +70,22 @@ impl Conversion<'_> {
         };
         let rgb = match &self.input {
             Input::Curves(curves) => std::array::from_fn(|i| curves[i].linear(rgb[i])),
-            Input::Lut(lut) => lut.linear_bt2020(rgb.map(|x| (x * 65535.).round() as u16)),
+            Input::Lut(lut) => lut.linear_bt2020(rgb.map(|x| {
+                // A premultiplied sample is the ratio of two normalized
+                // integer codes. Their divisions and this scale can land
+                // just below a mathematical half (e.g. 65/78 * 65535).
+                // Four ulps are smaller than the distance of any non-tie
+                // to half a code at the supported input depths.
+                let scaled = x * 65535.;
+                let tolerance = if prem { 4. * f64::EPSILON * scaled } else { 0. };
+                (scaled + tolerance).round() as u16
+            })),
             Input::Transfer(transfer) => linearize(*transfer, rgb),
         };
         let [r, g, b] = self.matrix.map_or(rgb, |m| {
             m.1.map(|[x, y, z]| x * rgb[0] + y * rgb[1] + z * rgb[2])
         });
-        [(r * a) as f32, (g * a) as f32, (b * a) as f32, a as f32]
+        [r * a, g * a, b * a, a]
     }
 }
 

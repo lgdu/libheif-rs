@@ -126,6 +126,13 @@ impl<'a> IccTarget<'a> {
         ))
     }
 
+    // Convert signed, unquantized linear light. The profile connection
+    // matrix only depends on the selected working space, not the pixel.
+    pub(crate) fn bt2020_encoder(&self) -> impl Fn([f64; 3]) -> [u16; 3] + '_ {
+        let to_d50 = inverse(FROM_D50).expect("BT.2020 to PCS matrix");
+        move |rgb| self.encode(transform(to_d50, rgb))
+    }
+
     fn encode(&self, xyz: [f64; 3]) -> [u16; 3] {
         let xyz = std::array::from_fn(|i| xyz[i] * self.1[i]);
         let device = match &self.0 {
@@ -167,7 +174,7 @@ impl HdrImage {
             .try_reserve_exact(self.rgb16_le.len() / 2)
             .map_err(|_| Limit)?;
         let matrix = Matrix::between(source, HdrPrimaries::Bt2020);
-        let to_d50 = inverse(FROM_D50).expect("BT.2020 to PCS matrix");
+        let encode = target.bt2020_encoder();
         for p in self.rgb16_le.chunks_exact(6) {
             let rgb =
                 [0, 2, 4].map(|i| f64::from(u16::from_le_bytes([p[i], p[i + 1]])) * peak / 65535.);
@@ -178,7 +185,7 @@ impl HdrImage {
                 let scale = (1. + y / (peak * peak)) / (1. + y);
                 linear = linear.map(|x| x * scale);
             }
-            result.extend(target.encode(transform(to_d50, linear)));
+            result.extend(encode(linear));
         }
         Ok(result)
     }
