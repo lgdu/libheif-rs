@@ -260,6 +260,24 @@ fn select_inner<'a, E: SampleEntry<'a>>(
     legacy: Option<u32>,
     mode: Mode,
 ) -> Result<VisualTrack<'a, E>> {
+    select_source(movie, requested, legacy, mode, None)
+}
+
+pub(super) fn reader<'a>(
+    movie: &SequenceMovie<'a>,
+    id: u32,
+    index: &super::ReaderPacketIndex,
+) -> Result<super::MixedTrack<'a>> {
+    select_source(movie, Some(id), None, Mode::Media, Some(index))
+}
+
+fn select_source<'a, E: SampleEntry<'a>>(
+    movie: &SequenceMovie<'a>,
+    requested: Option<u32>,
+    legacy: Option<u32>,
+    mode: Mode,
+    source: Option<&super::ReaderPacketIndex>,
+) -> Result<VisualTrack<'a, E>> {
     let selected = if let Some(id) = requested {
         movie.track(id).ok_or(Error::Missing("track ID"))?
     } else {
@@ -340,7 +358,10 @@ fn select_inner<'a, E: SampleEntry<'a>>(
         {
             return Err(Error::Unsupported("non-monochrome auxiliary track"));
         }
-        let (samples, composition) = movie.sample_index(t, 0, true)?;
+        let (samples, composition) = match source {
+            Some(index) => index.samples(t)?,
+            None => movie.sample_index(t, 0, true)?,
+        };
         let stsd_count = desc.len();
         let mut runs = super::hevc::Runs::default();
         let initial = runs.select(&mut desc, &samples[0], (width, height))?;
@@ -401,6 +422,7 @@ fn select_inner<'a, E: SampleEntry<'a>>(
             thumbnail: None,
             audio_ids: Vec::new(),
             source_file: movie.file,
+            reader: None,
         });
     }
     let mut picture = color.ok_or(Error::Missing("picture track"))?;

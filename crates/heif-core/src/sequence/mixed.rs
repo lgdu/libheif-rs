@@ -281,6 +281,10 @@ impl<'a> MixedTrack<'a> {
         let range = self
             .description_range(index)
             .ok_or(Error::Invalid("sample index"))?;
+        let reader = self
+            .reader
+            .as_ref()
+            .map(|(r, base)| (r.clone(), base + range.start));
         // The common single-description case already has exactly the
         // decoder's sample numbers and zero-based clock. Keep one immutable
         // index even while a decoder retains the outer presentation.
@@ -353,6 +357,7 @@ impl<'a> MixedTrack<'a> {
             thumbnail: None,
             audio_ids: Vec::new(),
             source_file: self.source_file,
+            reader,
         })
     }
 }

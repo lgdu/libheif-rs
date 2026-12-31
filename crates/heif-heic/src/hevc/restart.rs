@@ -5,10 +5,12 @@ use heif_core::HeicTrack;
 /// A sync flag alone is insufficient. Validate the entire access unit
 /// before choosing it as a restart. The decoder validates the actual output.
 pub(crate) fn can_start(track: &HeicTrack<'_>, index: usize) -> Result<bool> {
-    let sample = &track.samples()[index];
+    let sample = track
+        .packet_data(index)
+        .map_err(super::DecodeError::Container)?;
     let mut valid = false;
     submit_sample(
-        sample.bytes,
+        &sample,
         track.sample_entry(index).unwrap().nal_length_size,
         false,
         |nal| {

@@ -416,7 +416,7 @@ impl Context {
 
     pub(crate) fn track_reader(&self) -> Option<Arc<Stream>> {
         match &self.doc.as_ref()?.input {
-            Input::Stream(s) if s.movie.is_some() => Some(Arc::clone(s)),
+            Input::Stream(s) if s.movie.is_some() || s.coded.is_some() => Some(Arc::clone(s)),
             _ => None,
         }
     }
@@ -424,6 +424,7 @@ impl Context {
     pub(crate) fn track_input(&self) -> Arc<Vec<u8>> {
         match self.doc.as_ref().map(|doc| &doc.input) {
             Some(Input::Movie(data)) => Arc::clone(data),
+            Some(Input::Stream(s)) if s.coded.is_some() => s.header(),
             // Preserve snapshot semantics for borrowed and callback input.
             _ => Arc::new(self.bytes().to_vec()),
         }
@@ -541,7 +542,11 @@ impl Context {
                 heif_core::SequenceMovie::parse_with_limits(input.bytes(), limits)
                     .map_err(Failure::from)?,
             )
-        } else if has_movie && !still && input.bytes().get(8..12) == Some(b"msf1") {
+        } else if has_movie
+            && !still
+            && (input.bytes().get(8..12) == Some(b"msf1")
+                || matches!(&input, Input::Stream(s) if s.coded.is_some()))
+        {
             Some(
                 heif_core::SequenceMovie::parse_for_libheif(input.bytes())
                     .map_err(Failure::from)?,
@@ -568,7 +573,14 @@ impl Context {
         if parsed.is_some() || tables.is_some() {
             let mut movie = settings.movie();
             if let Some(parsed) = parsed.as_ref() {
-                movie.load(parsed)?;
+                let index = match &input {
+                    Input::Stream(s) => s.coded.as_ref(),
+                    _ => None,
+                };
+                if let Some(v) = index {
+                    movie._reader_index = Some(self.limits.retain(v.allocated_bytes())?);
+                }
+                movie.load(parsed, index)?;
             }
             movie._tables = tables;
         }
@@ -792,7 +804,14 @@ unsafe extern "C" fn heif_context_read_from_reader(
         let ctx = unsafe { ctx.as_mut() }.ok_or(NULL)?;
         let limit = ctx.limits.input_limit() as u64;
         // SAFETY: reader is null or readable through its versioned prefix.
-        let stream = unsafe { Stream::open(reader, userdata, limit) }?;
+        let stream = unsafe {
+            Stream::open(
+                reader,
+                userdata,
+                limit,
+                ctx.limits.snapshot().max_sequence_frames,
+            )
+        }?;
         ctx.read(Input::Stream(Arc::new(stream)))
     })
 }

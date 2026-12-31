@@ -6,6 +6,9 @@ use super::{
     full, table_optional, table_required,
 };
 
+mod reader;
+pub use reader::{PacketData, PacketSource, ReaderPacketIndex};
+
 /// Physical samples in decode order, borrowing the immutable input file.
 /// Ordinary monotone tracks without composition offsets need fixed space.
 /// Simple fragments share their run table. Reordered, hybrid and other

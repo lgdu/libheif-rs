@@ -46,6 +46,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
     let bytes = enc.finish()?;
     let track = HeicTrack::parse(&bytes)?;
+    let mut layout = String::new();
     for (name, t) in [("color", &track), ("mask", track.alpha_track().unwrap())] {
         assert_eq!(t.frame_count(), 7);
         let mut order = String::new();
@@ -56,7 +57,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         assert_ne!(order, "0123456");
         println!("{order}");
         fs::write(root.join(name), t.samples()[0].bytes)?;
+        for s in t.samples() {
+            let off = s.bytes.as_ptr() as usize - bytes.as_ptr() as usize;
+            layout.push_str(&format!("{off} {} {}\n", s.bytes.len(), s.decode_duration));
+        }
     }
+    fs::write(root.join("layout"), layout)?;
     fs::write(root.join("movie.heics"), bytes)?;
     Ok(())
 }

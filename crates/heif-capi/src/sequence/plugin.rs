@@ -36,6 +36,7 @@ struct Active {
 
 struct Lane {
     chunks: Vec<usize>,
+    reader: Option<Arc<crate::reader::Stream>>,
     split: bool,
     plugins: Vec<Option<(usize, Selected)>>,
     active: Option<Active>,
@@ -49,6 +50,7 @@ impl Lane {
     unsafe fn new(
         movie: &SequenceMovie,
         t: &MixedTrack,
+        reader: Option<&Arc<crate::reader::Stream>>,
         options: *const Options,
     ) -> Result<Self, Error> {
         let track = movie.track(t.id).ok_or(BAD)?;
@@ -59,9 +61,14 @@ impl Lane {
                 unsafe { plugins::select_format(fmt as i32, options) }.map(|p| (fmt, p))
             }));
         }
-        let chunks = movie.sample_chunk_starts(t.id).map_err(Failure::from)?;
+        let chunks = if reader.is_some() {
+            Vec::new()
+        } else {
+            movie.sample_chunk_starts(t.id).map_err(Failure::from)?
+        };
         Ok(Self {
             plugins,
+            reader: reader.cloned(),
             chunks,
             split: t
                 .description_range(0)
@@ -196,10 +203,25 @@ impl Lane {
             {
                 return Err(Failure::Limit.into());
             }
-            let first = self.active.is_none() || self.chunks.binary_search(&index).is_ok();
+            // Read at submission time, including after a failed flush.
+            // The current ordinal advances only after a successful push.
+            let mut input = None;
+            let chunks = if let Some(reader) = &self.reader {
+                let map = reader.coded.as_ref().ok_or(BAD)?;
+                let (range, _) = map.packet(t.id, index).map_err(Failure::from)?;
+                let cost = settings.budget.as_ref().ok_or(BAD)?.retain(range.len())?;
+                let raw = reader.read_packet(range, range.len())?;
+                input = Some((raw, cost));
+                map.chunks(t.id).map_err(Failure::from)?
+            } else {
+                self.chunks.as_slice()
+            };
+            let first = self.active.is_none() || chunks.binary_search(&index).is_ok();
             let bytes = packet::assemble(
                 t.sample_entry(index).ok_or(BAD)?,
-                sample.bytes,
+                input
+                    .as_ref()
+                    .map_or(sample.bytes, |(raw, _)| raw.as_slice()),
                 (w, h),
                 first,
                 &limits,
@@ -261,14 +283,18 @@ impl Playback {
         // this owner and drop before _file. The allocation never moves.
         let bytes = unsafe { std::slice::from_raw_parts(file.as_ptr(), file.len()) };
         let movie = SequenceMovie::parse_for_libheif(bytes).map_err(Failure::from)?;
-        let track = movie.plugin_media_track(id).map_err(Failure::from)?;
+        let track = match t.reader.as_ref().and_then(|r| r.coded.as_ref()) {
+            Some(index) => index.timing_view(&movie, id),
+            None => movie.plugin_media_track(id),
+        }
+        .map_err(Failure::from)?;
         // SAFETY: Lane copies the selection, never retaining options.
         let (color, alpha) = unsafe {
             (
-                Lane::new(&movie, &track, opts)?,
+                Lane::new(&movie, &track, t.reader.as_ref(), opts)?,
                 track
                     .alpha_track()
-                    .map(|a| Lane::new(&movie, a, opts))
+                    .map(|a| Lane::new(&movie, a, t.reader.as_ref(), opts))
                     .transpose()?,
             )
         };

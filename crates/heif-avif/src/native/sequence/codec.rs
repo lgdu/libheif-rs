@@ -69,18 +69,21 @@ fn track_config(track: &AvifTrack<'_>, index: usize) -> Result<Av1Config, Decode
     {
         if matches!(profile_level & 31, 13 | 17 | 31) {
             let config = av1_config(&[0x81, profile_level, (flags & 0xf0) | 0x0c, 0], None)?;
-            let (_, bytes) = track.decoder_input(index).map_err(DecodeError::Container)?;
-            // SAFETY: dav1d parses the borrowed first temporal unit synchronously.
-            let confirmed = unsafe {
-                heif_rs_sequence_mono(
-                    bytes.as_ptr(),
-                    bytes.len(),
-                    width,
-                    height,
-                    config.profile.into(),
-                    config.format.bit_depth().into(),
-                )
-            };
+            let confirmed = track
+                .with_decoder_input(index, false, |_, bytes| {
+                    // SAFETY: dav1d parses the borrowed first temporal unit synchronously.
+                    unsafe {
+                        heif_rs_sequence_mono(
+                            bytes.as_ptr(),
+                            bytes.len(),
+                            width,
+                            height,
+                            config.profile.into(),
+                            config.format.bit_depth().into(),
+                        )
+                    }
+                })
+                .map_err(DecodeError::Container)?;
             if confirmed != 0 {
                 return Ok(config);
             }
@@ -207,24 +210,23 @@ impl Decoder {
     }
 
     fn send(&self, track: &AvifTrack<'_>, index: usize) -> Result<bool, DecodeError> {
-        let (prefix, bytes) = if index == self.start {
-            track.sync_decoder_input(index)
-        } else {
-            track.decoder_input(index)
-        }
-        .map_err(DecodeError::Container)?;
-        // SAFETY: the context is exclusively borrowed and the bridge copies
-        // the slices into a dav1d-owned packet before returning.
-        match unsafe {
-            heif_rs_sequence_send(
-                self.ctx.unwrap().as_ptr(),
-                prefix.as_ptr(),
-                prefix.len(),
-                bytes.as_ptr(),
-                bytes.len(),
-                index as i64,
-            )
-        } {
+        let status = track
+            .with_decoder_input(index, index == self.start, |prefix, bytes| {
+                // SAFETY: the context is exclusively borrowed and the bridge copies
+                // the slices into a dav1d-owned packet before returning.
+                unsafe {
+                    heif_rs_sequence_send(
+                        self.ctx.unwrap().as_ptr(),
+                        prefix.as_ptr(),
+                        prefix.len(),
+                        bytes.as_ptr(),
+                        bytes.len(),
+                        index as i64,
+                    )
+                }
+            })
+            .map_err(DecodeError::Container)?;
+        match status {
             0 => Ok(true),
             1 => Ok(false),
             _ => Err(DecodeError::Codec),
@@ -301,29 +303,32 @@ impl Decoder {
                 return Err(DecodeError::Limit);
             }
             self.work.check()?;
-            let (prefix, bytes) = if next == self.start {
-                track.sync_decoder_input(next)
-            } else {
-                track.decoder_input(next)
-            }
-            .map_err(DecodeError::Container)?;
-            let mut packet = Vec::new();
-            let data = if prefix.is_empty() {
-                bytes
-            } else {
-                let len = prefix
-                    .len()
-                    .checked_add(bytes.len())
-                    .filter(|n| *n <= 256 << 20)
-                    .ok_or(DecodeError::Limit)?;
-                packet
-                    .try_reserve_exact(len)
-                    .map_err(|_| DecodeError::Limit)?;
-                packet.extend_from_slice(prefix);
-                packet.extend_from_slice(bytes);
-                &packet
-            };
-            decoder.send_av1(data, next, self.expected)?;
+            track
+                .with_decoder_input(
+                    next,
+                    next == self.start,
+                    |prefix, bytes| -> Result<(), DecodeError> {
+                        let mut packet = Vec::new();
+                        let data = if prefix.is_empty() {
+                            bytes
+                        } else {
+                            let len = prefix
+                                .len()
+                                .checked_add(bytes.len())
+                                .filter(|n| *n <= 256 << 20)
+                                .ok_or(DecodeError::Limit)?;
+                            packet
+                                .try_reserve_exact(len)
+                                .map_err(|_| DecodeError::Limit)?;
+                            packet.extend_from_slice(prefix);
+                            packet.extend_from_slice(bytes);
+                            &packet
+                        };
+                        decoder.send_av1(data, next, self.expected)?;
+                        Ok(())
+                    },
+                )
+                .map_err(DecodeError::Container)??;
             self.pending += 1;
             self.work.submitted()?;
         }

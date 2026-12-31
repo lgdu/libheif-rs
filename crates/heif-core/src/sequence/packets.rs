@@ -31,6 +31,19 @@ pub(super) fn boundary(left: &[u8], right: &[u8]) -> Result<usize> {
     if right.first() != Some(&0x22) {
         return Ok(left.len());
     }
+    let split = tiled_pair(left)?;
+    let mut r = Reader(right);
+    while let Some(first) = r.0.first() {
+        match obu(&mut r)? {
+            (4, 1..) if *first == 0x22 => {}
+            (15, _) => {}
+            _ => return Err(Error::Unsupported("mixed frame continuation")),
+        }
+    }
+    Ok(split)
+}
+
+fn tiled_pair(left: &[u8]) -> Result<usize> {
     let mut r = Reader(left);
     let mut headers = 0;
     let mut tiles = 0;
@@ -53,18 +66,63 @@ pub(super) fn boundary(left: &[u8], right: &[u8]) -> Result<usize> {
     if headers != 2 || tiles == 0 {
         return Err(Error::Unsupported("incomplete tiled frame pair"));
     }
-    let mut r = Reader(right);
-    while let Some(first) = r.0.first() {
-        match obu(&mut r)? {
-            (4, 1..) if *first == 0x22 => {}
-            (15, _) => {}
-            _ => return Err(Error::Unsupported("mixed frame continuation")),
-        }
-    }
     Ok(split)
 }
 
 impl<'a> AvifTrack<'a> {
+    /// Keep callback-owned input alive only through the codec's copy.
+    /// Ordinary low-overhead AV1 requires one read. Fetch an adjacent
+    /// packet only for the two halves of a split tiled frame.
+    #[doc(hidden)]
+    pub fn with_decoder_input<T>(
+        &self,
+        index: usize,
+        restart: bool,
+        send: impl FnOnce(&[u8], &[u8]) -> T,
+    ) -> Result<T> {
+        if self.reader.is_none() {
+            let (prefix, bytes) = if restart {
+                self.sync_decoder_input(index)?
+            } else {
+                self.decoder_input(index)?
+            };
+            return Ok(send(prefix, bytes));
+        }
+        let range = self
+            .description_range(index)
+            .ok_or(Error::Invalid("sample index"))?;
+        let bytes = self.packet_data(index)?;
+        let prev;
+        let prefix = if index != range.start && bytes.first() == Some(&0x22) {
+            if restart {
+                return Err(Error::Unsupported("dependent sync sample"));
+            }
+            prev = self.packet_data(index - 1)?;
+            &prev[boundary(&prev, &bytes)?..]
+        } else if restart || index == range.start {
+            if index != range.start && !self.samples[index].is_sync {
+                return Err(Error::Unsupported("dependent sync sample"));
+            }
+            self.sample_entry(index)
+                .ok_or(Error::Missing("av1C"))?
+                .av1_config
+                .get(4..)
+                .ok_or(Error::Invalid("track av1C"))?
+        } else {
+            &[][..]
+        };
+        let end = if index + 1 < range.end && tiled_pair(&bytes).is_ok() {
+            let next = self.packet_data(index + 1)?;
+            boundary(&bytes, &next)?
+        } else {
+            bytes.len()
+        };
+        if prefix.len() > MAX_PACKET - end {
+            return Err(Error::Limit);
+        }
+        Ok(send(prefix, &bytes[..end]))
+    }
+
     /// AV1 input for a new decoder at a declared sync sample. Supply the
     /// sample description's config OBUs again. A tile continuation depends
     /// on an earlier sample, so the caller must restart further back.

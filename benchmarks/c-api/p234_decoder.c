@@ -10,6 +10,9 @@ static int api, movie, scratch, loose, fail_lane, fail_at, failed, opened, close
 static const char *order[2];
 static unsigned char prefix[2][4096];
 static size_t length[2];
+static unsigned armed, faults, watching;
+static void trace_input(int lane, const uint8_t *data, size_t n, uintptr_t user);
+static void trace_event(int lane, int what);
 
 typedef struct {
     int lane, index, drained;
@@ -60,12 +63,20 @@ static heif_error push(void *state, const void *data, size_t n, uintptr_t user) 
             }
         assert(d->lane >= 0);
     }
+    if (watching) {
+        assert(!(d->seen & (1u << user)));
+        trace_input(d->lane, data, n, user);
+    }
     d->seen |= 1u << user;
     return heif_error_success;
 }
 static heif_error flush(void *state) {
     decoder *d = state;
     assert(!d->drained);
+    if (watching) {
+        assert(d->seen == (1u << frames) - 1);
+        trace_event(d->lane, 7);
+    }
     d->drained = 1;
     return heif_error_success;
 }
@@ -110,6 +121,13 @@ static heif_error poll_frame(void *state, heif_image **out, uintptr_t *user,
     // The codec has already dequeued the picture. If the allocation
     // fails, a second poll of this session would give the next picture.
     int slot = d->index++;
+    if (watching && slot == frames - 1 && (armed & (1u << d->lane)) && !(faults & (1u << d->lane))) {
+        assert(d->drained);
+        faults |= 1u << d->lane;
+        trace_event(d->lane, 8);
+        return (heif_error){heif_error_Memory_allocation_error, heif_suberror_Security_limit_exceeded,
+                            "last picture dequeued"};
+    }
     if (movie && d->lane == fail_lane && slot == fail_at && !failed) {
         failed = 1;
         return (heif_error){heif_error_Memory_allocation_error, heif_suberror_Security_limit_exceeded,
@@ -270,8 +288,9 @@ static void replay(int lane, int slot, int pressure) {
     fflush(stdout);
     assert(opened == closed);
 }
+#include "p234_pause.h"
 int main(int argc, char **argv) {
-    assert(argc == 5 || argc == 7);
+    assert(argc == 5 || argc == 7 || argc == 6);
     init(argv[1]);
     api = atoi(argv[2]);
     assert(api == 5 || api == 6);
@@ -295,10 +314,16 @@ int main(int argc, char **argv) {
                                    .push_data2 = push,
                                    .flush_data = flush,
                                    .decode_next_image2 = poll_frame};
-    OK(heif_register_decoder_plugin(&plugin));
+    int builtin = argc == 6 && !strcmp(argv[5], "builtin");
+    if (!builtin)
+        OK(heif_register_decoder_plugin(&plugin));
     opts = heif_decoding_options_alloc();
-    opts->decoder_id = "p234";
-    if (argc == 7) {
+    if (!builtin)
+        opts->decoder_id = "p234";
+    if (argc == 6) {
+        assert(builtin || !strcmp(argv[5], "pause"));
+        callback_cases(builtin);
+    } else if (argc == 7) {
         unsigned count = workers * per_worker;
         unsigned cap = (count + 1) * plane + atoi(argv[5]) - atoi(argv[6]);
         heif_context *ctx = open_file("still.heic", cap);

@@ -17,6 +17,7 @@ use std::{
 };
 mod plugin;
 mod profile;
+mod reader;
 mod uncv;
 pub(crate) use uncv::ReaderTrack;
 mod sample;
@@ -28,6 +29,7 @@ use sample::{Sample, TrackOptions};
 #[derive(Default)]
 pub(crate) struct Movie {
     pub(crate) _tables: Option<crate::limits::Reservation>,
+    pub(crate) _reader_index: Option<crate::limits::Reservation>,
     pub(crate) unified: bool,
     default_id: Option<u32>,
     scale: u32,
@@ -40,6 +42,7 @@ pub(crate) struct Movie {
 struct Cursor {
     emitted: u32,
     plugin: Option<Box<plugin::Playback>>,
+    native: Option<Box<reader::Playback>>,
 }
 #[derive(Default)]
 struct Entry {
@@ -105,7 +108,11 @@ fn cs(s: &str) -> Option<CString> {
     CString::new(s).ok()
 }
 impl Movie {
-    pub(crate) fn load(&mut self, movie: &SequenceMovie<'_>) -> Result<(), Error> {
+    pub(crate) fn load(
+        &mut self,
+        movie: &SequenceMovie<'_>,
+        index: Option<&heif_core::ReaderPacketIndex>,
+    ) -> Result<(), Error> {
         self.scale = movie.timescale;
         self.duration = movie.duration;
         for t in movie.tracks() {
@@ -168,7 +175,11 @@ impl Movie {
             // Dimensions already come from tkhd. Only a related visual
             // group needs the full alignment and auxiliary type checks.
             if handler == AUXV || movie.referring_tracks(t.id, *b"auxl").next().is_some() {
-                if let Ok(v) = movie.media_track(t.id) {
+                let visual = match index {
+                    Some(index) => index.timing_view(movie, t.id),
+                    None => movie.media_track(t.id),
+                };
+                if let Ok(v) = visual {
                     e.alpha = v.alpha_track().is_some();
                     e.auxiliary = v.auxiliary_urn().and_then(cs);
                 }
@@ -320,7 +331,10 @@ extern "C" fn heif_context_get_track(ctx: Option<&Context>, id: u32) -> *mut Tra
         return ptr::null_mut();
     };
     let reader = c.track_reader();
-    if reader.is_none() && !m.tracks[i].created && !c.bytes().is_empty() {
+    if reader.as_ref().is_none_or(|s| s.coded.is_some())
+        && !m.tracks[i].created
+        && !c.bytes().is_empty()
+    {
         m.input.get_or_insert_with(|| c.track_input());
     }
     let mut track = Track::new(c.settings.clone(), i, m.input.clone());
@@ -538,8 +552,17 @@ extern "C" fn heif_track_get_next_raw_sequence_sample(
             .try_lock()
             .map_err(|_| error(5, 0, c"Track is busy"))?;
         let emitted = &mut locked.emitted;
-        if t.reader.is_some() {
-            let (sample, _) = t.reader_packet(*emitted, false)?;
+        if let Some(reader) = &t.reader {
+            let sample = if let Some(map) = &reader.coded {
+                let i = t.position(*emitted, map.count(id).map_err(Failure::from)?, false)?;
+                let (range, delta) = map.packet(id, i).map_err(Failure::from)?;
+                let bytes =
+                    reader.read_packet(range, t.budget.as_ref().ok_or(BAD)?.input_limit())?;
+                let extra = t.read(|e| ImageExtra::from_sample(delta, e.samples.get(i)));
+                Sample { bytes, extra }
+            } else {
+                t.reader_packet(*emitted, false)?.0
+            };
             *out = owned(sample);
             *emitted += 1;
             return Ok(());
@@ -610,6 +633,7 @@ unsafe extern "C" fn heif_track_decode_next_image(
         let Cursor {
             emitted,
             plugin: playback,
+            native,
         } = &mut *locked;
         if *emitted >= t.cap {
             return Err(END);
@@ -633,7 +657,7 @@ unsafe extern "C" fn heif_track_decode_next_image(
         let once = unsafe {
             !opts.is_null() && (*opts).version >= 8 && (*opts).ignore_sequence_editlist != 0
         };
-        if t.reader.is_some() {
+        if t.reader.as_ref().is_some_and(|s| s.movie.is_some()) {
             let image = t.reader_frame(*emitted, once, space, chroma, &settings)?;
             *out = owned(image);
             *emitted += 1;
@@ -667,12 +691,16 @@ unsafe extern "C" fn heif_track_decode_next_image(
             *emitted += 1;
             return Ok(());
         }
-        if t.decoder.is_none() {
+        if t.reader.is_some() {
+            if native.is_none() {
+                *native = Some(Box::new(reader::Playback::new(t, id)?));
+            }
+        } else if t.decoder.is_none() {
             if !t.read(|e| matches!(e.handler, PICT | VIDE | AUXV)) {
                 return Err(BAD);
             }
             let data = t.data.as_deref().ok_or(END)?;
-            // SAFETY: Track retains the immutable Arc allocation; its private decoder
+            // SAFETY: Track retains the immutable Arc allocation. Its private decoder
             // is destroyed first. No borrowed frame or decoder escapes this owner.
             let bytes = unsafe { std::slice::from_raw_parts(data.as_ptr(), data.len()) };
             t.decoder = Some(
@@ -680,16 +708,36 @@ unsafe extern "C" fn heif_track_decode_next_image(
                     .map_err(|_| UNSUPPORTED)?,
             );
         }
-        // Check the call's ignore flag every time. A caller can switch
-        // back to normal playback at the end of the first media pass.
-        let count = t.decoder.as_ref().ok_or(END)?.track().frame_count();
+        let count = native
+            .as_ref()
+            .map(|x| &x.decoder)
+            .or(t.decoder.as_ref())
+            .ok_or(END)?
+            .track()
+            .frame_count();
         let index = t.position(*emitted, count, once)?;
-        let dec = t.decoder.as_mut().ok_or(END)?;
+        let dec = native
+            .as_mut()
+            .map(|x| &mut x.decoder)
+            .or(t.decoder.as_mut())
+            .ok_or(END)?;
         let budget = t.budget.as_ref().ok_or(BAD)?;
         let physical = dec.track().frame_timing(index).ok_or(BAD)?.sample_index;
         let (w, h) = dec.track().sample_dimensions(physical).ok_or(BAD)?;
         budget.check_pixels(w, h)?;
-        let mut f = dec.seek_frame(index as u64).map_err(|_| Failure::Decode)?;
+        let mut f = match dec.seek_frame(index as u64) {
+            Ok(frame) => frame,
+            Err(_) => {
+                // An earlier lane might already have consumed this picture.
+                // Keep the public ordinal and re-prime all lanes on retry.
+                let err = native
+                    .as_ref()
+                    .and_then(|p| p.failure())
+                    .unwrap_or_else(|| Failure::Decode.into());
+                *native = None;
+                return Err(err);
+            }
+        };
         // Plane buffers owned by this layer stay live while rendering.
         // Decoder-private memory is not visible to the C context.
         let _inputs = budget.retain_frame(

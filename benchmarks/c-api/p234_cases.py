@@ -9,6 +9,8 @@ from pathlib import Path
 import subprocess
 import sys
 
+from p234_pause import pauses
+
 PLANE = 64 * 64 + 15
 RGB = 64 * 64 * 3 + 15
 OK, LIMIT, END = "0/0", "6/1000", "13/0"
@@ -93,10 +95,11 @@ def main(run, reference, output):
     output.mkdir(exist_ok=True, parents=True)
     size, *orders = subprocess.check_output([run / "inputs", run], text=True, timeout=60).splitlines()
     require(len(orders) == 2 and all(sorted(order) == list("0123456") for order in orders), orders)
-    canvases, retries, pools = [], [], []
+    canvases, retries, pools, resumed = [], [], [], []
     for reader, path in [("upstream", reference), ("rust", run / "rust")]:
         env = dict(os.environ, LD_LIBRARY_PATH=str(path) + ":" + os.environ["LD_LIBRARY_PATH"])
         for api in (5, 6):
+            resumed.extend(pauses(run, env, path, reader, api, orders, DURATIONS))
             result = subprocess.check_output(
                 [run / "decoder", path / "libheif.so.1", str(api), *orders],
                 cwd=run,
@@ -136,6 +139,13 @@ def main(run, reference, output):
                 pools.append(
                     [reader, api, short, workers, count, logical, cap, status, pixel, before, after]
                 )
+    save(
+        output,
+        "pause",
+        "reader api reader_api path lane sample io_error prefetched delivered failures "
+        "parked reads partial_reads opened errors end exact trace transfers calls",
+        resumed,
+    )
     save(
         output,
         "pool",

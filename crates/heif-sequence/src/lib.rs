@@ -343,9 +343,15 @@ impl<'a> SequenceDecoder<'a> {
     /// warning and range-correction policy is known.
     #[doc(hidden)]
     pub fn media_for_libheif(file: &'a [u8], id: u32, threads: u32) -> Result<Self> {
-        let mut track = heif_core::SequenceMovie::parse_for_libheif(file)
+        let track = heif_core::SequenceMovie::parse_for_libheif(file)
             .and_then(|movie| movie.media_track(id))
             .map_err(DecodeError::Container)?;
+        Self::indexed_for_libheif(track, threads)
+    }
+
+    /// C callback readers supply indexed packets on demand.
+    #[doc(hidden)]
+    pub fn indexed_for_libheif(mut track: MixedTrack<'a>, threads: u32) -> Result<Self> {
         track.defer_color();
         Self::open(track, threads, 1, DecoderBackends::default())
     }

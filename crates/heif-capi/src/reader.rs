@@ -8,7 +8,7 @@ use heif_core::{ImageIndex, ItemError};
 use std::collections::{BTreeMap, BTreeSet};
 use std::ffi::{c_char, c_int, c_uint, c_void};
 use std::ops::Range;
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 
 type Result<T> = std::result::Result<T, Error>;
 type Hint = Option<unsafe extern "C" fn(u64, u64, *mut c_void)>;
@@ -378,7 +378,9 @@ impl Source {
             if !ambiguous
                 && movie.is_some()
                 && !self.media.is_empty()
-                && meta.is_some_and(|v| v.get(8..12) == Some(b"msf1"))
+                && meta.is_some_and(|v| {
+                    matches!(v.get(8..12), Some(b"msf1" | b"hevc" | b"hevx" | b"avis"))
+                })
             {
                 return Ok(movie);
             }
@@ -401,7 +403,8 @@ fn grow(bytes: &mut Vec<u8>, n: usize) -> Result<()> {
 
 pub(super) struct Stream {
     source: Mutex<Source>,
-    metadata: Vec<u8>,
+    metadata: Arc<Vec<u8>>,
+    pub(crate) coded: Option<heif_core::ReaderPacketIndex>,
     mdat: usize,
     pending: Vec<Extent>,
     pub(crate) movie: Option<Box<crate::sequence::ReaderTrack>>,
@@ -411,7 +414,12 @@ impl Stream {
     /// The callback code and user data must stay live until the input's last
     /// handle is released and be usable from any calling decoding thread.
     /// The reader table itself is copied during this call.
-    pub(super) unsafe fn open(table: *const Reader, user: *mut c_void, limit: u64) -> Result<Self> {
+    pub(super) unsafe fn open(
+        table: *const Reader,
+        user: *mut c_void,
+        limit: u64,
+        max_sequence_frames: u32,
+    ) -> Result<Self> {
         // SAFETY: The caller guarantees the declared table prefix and lifetime.
         let mut source = unsafe { Source::new(table, user) }?;
         let mut metadata = Vec::new();
@@ -423,13 +431,40 @@ impl Stream {
             }
             grow(&mut metadata, len)?;
             source.read_header(range.start, &mut metadata[from..])?;
-            let index = crate::sequence::ReaderTrack::new(&metadata, &source.media, limit)?;
+            let metadata = Arc::new(metadata);
+            let (movie, coded) =
+                match crate::sequence::ReaderTrack::new(&metadata, &source.media, limit) {
+                    Ok(index) => (Some(Box::new(index)), None),
+                    Err(e) if e.code == crate::UNSUPPORTED.code => {
+                        let limits = heif_core::SequenceLimits {
+                            max_index_bytes: limit
+                                .checked_sub(metadata.len() as u64)
+                                .filter(|n| *n != 0)
+                                .ok_or(Failure::Limit)?,
+                            max_sequence_frames,
+                        };
+                        let ranges = source
+                            .media
+                            .iter()
+                            .map(|r| {
+                                let start = usize::try_from(r.start).map_err(|_| Failure::Limit)?;
+                                Ok(start..usize::try_from(r.end).unwrap_or(usize::MAX))
+                            })
+                            .collect::<Result<Vec<_>>>()?;
+                        let index =
+                            heif_core::ReaderPacketIndex::new(metadata.clone(), &ranges, limits)
+                                .map_err(Failure::from)?;
+                        (None, Some(index))
+                    }
+                    Err(e) => return Err(e),
+                };
             return Ok(Self {
                 source: Mutex::new(source),
                 metadata,
                 mdat: 0,
                 pending: Vec::new(),
-                movie: Some(Box::new(index)),
+                movie,
+                coded,
             });
         }
         let (descriptors, pending) = extents(&metadata)?;
@@ -445,27 +480,36 @@ impl Stream {
         source.materialize(&mut metadata, mdat, descriptors.iter(), limit)?;
         Ok(Self {
             source: Mutex::new(source),
-            metadata,
+            metadata: Arc::new(metadata),
+            coded: None,
             mdat,
             pending,
             movie: None,
         })
     }
 
-    // ReaderTrack has validated all sample ranges against the local mdats.
+    pub(crate) fn header(&self) -> Arc<Vec<u8>> {
+        self.metadata.clone()
+    }
+
+    // The movie index has validated all sample ranges against the local mdats.
     pub(crate) fn read_packet(&self, range: &Range<usize>, limit: usize) -> Result<Vec<u8>> {
         if range.len() > limit {
             return Err(Failure::Limit.into());
         }
+        let mut packet = Vec::new();
+        grow(&mut packet, range.len())?;
+        self.read_range(range, &mut packet)?;
+        Ok(packet)
+    }
+
+    fn read_range(&self, range: &Range<usize>, dst: &mut [u8]) -> Result<()> {
         let (start, end) = (range.start as u64, range.end as u64);
         let source = self.source.try_lock().map_err(|_| BAD_STREAM)?;
         if source.request(start, end)? < end {
             return Err(Failure::Truncated.into());
         }
-        let mut packet = Vec::new();
-        grow(&mut packet, range.len())?;
-        source.read(start, &mut packet)?;
-        Ok(packet)
+        source.read(start, dst)
     }
 
     pub(super) fn metadata(&self) -> &[u8] {
@@ -834,6 +878,7 @@ mod tests {
                 std::ptr::from_ref(&table).cast(),
                 std::ptr::from_mut(&mut state).cast(),
                 u64::MAX,
+                0,
             )
         }
         .ok()

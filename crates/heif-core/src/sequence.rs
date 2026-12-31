@@ -8,7 +8,7 @@ mod annotations;
 mod cursor;
 pub use annotations::{AuxiliaryOptions, AuxiliaryStream, SampleMetadata, TrackMetadata};
 use cursor::index_with_chunks;
-pub use cursor::{DecodePackets, SequenceSamples};
+pub use cursor::{DecodePackets, PacketData, PacketSource, ReaderPacketIndex, SequenceSamples};
 mod calibration;
 pub use calibration::{
     DepthCalibrationSample, DepthCalibrationTimeline, TIMED_DEPTH_CALIBRATION_URI,
@@ -138,6 +138,8 @@ pub struct VisualTrack<'a, Entry> {
     audio_ids: Vec<u32>,
     // Resolve sibling audio and depth metadata lazily only when exporting.
     source_file: &'a [u8],
+    // A local decoder run keeps the physical start in its source track.
+    reader: Option<(std::sync::Arc<dyn PacketSource>, usize)>,
 }
 
 // Preserve direct read access to track.av1_config and expose only
