@@ -66,6 +66,7 @@ elif [[ $1 == test ]]; then
     cargo build --locked -p heif-capi
     P24_VVC_ROOT="$b/libheif" LIBHEIF_RUST="$PWD/target/debug/libheif.so" \
         P24_REPORT=target/conditional/p24 bash benchmarks/c-api/p24/vvc.sh
+    P24_REPORT=target/conditional/p24 bash benchmarks/c-api/p24/optional.sh
     bash benchmarks/sequence/p216/run.sh target/conditional/p216
     P223_REPORT=target/conditional/p223 bash benchmarks/sequence/p223/run.sh --fetch
     P233_REPORT=target/conditional/p233 bash benchmarks/sequence/p233/run.sh --fetch

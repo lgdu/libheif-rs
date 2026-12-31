@@ -24,4 +24,6 @@ else
     python3 "$p24_dir/joint.py"
     rustc --edition=2024 "${args[@]}" "$p24_dir/planes.rs" -o "$run/planes-rs"
     python3 "$p24_dir/planes.py"
+    rustc --edition=2024 "${args[@]}" "$p24_dir/lossless.rs" -o "$run/lossless"
+    python3 "$p24_dir/lossless.py"
 fi
