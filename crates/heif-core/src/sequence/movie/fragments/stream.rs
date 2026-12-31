@@ -99,6 +99,9 @@ impl Cursor {
 pub struct FragmentReader {
     file: Vec<u8>,
     cap: usize,
+    // A separate opt-in cap for the live byte window and its delivery
+    // queues. The parser's independent index limits remain in force.
+    storage_cap: Option<usize>,
     limits: SequenceLimits,
     // Logical file position = discarded + local offset for the live
     // segment. The immutable initialization prefix stays at file[0..].
@@ -130,6 +133,7 @@ impl FragmentReader {
         Self {
             file: Vec::new(),
             cap: max_input_bytes,
+            storage_cap: None,
             limits,
             discarded: 0,
             pos: 0,
@@ -149,6 +153,31 @@ impl FragmentReader {
             error: None,
             sealed: false,
         }
+    }
+
+    fn storage_bytes(&self) -> usize {
+        self.file.capacity()
+            + self.queue.capacity() * size_of::<Cursor>()
+            + (self.pending.capacity() + self.prefix.capacity()) * size_of::<Range<usize>>()
+    }
+
+    fn trim_queues(&mut self) {
+        if self.storage_cap.is_some() {
+            self.file.shrink_to_fit();
+            self.prefix = Vec::new();
+            self.pending = VecDeque::new();
+            self.queue = VecDeque::new();
+        }
+    }
+
+    fn ensure_extra<T>(&self, additional: usize) -> Result<()> {
+        if let Some(cap) = self.storage_cap {
+            let remaining = cap.saturating_sub(self.storage_bytes());
+            if additional > remaining / size_of::<T>() {
+                return Err(Error::Limit);
+            }
+        }
+        Ok(())
     }
 
     /// Bytes received so far. After successful finish these can be passed
@@ -353,6 +382,10 @@ impl FragmentReader {
                     if self.media > 1024 {
                         return Err(Error::Limit);
                     }
+                    if self.storage_cap.is_some() && self.prefix.len() == self.prefix.capacity() {
+                        self.ensure_extra::<Range<usize>>(1)?;
+                        self.prefix.try_reserve_exact(1).map_err(|_| Error::Limit)?;
+                    }
                     self.prefix.push(data);
                     return Ok(());
                 }
@@ -392,6 +425,13 @@ impl FragmentReader {
             if s.count > 0 {
                 let extra = size_of::<Cursor>() - size_of::<super::SequenceSample>();
                 budget.reserve(s.count * extra)?;
+                if self.storage_cap.is_some() {
+                    let extra = (s.count + self.queue.len()).saturating_sub(self.queue.capacity());
+                    self.ensure_extra::<Cursor>(extra)?;
+                    self.queue
+                        .try_reserve_exact(s.count)
+                        .map_err(|_| Error::Limit)?;
+                }
                 append_prefix(&mut self.queue, &self.file, &self.prefix, t, s)?;
             }
         }
@@ -441,6 +481,22 @@ impl FragmentReader {
         if self.extents > MAX_SAMPLES || budget.extents.last().is_some_and(|r| r.end > self.cap) {
             return Err(Error::Limit);
         }
+        if self.storage_cap.is_some() {
+            // One cursor per trun, not one allocation per sample. The
+            // compressed bytes themselves remain borrowed from file.
+            self.pending = VecDeque::new();
+            let runs: usize = tables.iter().map(|t| t.runs.len()).sum();
+            self.ensure_extra::<Cursor>(
+                (runs + self.queue.len()).saturating_sub(self.queue.capacity()),
+            )?;
+            self.queue
+                .try_reserve_exact(runs)
+                .map_err(|_| Error::Limit)?;
+            self.ensure_extra::<Range<usize>>(budget.extents.len())?;
+            self.pending
+                .try_reserve_exact(budget.extents.len())
+                .map_err(|_| Error::Limit)?;
+        }
         for ((t, (mut sample, mut dts)), state) in tables.iter().zip(before).zip(&self.states) {
             let duration = state.duration;
             if duration != 0 && !state.prefix_duration && state.visible > duration {
@@ -475,7 +531,11 @@ impl FragmentReader {
             }
         }
         self.index_bytes = budget.bytes;
-        self.pending = budget.extents.into();
+        if self.storage_cap.is_some() {
+            self.pending.extend(budget.extents);
+        } else {
+            self.pending = budget.extents.into();
+        }
         Ok(())
     }
 }

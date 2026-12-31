@@ -27,6 +27,7 @@ pub struct FragmentPacketCheckpoint {
     consumed: usize,
     next: Next,
     limit: usize,
+    storage_cap: Option<usize>,
     limits: SequenceLimits,
     sealed: bool,
 }
@@ -80,6 +81,7 @@ impl FragmentWindow {
             consumed: self.read_in_group,
             next,
             limit: self.limit,
+            storage_cap: self.reader.storage_cap,
             limits: self.reader.limits,
             sealed: self.reader.sealed,
         })
@@ -134,6 +136,7 @@ impl FragmentPacketCheckpoint {
     pub fn reopen(&self, source: &mut (impl Read + Seek)) -> io::Result<FragmentWindow> {
         let invalid = |e| io::Error::new(ErrorKind::InvalidData, e);
         let mut w = FragmentWindow::with_limits(self.limit, self.limits);
+        w.reader.storage_cap = self.storage_cap;
         if source.seek(SeekFrom::Start(0))? != 0 {
             return Err(invalid(Error::Invalid("wrong initialization position")));
         }

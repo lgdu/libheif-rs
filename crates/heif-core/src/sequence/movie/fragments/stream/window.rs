@@ -111,6 +111,26 @@ impl FragmentWindow {
         }
     }
 
+    /// Also limit the combined **capacities** of compressed input, queued
+    /// run cursors and pending media ranges. Packet payloads borrow the input
+    /// and are counted once. This excludes temporary parsing structures,
+    /// track descriptions, caller-held bookmarks and decoder/renderer memory.
+    /// Use SequenceLimits for the separate sample/index checks.
+    pub fn with_storage_budget(
+        max_window_bytes: usize,
+        max_storage_bytes: usize,
+        limits: SequenceLimits,
+    ) -> Self {
+        let mut window = Self::with_limits(max_window_bytes, limits);
+        window.reader.storage_cap = Some(max_storage_bytes);
+        window
+    }
+
+    /// Reserved input and delivery queue bytes, including unused capacity.
+    pub fn storage_bytes(&self) -> usize {
+        self.reader.storage_bytes()
+    }
+
     /// Logical byte position including all previously released fragments.
     pub fn position(&self) -> u64 {
         (self.reader.discarded + self.reader.file.len()) as u64
@@ -181,9 +201,18 @@ impl FragmentWindow {
             let new_len = r.file.len() + n;
             r.discarded.checked_add(new_len).ok_or(Error::Limit)?;
             if r.file.capacity() < new_len {
-                let target = new_len
+                let mut target = new_len
                     .max(r.file.capacity().saturating_mul(2))
                     .min(self.limit);
+                if let Some(cap) = r.storage_cap {
+                    let available = cap.saturating_sub(r.storage_bytes() - r.file.capacity());
+                    if new_len > available {
+                        return Err(Error::Limit);
+                    }
+                    // Avoid charging unused space for the next box before
+                    // its cursor/extent requirements are known.
+                    target = target.min(available).min(end);
+                }
                 r.file
                     .try_reserve_exact(target - r.file.len())
                     .map_err(|_| Error::Limit)?;
@@ -291,6 +320,7 @@ impl FragmentWindow {
             r.file.truncate(keep);
             r.index_bytes = 0;
             r.prefix.clear();
+            r.trim_queues();
             self.read_in_group = 0;
             self.extending = false;
             self.beginning = None;
@@ -501,6 +531,7 @@ impl FragmentWindow {
         r.prefix.clear();
         r.pending.clear();
         r.queue.clear();
+        r.trim_queues();
         r.index_bytes = checkpoint.index_bytes;
         r.ready = 0;
         r.final_box = false;

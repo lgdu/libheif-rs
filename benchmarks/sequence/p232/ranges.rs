@@ -89,7 +89,75 @@ fn file(av1: bool) -> Result<Vec<u8>> {
     })
 }
 
+fn feed(w: &mut FragmentWindow, mut input: &[u8]) -> std::result::Result<(), heif_core::ItemError> {
+    while !input.is_empty() {
+        let chunk = &input[..input.len().min(67)];
+        let n = if w.status()? == heif_core::FragmentStatus::Ready {
+            w.extend_group(chunk)?
+        } else {
+            w.push(chunk)?
+        };
+        assert_ne!(n, 0);
+        input = &input[n..];
+    }
+    Ok(())
+}
+
+fn paused(data: &[u8], end: usize) -> Result<(usize, usize)> {
+    let open = |n| FragmentWindow::with_storage_budget(data.len(), n, Default::default());
+    let mut w = open(usize::MAX);
+    feed(&mut w, &data[..end])?;
+    let cap = w.storage_bytes();
+    assert!(cap > end);
+    let mut small = open(cap - 1);
+    assert_eq!(
+        feed(&mut small, &data[..end]),
+        Err(heif_core::ItemError::Limit)
+    );
+    assert!(small.storage_bytes() < cap);
+    assert!(small.next_packet().is_none());
+    let mut w = open(cap);
+    feed(&mut w, &data[..end - 1])?;
+    assert!(!w.group_ready());
+    assert!(w.visual_group(0).is_err());
+    assert!(w.packet_checkpoint().is_err());
+    assert_eq!(w.finish(), Err(heif_core::ItemError::Truncated));
+    feed(&mut w, &data[end - 1..end])?;
+    assert_eq!(w.storage_bytes(), cap);
+    let point = w.visual_checkpoint(0)?;
+    for _ in 0..64 {
+        assert_eq!(w.push(&data[end..])?, 0);
+        assert_eq!(w.storage_bytes(), cap);
+        assert_eq!(w.position(), end as u64);
+    }
+    // Suspend delivery immediately after the first co-timed image.
+    let (_, mut player) = SequenceDecoder::from_window(&w, 0, 1, Default::default())?;
+    for i in 0..12 {
+        let frame = player.next().unwrap()?;
+        assert!(
+            frame.image.bytes == plane(i, 0).bytes
+                && frame.alpha.unwrap().bytes == plane(i, 1).bytes
+                && frame.depth.unwrap().bytes == plane(i, 2).bytes
+        );
+        assert_eq!(w.storage_bytes(), cap);
+    }
+    assert!(player.next().is_none());
+    drop(player);
+    w.discard_group()?;
+    let released = w.storage_bytes();
+    assert!(released < end);
+    w.restore_visual(&point, &mut Cursor::new(data))?;
+    assert_eq!(w.storage_bytes(), cap);
+    Ok((cap, released))
+}
+
 fn main() -> Result<()> {
+    use std::io::Write;
+    let mut budget = fs::File::create("paused.csv")?;
+    writeln!(
+        budget,
+        "codec,cut,window,queue,budget,released,paused_pushes,frames,planes,short_read_retry,cap_minus_one"
+    )?;
     println!(
         "codec,cut,fragments,groups,packets,entries,verified_lanes,short_read_retries,source_bytes,max_buffered"
     );
@@ -122,6 +190,14 @@ fn main() -> Result<()> {
                             break;
                         }
                     }
+                }
+                if group == 0 {
+                    let (cap, released) = paused(&data, pos)?;
+                    writeln!(
+                        budget,
+                        "{codec},{cut},{pos},{},{cap},{released},64,12,36,1,1",
+                        cap - pos
+                    )?;
                 }
                 let point = w.visual_checkpoint(0)?;
                 assert_eq!(

@@ -13,7 +13,7 @@ cc -std=c11 -Wall -Wextra -Werror -O2 -I"$prefix/include" "$src/p221/reference.c
 cc -std=c11 -Wall -Wextra -Werror -Wno-unused-function -O2 -I"$prefix/include" "$src/p232/raw.c" \
     -L"$prefix/lib" -Wl,-rpath-link,"$prefix/lib:$LD_LIBRARY_PATH" -lheif -ldl -o "$run/raw"
 (cd "$run/gaps"; ../check)
-(cd "$run"; ./ranges > "$work/p23/p232-ranges.csv")
+(cd "$run"; ./ranges > "$work/p23/p232-ranges.csv"; cp paused.csv "$work/p23/p232-paused.csv")
 python3 "$src/p232/probe.py" --run "$run" --reference "$prefix/lib" --rust "$run/rust" \
     --media "${P221_MEDIA:-$work/p221-media}" --report "$work/p23" "$@"
 if [[ -n "${WEB_WORK:-}" ]]; then

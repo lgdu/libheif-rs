@@ -381,3 +381,55 @@ fn padding_is_only_skipped_at_closed_boundaries() {
     assert_eq!(w.finish(), Ok(Finished));
     assert!(w.skip_padding(&pad[..8]).is_err());
 }
+
+#[test]
+fn combined_queue_budget_and_paused_suffix() {
+    for hybrid in [false, true] {
+        let mut bytes = init(hybrid, &[]);
+        let previous = bytes.len();
+        let mut media = segment(1);
+        if hybrid {
+            patch(&mut media, b"tfdt", 2, 11);
+        }
+        bytes.extend(&media);
+        let len = bytes.len();
+        let open = |budget| FragmentWindow::with_storage_budget(len, budget, Default::default());
+        let feed = |w: &mut FragmentWindow, size: usize| -> Result<(), ItemError> {
+            let mut at = 0;
+            while at < bytes.len() {
+                let input = &bytes[at..bytes.len().min(at + size)];
+                let n = if w.status()? == Ready {
+                    w.extend_group(input)?
+                } else {
+                    w.push(input)?
+                };
+                assert!(n != 0);
+                at += n;
+            }
+            Ok(())
+        };
+        let mut w = open(usize::MAX);
+        feed(&mut w, len).unwrap();
+        let high = w.storage_bytes();
+        assert!(high > len);
+        let mut tight = open(high - 1);
+        assert_eq!(feed(&mut tight, len), Err(ItemError::Limit));
+        assert!(tight.storage_bytes() < high);
+        assert!(tight.next_packet().is_none());
+        let mut exact = open(high);
+        feed(&mut exact, 13).unwrap();
+        assert_eq!(exact.storage_bytes(), high);
+        for _ in 0..12 {
+            assert_eq!(exact.push(&media), Ok(0));
+            assert_eq!(exact.storage_bytes(), high);
+        }
+        let point = exact.packet_checkpoint().unwrap();
+        let mut replay = point.reopen(&mut std::io::Cursor::new(&bytes)).unwrap();
+        assert!(replay.storage_bytes() <= high);
+        assert_eq!(drain(&mut exact), drain(&mut replay));
+        assert!(exact.storage_bytes() <= previous);
+        let mut small = open(0);
+        assert_eq!(small.push(&bytes), Err(ItemError::Limit));
+        assert_eq!(small.storage_bytes(), 0);
+    }
+}
