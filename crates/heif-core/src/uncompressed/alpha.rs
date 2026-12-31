@@ -137,12 +137,24 @@ impl Image {
         premultiplied: bool,
         compression: Option<(Compression, Units)>,
     ) -> Result<Vec<u8>> {
+        self.encode_with_alpha_storage(alpha, premultiplied, [compression; 2])
+    }
+
+    /// Write color and Alpha with separate storage parameters. The order
+    /// is [color, Alpha]. Each item can use its own uncompressed layout,
+    /// compression method, unit type and tile dimensions.
+    pub fn encode_with_alpha_storage(
+        &self,
+        alpha: &Image,
+        premultiplied: bool,
+        storage: [Option<(Compression, Units)>; 2],
+    ) -> Result<Vec<u8>> {
         if (self.width, self.height) != (alpha.width, alpha.height) {
             return Err(BAD);
         }
         combined(self.layout.clone(), &alpha.layout)?.plane_bytes(self.width, self.height)?;
         let mut edits = StillEdits::default();
-        for (id, image) in [(1, self), (2, alpha)] {
+        for ((id, image), compression) in [(1, self), (2, alpha)].into_iter().zip(storage) {
             let bytes = match compression {
                 Some((method, units)) => image.encode_compressed(method, units)?,
                 None => image.encode()?,

@@ -204,6 +204,21 @@ impl Layout {
         }
         Ok(plan)
     }
+    // In tile-component order one tile is spread over several bands.
+    // Each band still has a constant stride including its alignment bytes.
+    pub(super) fn tile_runs(&self, w: u32, h: u32) -> Result<Vec<(usize, usize)>> {
+        let plan = self.plan(w, h, ChromaEdge::Complete)?;
+        if self.interleave == Interleave::TileComponent {
+            Ok(plan
+                .bands
+                .into_iter()
+                .map(|b| (b.offset, b.tile_step))
+                .collect())
+        } else {
+            Ok(vec![(0, plan.size / (self.columns * self.rows) as usize)])
+        }
+    }
+
     pub fn packet_size(&self, width: u32, height: u32) -> Result<usize> {
         Ok(self.plan(width, height, ChromaEdge::Complete)?.size)
     }

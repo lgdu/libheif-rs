@@ -13,3 +13,10 @@ cc -std=c11 -O2 -Wall -Wextra -Werror -Wno-unused-function -I"$prefix/include" \
 rustc --edition=2024 "${args[@]}" "$src/sensor.rs" -o "$run/sensor-rs"
 (cd "$run" && ./sensor-rs)
 python3 "$src/sensor.py"
+cc -std=c11 -O2 -Wall -Wextra -Werror -Wno-unused-function -I"$prefix/include" \
+    "$src/probe.c" -L"$P235_UNC" -Wl,-rpath-link,"$LD_LIBRARY_PATH" -lheif -ldl -o "$run/probe"
+rustc --edition=2024 "${args[@]}" "$src/region.rs" -o "$run/region"
+python3 "$src/region.py"
+cc -std=c11 -O2 -Wall -Wextra -Werror -Wno-unused-function -I"$prefix/include" \
+    "$src/conflict.c" -L"$P235_UNC" -Wl,-rpath-link,"$LD_LIBRARY_PATH" -lheif -ldl -o "$run/conflict"
+python3 "$src/conflict.py"

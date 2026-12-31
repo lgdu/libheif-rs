@@ -396,6 +396,64 @@ impl Raster {
         }
         Ok(())
     }
+    fn finish(self, info: &Info, o: &Settings, space: i32, chroma: i32) -> Result<Image, Error> {
+        // Independent unci color and Alpha items may expose a single logical
+        // tile even when their storage layouts differ. Reuse the same planar
+        // conversion and Alpha quantization as other RGB decoders.
+        if info.unci && self.rgb() && (space == 0 || space == 1 && matches!(chroma, 12..=15)) {
+            return self.converted(info, o, space, chroma);
+        }
+        let mut image = self.image(space, chroma)?;
+        if info.unci {
+            image.premultiplied = info.premultiplied;
+        }
+        Ok(image)
+    }
+
+    fn converted(
+        &self,
+        info: &Info,
+        o: &Settings,
+        space: i32,
+        chroma: i32,
+    ) -> Result<Image, Error> {
+        use crate::decode::output;
+        use heif_pixels::{ENCODE_COLOR, PlanarInfo, PlaneView, Planes};
+        struct Rows<'a>(&'a Raster, bool);
+        impl Planes for Rows<'_> {
+            fn row(&self, i: usize, y: usize) -> &[u8] {
+                let data = &self.0.planes[if self.1 { 3 } else { [1, 2, 0][i] }];
+                let stride = data.len() / self.0.size.1 as usize;
+                &data[y * stride..(y + 1) * stride]
+            }
+        }
+        let (w, h) = self.size;
+        let mut signal = info.profile.unwrap_or(ENCODE_COLOR);
+        signal.matrix = 0;
+        signal.full_range = true;
+        let rgb = Rows(self, false);
+        let alpha = Rows(self, true);
+        let fmt = output::format(3, u8::try_from(self.bits).map_err(|_| INVALID)?)?;
+        PlanarInfo::required_bytes(w, h, fmt).ok_or(LIMIT)?;
+        let color = PlaneView::new(&rgb, w, h, signal, fmt);
+        let mask = if self.alpha() {
+            let fmt = output::format(0, u8::try_from(self.alpha_bits).map_err(|_| INVALID)?)?;
+            PlanarInfo::required_bytes(w, h, fmt).ok_or(LIMIT)?;
+            Some(PlaneView::new(&alpha, w, h, ENCODE_COLOR, fmt))
+        } else {
+            None
+        };
+        Ok(Image::new(output::render(
+            color,
+            mask,
+            info.premultiplied,
+            space,
+            chroma,
+            o,
+            true,
+        )?)?)
+    }
+
     fn image(self, space: i32, chroma: i32) -> Result<Image, Error> {
         let rgb = match space {
             99 => self.rgb(),
@@ -675,7 +733,7 @@ pub(super) fn decode(
     check(h, &index, h.info.id, o, 1)?;
     Renderer { h, o, data, index }
         .render(h.info.id, 0, false, None)?
-        .image(space, chroma)
+        .finish(&h.info, o, space, chroma)
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -720,7 +778,7 @@ pub(super) fn tile(
         })
         .collect();
     let tr = RasterTransform::new(raster.size, &ops).map_err(map)?;
-    let mut image = raster.transform(tr)?.image(space, chroma)?;
+    let mut image = raster.transform(tr)?.finish(&h.info, o, space, chroma)?;
     image._reservation = Some(reservation.into_image());
     image.warnings.extend(crate::warnings::collect(h, o)?);
     image.set_profiles(h)?;

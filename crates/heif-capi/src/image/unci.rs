@@ -401,9 +401,22 @@ pub(crate) fn decode_data(
         let (raw, missing, alpha_warning) = if let Some((x, y)) = xy {
             (grid.decode_tile(x, y).map_err(grid_error)?, 0, false)
         } else {
-            let out = grid
-                .decode_with_diagnostics(!options.strict)
-                .map_err(grid_error)?;
+            let out = match grid.decode_with_diagnostics(!options.strict) {
+                Ok(output) => output,
+                Err(e) => {
+                    // On a later conflict, retain the native layout of the
+                    // first tile that did decode. Never publish partial pixels.
+                    if let Some(layout) = grid.selected_layout() {
+                        let mut notes = h.settings().notes();
+                        let expected = notes
+                            .unci_grids
+                            .entry(h.info.id)
+                            .or_insert_with(|| layout.clone());
+                        expected.check_grid_tile(layout).map_err(grid_error)?;
+                    }
+                    return Err(grid_error(e));
+                }
+            };
             (out.image, out.missing.len(), out.alpha_without_opaque_value)
         };
         // Different calls may request the same RGB conversion. Compare the

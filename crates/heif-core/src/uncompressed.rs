@@ -13,6 +13,8 @@ mod alpha;
 pub mod boxes;
 pub mod components;
 pub use alpha::AlphaReader;
+mod region;
+pub use region::AlphaRegion;
 mod compression;
 mod convert;
 mod display;

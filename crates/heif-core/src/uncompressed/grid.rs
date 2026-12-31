@@ -35,11 +35,13 @@ impl Layout {
             if (x.kind, &x.uri) != (y.kind, &y.uri) {
                 return Err(Error::Invalid("grid tile chroma format"));
             }
-            if x.depth != y.depth {
-                return Err(Error::Invalid("grid tile pixel depth"));
-            }
+            // libheif compares the component datatype before its bit count.
+            // Complex samples can differ in both at once.
             if x.format != y.format {
                 return Err(Error::Invalid("grid tile components"));
+            }
+            if x.depth != y.depth {
+                return Err(Error::Invalid("grid tile pixel depth"));
             }
         }
         Ok(())
@@ -111,6 +113,12 @@ impl<'a> GridReader<'a> {
         }
         Ok((tile, layout))
     }
+    /// Native format established by the first decoded tile, including
+    /// one read before a subsequent tile failed during a full decode.
+    pub fn selected_layout(&self) -> Option<&Layout> {
+        self.selected.as_ref()
+    }
+
     pub fn decode_tile(&mut self, x: u32, y: u32) -> Result<Image> {
         let (tile, layout) = self.tile(x, y)?;
         let image = tile.decode_uncompressed()?;
@@ -182,6 +190,9 @@ impl<'a> GridReader<'a> {
                     continue;
                 }
                 let source = tile.decode_uncompressed()?;
+                if self.selected.is_none() {
+                    self.selected = Some(config);
+                }
                 for (i, c) in layout.components.iter().enumerate() {
                     let (pw, ph) = layout.dimensions(i, w, h)?;
                     let (sw, sh) = layout.dimensions(i, tw, th)?;

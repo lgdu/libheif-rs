@@ -188,3 +188,77 @@ fn one_uri_two_component_ids_across_clipped_grid_edges() {
         }
     }
 }
+
+#[test]
+fn p235_pair_rectangle_matches_chroma_phase_and_retries_a_failed_read() {
+    use heif_core::ItemError;
+    let (mut c, mut a) = fixture();
+    c.layout.interleave = Interleave::TileComponent;
+    c.layout.tile_align = 16;
+    a.layout.columns = 3;
+    a.layout.rows = 4;
+    let data = c.encode_with_alpha_storage(&a, true, [None, None]).unwrap();
+    let pair = AlphaReader::parse(&data).unwrap();
+    assert!(pair.region(1, 0, 4, 8).is_err());
+    assert!(pair.region(0, 1, 4, 8).is_err());
+    assert!(pair.region(2, 0, u32::MAX, 1).is_err());
+    assert!(pair.region(0, 0, 0, 1).is_err());
+    let plan = pair.region(16, 8, 7, 5).unwrap();
+    let bound = plan.required_bytes();
+    // Four 18 x 10 YUV tiles, each split into three independently
+    // padded components. Only the middle Alpha column is needed.
+    let mut spans = Vec::new();
+    plan.visit_ranges(|id, r| {
+        spans.push((id, r));
+        Ok(())
+    })
+    .unwrap();
+    assert_eq!(spans.len(), 14);
+    let [main, alpha] = pair.rasters();
+    let sample = main.data.len() / 4;
+    assert_eq!(
+        bound,
+        7 * 5 * 4 + 4 * 3 * 4 + sample + (18 * 10 + 2 * 9 * 5) * 2
+    );
+    assert_eq!(
+        plan.decode_with(bound - 1, |_, _| unreachable!()),
+        Err(ItemError::Limit)
+    );
+    assert_eq!(
+        plan.decode_with(bound, |_, _| Ok(&[])),
+        Err(ItemError::Truncated)
+    );
+    let mut get = |id, r| {
+        Ok(if id == main.id {
+            &main.data[r]
+        } else {
+            &alpha.data[r]
+        })
+    };
+    for fail in 0..spans.len() {
+        let mut at = 0;
+        let attempt = plan.decode_with(bound, |id, r| {
+            assert_eq!((id, &r), (spans[at].0, &spans[at].1));
+            if at == fail {
+                return Err(ItemError::Truncated);
+            }
+            at += 1;
+            get(id, r)
+        });
+        assert_eq!(attempt, Err(ItemError::Truncated));
+    }
+    let out = plan.decode_with(bound, &mut get).unwrap();
+    assert_eq!(out, plan.decode(bound).unwrap());
+    let full = pair.decode().unwrap();
+    for (i, dst) in out.planes.iter().enumerate() {
+        let scale = if i == 1 || i == 2 { 2 } else { 1 };
+        let (w, h) = out.layout.dimensions(i, 7, 5).unwrap();
+        for y in 0..h {
+            let start = ((8 / scale + y) * (36 / scale) + 16 / scale) * 2;
+            assert_eq!(
+                dst[(2 * y * w) as usize..(2 * (y + 1) * w) as usize],
+                full.planes[i][start as usize..(start + 2 * w) as usize]
+            );
+        }
+    }
+}

@@ -410,6 +410,12 @@ pub(super) fn describe(index: &ImageIndex<'_>, id: u32) -> Result<Info, Failure>
             index.alpha_image_id(id)?.is_some()
         };
         info.alpha = components.iter().any(|v| v.kind == 7) || separate;
+        if separate && !raw_grid {
+            let mask = index.alpha_image_id(id)?;
+            info.premultiplied = index
+                .references()
+                .any(|r| r.from == id && r.kind == *b"prem" && Some(r.to) == mask);
+        }
         info.composite = separate;
         info.preferred = crate::image::unci::format(&components, sampling);
         info.luma = components.first().map_or(-1, |c| c.depth.into());
