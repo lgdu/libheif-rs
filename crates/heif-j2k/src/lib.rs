@@ -3,6 +3,9 @@
 //! Indexed RGB and RGBA stills use one index plane and an explicit full-range identity tag.
 //! The container, marker checks and encoder policies are in Rust.
 //! Native codecs only see a single, bounded codestream or planar buffer.
+mod grid;
+pub use grid::{GridComponents, decode_resolution};
+pub use heif_core::jpeg2000::{ComponentRect, ReferenceGrid};
 mod native;
 mod parameters;
 pub use native::{
@@ -62,6 +65,11 @@ struct Layout {
     dx: u32,
     dy: u32,
     signed_index: u32,
+    ox: u32,
+    oy: u32,
+    tx: u32,
+    ty: u32,
+    discard: u32,
 }
 impl Layout {
     fn new(w: u32, h: u32, format: Format) -> Result<Self> {
@@ -73,6 +81,11 @@ impl Layout {
             h,
             depth: format.bit_depth().into(),
             signed_index: 0,
+            ox: 0,
+            oy: 0,
+            tx: 0,
+            ty: 0,
+            discard: 0,
             planes: format.plane_count() as u32,
             dx: format.chroma_divisor() as u32,
             dy: format.chroma_divisor_y() as u32,
@@ -192,13 +205,6 @@ fn planar(
     palette: Option<&jpeg2000::RgbPalette>,
     backend: DecoderBackend,
 ) -> Result<PlanarImage> {
-    use Format::*;
-    let formats = [
-        [I400, I400p10, I400p12],
-        [I420, I420p10, I420p12],
-        [I422, I422p10, I422p12],
-        [I444, I444p10, I444p12],
-    ];
     if palette.is_some_and(|p| {
         p.rgb_columns()
             .iter()
@@ -211,23 +217,10 @@ fn planar(
             ItemError::Unsupported("use decode_indexed_with_backend for palette opacity").into(),
         );
     }
-    let depth = match palette.map_or(info.depth, |p| p.depth()) {
-        8 => 0,
-        10 => 1,
-        12 => 2,
-        _ => {
-            return Err(ItemError::Unsupported(
-                "use decode_native_with_backend for JPEG 2000 at 16 bits",
-            )
-            .into());
-        }
-    };
-    let chroma = if palette.is_some() {
-        3
-    } else {
-        info.chroma as usize
-    };
-    let format = formats[chroma][depth];
+    let format = grid::planar_format(
+        if palette.is_some() { 3 } else { info.chroma },
+        palette.map_or(info.depth, |p| p.depth()),
+    )?;
     let layout = Layout::new(info.width, info.height, format)?;
     let len =
         PlanarInfo::required_bytes(info.width, info.height, format).ok_or(ItemError::Limit)?;
@@ -266,6 +259,10 @@ fn decode_bytes(
     len: usize,
     backend: DecoderBackend,
 ) -> Result<Vec<u8>> {
+    let layout = layout.with_grid(ReferenceGrid::parse(packet)?);
+    if layout.byte_len()? != len {
+        return Err(ItemError::Unsupported("use decode_resolution for phased chroma").into());
+    }
     let backend = decoder_info(backend)?.backend;
     if layout.signed_index != 0 && backend != DecoderBackend::OpenJpeg {
         return Err(ItemError::Unsupported("signed palette indices require OpenJPEG").into());
@@ -463,7 +460,13 @@ impl Encoder<'_> {
                 opt.lossless = o.lossless.into();
                 opt.levels = o.decompositions.into();
                 opt.progression = o.progression as u32;
-                (opt.tw, opt.th) = o.tile.unwrap_or((l.w, l.h));
+                let grid = l.grid();
+                (opt.tw, opt.th) = o.tile.unwrap_or((
+                    l.w.checked_add(l.ox.saturating_sub(l.tx))
+                        .ok_or(ItemError::Limit)?,
+                    l.h.checked_add(l.oy.saturating_sub(l.ty))
+                        .ok_or(ItemError::Limit)?,
+                ));
                 (opt.bw, opt.bh) = (o.block.0.into(), o.block.1.into());
                 opt.tlm = o.tlm.into();
                 opt.parts = o.tile_parts as u32;
@@ -474,7 +477,9 @@ impl Encoder<'_> {
                 {
                     return Err(ItemError::Invalid("HTJ2K tile, block or decomposition").into());
                 }
-                if u64::from(l.w.div_ceil(opt.tw)) * u64::from(l.h.div_ceil(opt.th)) > 4096 {
+                if grid.tiles((l.w, l.h), (opt.tw, opt.th))? > 4096
+                    || u64::from(l.w + l.ox) * u64::from(l.h + l.oy) > 64 << 20
+                {
                     return Err(ItemError::Limit.into());
                 }
                 if let Some(comment) = o.comment {
@@ -525,6 +530,9 @@ fn encode_bytes(bytes: &[u8], l: Layout, chroma: u8, encoder: Encoder<'_>) -> Re
     // SAFETY: both encoders initialize the entire reported prefix.
     unsafe { packet.set_len(len) };
     let s = Codestream::parse(&packet)?;
+    if ReferenceGrid::parse(&packet)? != l.grid() {
+        return Err(Error::Encode);
+    }
     if (
         s.width,
         s.height,

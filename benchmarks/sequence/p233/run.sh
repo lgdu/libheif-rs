@@ -12,5 +12,7 @@ cc -std=c11 -Wall -Wextra -Werror -O2 -I"$AVC_WORK/oracle" -I"$ref/libheif/api" 
     "$src/../p221/reference.c" -L"$AVC_WORK/oracle/libheif" \
     -Wl,-rpath-link,"$AVC_WORK/oracle/libheif${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" -lheif -o "$work/reference"
 cc -Wall -Wextra -Werror -std=c11 "$src/openjpeg.c" $(pkg-config --libs --cflags libopenjp2) -o "$work/openjpeg"
+c++ -std=c++17 -Wall -Wextra -Werror -O2 "$src/levels.cc" $(pkg-config --cflags --libs openjph) -o "$work/levels"
+(cd "$work" && python3 "$src/levels.py" "$out")
 (cd "$work" && python3 "$src/fields.py" "$avc" "$out" "$@")
 (cd "$work" && python3 "$src/palette.py" "$out" && python3 "$src/measure.py" "$input" "$out" "$@")

@@ -22,10 +22,15 @@ extern "C" {
 namespace {
 struct Layout {
   uint32_t w, h, depth, planes, dx, dy, signed_index;
+  uint32_t ox, oy, tx, ty, discard;
   uint32_t sx(uint32_t i) const { return i ? dx : 1; }
   uint32_t sy(uint32_t i) const { return i ? dy : 1; }
-  uint32_t width(uint32_t i) const { return (w - 1) / sx(i) + 1; }
-  uint32_t height(uint32_t i) const { return (h - 1) / sy(i) + 1; }
+  uint32_t samples(uint32_t start, uint32_t length, uint32_t separation) const {
+    const uint64_t step = uint64_t(separation) << discard;
+    return uint32_t((start + length + step - 1) / step - (start + step - 1) / step);
+  }
+  uint32_t width(uint32_t i) const { return samples(ox, w, sx(i)); }
+  uint32_t height(uint32_t i) const { return samples(oy, h, sy(i)); }
   size_t bytes() const {
     size_t n = 0;
     for (uint32_t i = 0; i < planes; i++) n += size_t(width(i)) * height(i);
@@ -109,21 +114,24 @@ bool decode_opj(const Layout& l, Buffer& b, uint8_t* dst, bool verify = false) {
   auto s = b.stream();
   opj_dparameters_t p;
   opj_set_default_decoder_parameters(&p);
+  p.cp_reduce = l.discard;
   if (!codec || !s || !opj_setup_decoder(codec.get(), &p) ||
       !opj_decoder_set_strict_mode(codec.get(), OPJ_TRUE))
     return false;
   opj_image_t* raw = nullptr;
   auto ok = opj_read_header(s.get(), codec.get(), &raw);
   Image img(raw, opj_image_destroy);
-  if (!ok || !img || img->numcomps != l.planes || img->x0 || img->y0 || img->x1 != l.w ||
-      img->y1 != l.h)
+  if (!ok || !img || img->numcomps != l.planes || img->x0 != l.ox || img->y0 != l.oy ||
+      img->x1 != l.ox + l.w || img->y1 != l.oy + l.h)
     return false;
+  // Recalculate both rounded endpoints at the selected resolution.
+  if (l.discard && !opj_set_decode_area(codec.get(), img.get(), 0, 0, 0, 0)) return false;
   if (!opj_decode(codec.get(), s.get(), img.get()) || !opj_end_decompress(codec.get(), s.get()) ||
       img->numcomps != l.planes)
     return false;
   for (uint32_t i = 0; i < l.planes; i++) {
     const auto& c = img->comps[i];
-    if (!c.data || c.sgnd != l.signed_index || c.prec != l.depth || c.w != l.width(i) || c.h != l.height(i) ||
+    if (!c.data || c.factor != l.discard || c.sgnd != l.signed_index || c.prec != l.depth || c.w != l.width(i) || c.h != l.height(i) ||
         c.dx != l.sx(i) || c.dy != l.sy(i))
       return false;
     for (size_t k = 0; k < size_t(c.w) * c.h; k++) {
@@ -190,12 +198,12 @@ size_t encode_ht(const Layout& l, const Options& o, const uint8_t* src, Buffer& 
   ojph::codestream stream;
   stream.set_planar(true);
   auto siz = stream.access_siz();
-  siz.set_image_extent(ojph::point(l.w, l.h));
+  siz.set_image_extent(ojph::point(l.ox + l.w, l.oy + l.h));
   siz.set_num_components(l.planes);
   for (uint32_t i = 0; i < l.planes; i++)
     siz.set_component(i, ojph::point(l.sx(i), l.sy(i)), l.depth, false);
-  siz.set_image_offset(ojph::point(0, 0));
-  siz.set_tile_offset(ojph::point(0, 0));
+  siz.set_image_offset(ojph::point(l.ox, l.oy));
+  siz.set_tile_offset(ojph::point(l.tx, l.ty));
   siz.set_tile_size(ojph::size(o.tw, o.th));
   auto cod = stream.access_cod();
   cod.set_color_transform(false);

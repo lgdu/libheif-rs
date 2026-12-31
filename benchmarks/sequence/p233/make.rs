@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
 mod fields;
+mod levels;
 mod palette;
 use heif_core::SingleImage;
 use heif_jpeg::{CmykPolarity, ColorModel, InkBlackPoint, InkIntent, InkProfile};
@@ -86,6 +87,7 @@ fn main() -> Result<()> {
     match args[1].as_str() {
         "fields" => fields::run(&args[2]),
         "palette" => palette::run(),
+        "levels" => levels::run(),
         "ink" => ink(&args[2]),
         _ => Err("unknown probe".into()),
     }

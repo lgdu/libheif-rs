@@ -122,16 +122,17 @@ impl MainHeader {
         if u64::from(h.width) * u64::from(h.height) > 64 << 20 || h.width.max(h.height) > 1 << 20 {
             return Err(Error::Limit);
         }
-        if h.tile_width == 0
-            || h.tile_height == 0
-            || h.tile_x_origin >= h.width
-            || h.tile_y_origin >= h.height
-        {
-            return Err(Error::Invalid("JPEG 2000 tile geometry"));
-        }
-        let columns = (h.width - h.tile_x_origin).div_ceil(h.tile_width);
-        let rows = (h.height - h.tile_y_origin).div_ceil(h.tile_height);
-        let tiles = u64::from(columns) * u64::from(rows);
+        let grid = super::ReferenceGrid {
+            image: (h.x_origin, h.y_origin),
+            tile: (h.tile_x_origin, h.tile_y_origin),
+        };
+        let tiles = grid.tiles(
+            (
+                h.width.saturating_sub(h.x_origin),
+                h.height.saturating_sub(h.y_origin),
+            ),
+            (h.tile_width, h.tile_height),
+        )?;
         if max_tiles > 0 && tiles > max_tiles {
             return Err(Error::Limit);
         }

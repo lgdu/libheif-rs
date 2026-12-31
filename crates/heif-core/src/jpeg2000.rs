@@ -7,6 +7,8 @@ use crate::{
     writer::Writer,
 };
 
+mod grid;
+pub use grid::{ComponentRect, ReferenceGrid};
 mod main_header;
 pub use main_header::{Component, MainHeader};
 mod table;
@@ -85,6 +87,7 @@ pub fn components(header: &[u8]) -> Result<u8> {
 /// remains responsible for decoding tile parts and entropy-coded data.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct Codestream {
+    /// Visible width, excluding XOsiz. See [ReferenceGrid] for offsets.
     pub width: u32,
     pub height: u32,
     pub tile_width: u32,
@@ -126,28 +129,7 @@ impl Codestream {
         }
         let mut siz = main_header::siz(&mut r)?;
         let high_throughput = siz.uint(2)? & 0x4000 != 0;
-        let width = siz.uint(4)? as u32;
-        let height = siz.uint(4)? as u32;
-        if siz.uint(8)? != 0 {
-            return Err(Error::Unsupported("JPEG 2000 image origin"));
-        }
-        let tile_width = siz.uint(4)? as u32;
-        let tile_height = siz.uint(4)? as u32;
-        if siz.uint(8)? != 0 {
-            return Err(Error::Unsupported("JPEG 2000 tile origin"));
-        }
-        if [width, height, tile_width, tile_height].contains(&0) {
-            return Err(Error::Invalid("JPEG 2000 dimensions"));
-        }
-        if u64::from(width) * u64::from(height) > 64 << 20
-            || [width, height, tile_width, tile_height]
-                .into_iter()
-                .any(|v| v > 1 << 20)
-            || u64::from(width.div_ceil(tile_width)) * u64::from(height.div_ceil(tile_height))
-                > 4096
-        {
-            return Err(Error::Limit);
-        }
+        let (_, (width, height), (tile_width, tile_height)) = ReferenceGrid::read(&mut siz)?;
         let count = siz.uint(2)?;
         if !matches!(count, 1 | 3) {
             return Err(Error::Unsupported("JPEG 2000 components"));
