@@ -99,7 +99,25 @@ impl PlaneView<'_> {
         alpha: &PlaneView<'_>,
         precision: AlphaPrecision,
     ) -> Result<WideImage, PixelError> {
-        if (self.width(), self.height()) != (alpha.width(), alpha.height()) {
+        let depth = precision.wide_depth(self.format(), alpha.format());
+        self.to_wide_rgba_at_depth(format, alpha, precision, depth)
+    }
+
+    /// Request 10 or 12 significant bits in each 16-bit RGBA word.
+    /// Preserve scales the original coverage directly to this range.
+    /// Libheif first applies the library's normal color-depth conversion,
+    /// then rescales that wide result to the requested range. RGB is
+    /// rescaled from the renderer's depth with rounding to nearest.
+    pub fn to_wide_rgba_at_depth(
+        &self,
+        format: WideFormat,
+        alpha: &PlaneView<'_>,
+        precision: AlphaPrecision,
+        depth: u8,
+    ) -> Result<WideImage, PixelError> {
+        if !matches!(depth, 10 | 12)
+            || (self.width(), self.height()) != (alpha.width(), alpha.height())
+        {
             return Err(PixelError::Layout);
         }
         let mut image = self.to_wide_rgba_color(format)?;
@@ -117,8 +135,14 @@ impl PlaneView<'_> {
                     u16::from_ne_bytes([word[0], word[1]])
                 }
             });
-            image.bit_depth =
-                precision.pack_wide_alpha(self.format(), alpha.format(), format, row, coverage)?;
+            image.bit_depth = precision.pack_wide_alpha_at_depth(
+                self.format(),
+                alpha.format(),
+                format,
+                row,
+                coverage,
+                depth,
+            )?;
         }
         Ok(image)
     }
@@ -217,8 +241,8 @@ impl PlaneView<'_> {
 
 impl AlphaPrecision {
     /// Shared by native rows and assembled grids. The input RGB words
-    /// already use the renderer's depth. Rescale them only when a 12-bit
-    /// mask requires wider output, while writing alpha in the same pass.
+    /// already use the renderer's depth. Rescale them as needed while
+    /// writing alpha in the same pass.
     #[doc(hidden)]
     pub fn pack_wide_alpha(
         self,
@@ -227,6 +251,33 @@ impl AlphaPrecision {
         format: WideFormat,
         output: &mut [u8],
         samples: impl ExactSizeIterator<Item = u16>,
+    ) -> Result<u8, PixelError> {
+        self.pack_wide_alpha_at_depth(
+            color,
+            mask,
+            format,
+            output,
+            samples,
+            self.wide_depth(color, mask),
+        )
+    }
+
+    fn wide_depth(self, color: Format, mask: Format) -> u8 {
+        let rgb_depth = color.bit_depth().max(10);
+        match self {
+            Self::Preserve => rgb_depth.max(mask.bit_depth()),
+            Self::Libheif => rgb_depth,
+        }
+    }
+
+    fn pack_wide_alpha_at_depth(
+        self,
+        color: Format,
+        mask: Format,
+        format: WideFormat,
+        output: &mut [u8],
+        samples: impl ExactSizeIterator<Item = u16>,
+        depth: u8,
     ) -> Result<u8, PixelError> {
         let le = match format {
             WideFormat::RgbaLe => true,
@@ -237,10 +288,6 @@ impl AlphaPrecision {
             return Err(PixelError::Layout);
         }
         let rgb_depth = color.bit_depth().max(10);
-        let depth = match self {
-            Self::Preserve => rgb_depth.max(mask.bit_depth()),
-            Self::Libheif => rgb_depth,
-        };
         let word = |v: u16| if le { v.to_le_bytes() } else { v.to_be_bytes() };
         // The two precision policies coincide when both inputs already
         // have the wide output depth. Leave all three colour words alone.
@@ -259,12 +306,12 @@ impl AlphaPrecision {
                     } else {
                         u16::from_be_bytes(bytes)
                     };
-                    channel.copy_from_slice(&word(normalize(value, 10, 12)));
+                    channel.copy_from_slice(&word(normalize(value, rgb_depth, depth)));
                 }
             }
             let a = match self {
                 Self::Preserve => normalize(sample, mask.bit_depth(), depth),
-                Self::Libheif => mask.wide_alpha(sample, color),
+                Self::Libheif => normalize(mask.wide_alpha(sample, color), rgb_depth, depth),
             };
             pixel[6..].copy_from_slice(&word(a));
         }
@@ -841,6 +888,47 @@ mod tests {
         );
         assert!(WideFormat::RgbaLe.required_bytes(u32::MAX, 2).is_none());
         assert!(WideFormat::RgbBe.required_bytes(1, 0).is_none());
+    }
+
+    #[test]
+    fn explicit_rgba_depth_matches_the_requested_range_and_byte_order() {
+        let color = Row([vec![0, 128, 255], vec![128; 3], vec![128; 3]]);
+        let mask = Row([
+            [1u16, 513, 1023]
+                .into_iter()
+                .flat_map(u16::to_ne_bytes)
+                .collect(),
+            vec![],
+            vec![],
+        ]);
+        let v = PlaneView::new(&color, 3, 1, ENCODE_COLOR, Format::I444);
+        let m = PlaneView::new(&mask, 3, 1, ENCODE_COLOR, Format::I400p10);
+        for fmt in [WideFormat::RgbaLe, WideFormat::RgbaBe] {
+            for p in [AlphaPrecision::Preserve, AlphaPrecision::Libheif] {
+                let src = v.to_wide_rgba_with_precision(fmt, &m, p).unwrap();
+                assert_eq!(
+                    v.to_wide_rgba_at_depth(fmt, &m, p, 10).unwrap().bytes,
+                    src.bytes
+                );
+                let image = v.to_wide_rgba_at_depth(fmt, &m, p, 12).unwrap();
+                let read = |word: &[u8]| {
+                    if fmt == WideFormat::RgbaLe {
+                        u16::from_le_bytes([word[0], word[1]])
+                    } else {
+                        u16::from_be_bytes([word[0], word[1]])
+                    }
+                };
+                for (x, y) in src.bytes.chunks_exact(2).zip(image.bytes.chunks_exact(2)) {
+                    assert_eq!(u32::from(read(y)), (u32::from(read(x)) * 4095 + 511) / 1023);
+                }
+                assert_eq!(
+                    read(&image.bytes[6..8]),
+                    if p == AlphaPrecision::Preserve { 4 } else { 0 }
+                );
+                assert_eq!(image.bit_depth, 12);
+                assert!(v.to_wide_rgba_at_depth(fmt, &m, p, 11).is_err());
+            }
+        }
     }
 
     #[test]

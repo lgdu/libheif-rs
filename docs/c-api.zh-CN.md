@@ -117,7 +117,7 @@ done
 | v5 | `color_conversion_options` 区分首选算法与强制使用。双线性和最近邻的输出差别已核对。独立默认值与嵌入解码选项的默认值分开处理 |
 | v6 | `cancel_decoding` 在下一块开始前查询。收到取消后仍完成该块、上报进度并结束，返回 12/0。v5 忽略取消字段。嵌套和并行回调见 P12.3 |
 | v7 | `color_conversion_options_ext` 支持纯色及棋盘背景。宽字 RGB 合成背景，部分 RGB8 路径直接去掉 Alpha，RGBA 保留 Alpha。平面背景及部分强制采样组合尚不支持 |
-| v8 | 显式 `output_image_nclx_profile` 优先于透传，只接入部分矩阵和范围组合。静图不受 `ignore_sequence_editlist` 和 `num_library_threads` 影响。`num_codec_threads` 优先于上下文，Rust 线程预算为 1–16，另检查 dav1d 越界值。未承诺线程调度相同 |
+| v8 | 显式 `output_image_nclx_profile` 优先于透传，只接入部分矩阵和范围组合。静图不受 `ignore_sequence_editlist` 和 `num_library_threads` 影响。独立编码项的 `num_codec_threads` 单独控制解码器，范围 1–64，0 取 Rust 默认单线程。上下文只影响图块调度，组合图的工作线程上限仍为 16。另检查 dav1d 越界值 |
 | v9 | `autocorrect_broken_input` 处理 colr 标有限范围、码流实际为全范围的输入，v8 忽略此字段 |
 | v10 | `output_image_nclx_profile_passthrough` 可保留源配置。v9 忽略该字段。尚未覆盖完整 ICC 色彩管理与多级派生图组合 |
 

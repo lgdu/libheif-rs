@@ -698,6 +698,12 @@ impl Handle {
         if cfg!(heif_no_multithreading) {
             return 1;
         }
+        // The context setting is a tile scheduling limit. Changing it
+        // after acquiring an individual image must not launch a different
+        // worker pool for a thumbnail, depth map or other coded item.
+        if self.info.coded {
+            return codec_threads.clamp(1, 64) as u32;
+        }
         let budget = if codec_threads > 0 {
             codec_threads
         } else {

@@ -18,3 +18,16 @@ cc -std=c11 -Wall -Wextra -Werror -O2 "$src/temporal.c" \
     $(pkg-config --cflags --libs aom dav1d) -o "$run/temporal"
 rustc --edition=2024 "${args[@]}" "$src/temporal.rs" -o "$run/temporal-rs"
 python3 "$src/temporal.py"
+if [[ ${1:-} == --sdk ]]; then
+    bash "$src/sdk.sh" "$run/sdk"
+    export P235_DE265_RS="$run/sdk/lib"
+fi
+cc -std=c11 -Wall -Wextra -Werror -O2 "$src/reconstruct.c" \
+    $(pkg-config --cflags --libs x265) -o "$run/reconstruct"
+rustc --edition=2024 "${args[@]}" "$src/quality.rs" -o "$run/quality"
+python3 "$src/quality.py"
+cc -std=c11 -Wall -Wextra -Werror -Wno-unused-function -O2 -I"$prefix/include" \
+    "$src/threads.c" -Wl,--export-dynamic -L"$prefix/lib" -Wl,-rpath-link,"$prefix/lib:$LD_LIBRARY_PATH" \
+    -lheif -ldl $(pkg-config --cflags libde265 dav1d) -o "$run/threads"
+rustc --edition=2024 "${args[@]}" "$src/precision.rs" -o "$run/precision"
+python3 "$src/planes.py"
