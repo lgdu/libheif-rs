@@ -31,3 +31,4 @@ cc -std=c11 -Wall -Wextra -Werror -Wno-unused-function -O2 -I"$prefix/include" \
     -lheif -ldl $(pkg-config --cflags libde265 dav1d) -o "$run/threads"
 rustc --edition=2024 "${args[@]}" "$src/precision.rs" -o "$run/precision"
 python3 "$src/planes.py"
+python3 "$src/surfaces.py"

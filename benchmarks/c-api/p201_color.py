@@ -26,6 +26,7 @@ def reference(source, build, work, sharp):
             raise ValueError(f"Unexpected conversion.cc: {old}")
         text = text.replace(old, new)
     text += "\n" + Path(__file__).with_suffix(".inc").read_text()
+    text += "\n" + (Path(__file__).parent / "p235/rounding.inc").read_text()
     return build_oracle(source, build, work, sharp, text, opts)
 
 
@@ -50,6 +51,8 @@ def main():
     if args.sharp and "sharpyuv" in disabled:
         raise ValueError("SharpYUV disabled")
     rust["HEIF_RS_DISABLED"] = ",".join(sorted(disabled))
+    from p235.rounding import compare
+    compare(ROOT, exe, env, rust, work, args.native, args.sharp)
     (work / "differences.log").write_text("")
     rows = []
     for width, height in [(12, 8), (13, 8), (12, 9), (13, 9), (1, 9), (13, 1), (1, 1)]:
