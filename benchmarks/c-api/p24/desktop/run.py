@@ -85,7 +85,7 @@ def build(folder, lib, includes, symbols, msvc):
         module = name == "plugin_fixture"
         out = plugin if module else name + EXE
         if msvc:
-            mode = ["/LD"] if module else ["/FItrace.h"]
+            mode = ["/LD"] if module else [f"/FI{folder / 'trace.h'}"]
             args = [*mode, source, "abi.lib", f"/Fe:{out}"]
         else:
             mode = ["-shared", "-fPIC"] if module else ["-include", "trace.h"]
@@ -197,7 +197,7 @@ def main():
             before, pixels, count = invoke(writer, name, *args)
             check = "write"
             if not writing:
-                after, other, reached = invoke(1 - writer, name, *args)
+                after, other, _ = invoke(1 - writer, name, *args)
                 need(pixels == other, name, args, pixels, other)
                 # The first line of lifetime describes the provider's own
                 # encoded file. Lines 2 and 3 use the same external inputs.
