@@ -24,8 +24,11 @@ pub(super) const TUNES: &[&str] = &["psnr", "ssim", "grain", "fastdecode"];
 /// or use the existing [`EncoderOptions::lossless`] convenience option.
 ///
 /// Native `x264:*` strings go to x264_param_parse when the encoder opens.
-/// Use trusted settings only. File-backed modes, interlaced layouts and
-/// crops larger than the padding are rejected before opening the encoder.
+/// Use trusted settings only. File-backed modes and crops larger than
+/// the padding are rejected before opening the encoder. For interlaced
+/// encoding supply both fields woven into each input frame. Set `x264:tff`
+/// or `x264:bff` for field order, or `x264:fake-interlaced` for progressive
+/// pictures in an interlace-capable stream. Use FFmpeg for decoding these.
 /// The HEIF container requires length-prefixed NAL units even if an
 /// `x264:annexb` setting requests start codes.
 #[derive(Clone, Debug)]

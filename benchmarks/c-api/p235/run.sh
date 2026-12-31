@@ -60,3 +60,4 @@ P218_PROFILES="${P218_PROFILES:-$work/device-profiles}" python3 "$src/device.py"
 python3 "$src/gray.py"
 rustc --edition=2024 "${args[@]}" "$src/camera.rs" -o "$run/camera-rs"
 python3 "$src/camera.py"
+source "$src/../p24/clients.sh" default

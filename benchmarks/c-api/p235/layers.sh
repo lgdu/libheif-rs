@@ -42,3 +42,4 @@ cc -std=c11 -DHEIF_ENABLE_EXPERIMENTAL_FEATURES=1 -O2 -Wall -Wextra -Werror -Wno
 python3 "$src/layers.py"
 python3 "$src/volume.py"
 python3 "$src/attachments.py"
+source "$src/../p24/clients.sh" compression

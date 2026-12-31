@@ -284,10 +284,16 @@ struct Encoder {
       bad_option = 2;
       return false;
     }
-    // Do not reinterpret borrowed planes or emit a field-coded stream.
+    // Interlaced input is a woven frame in the same planar layout. x264
+    // handles the field split. Both interlaced modes use pairs of macroblock
+    // rows, even when fake-interlaced encodes progressive pictures.
+    const bool fields = p.b_interlaced || p.b_fake_interlaced;
+    const int rows = fields ? 32 : 16;
+    const int64_t coded_h = (int64_t(c.h) + rows - 1) / rows * rows;
+    const int64_t coded_w = (int64_t(c.w) + 15) / 16 * 16;
     if (p.i_bitdepth != c.depth ||
         p.i_csp != (formats[c.chroma] | (c.depth == 10 ? X264_CSP_HIGH_DEPTH : 0)) ||
-        p.b_interlaced || p.b_fake_interlaced) {
+        coded_h * coded_w > (64 << 20)) {
       bad_option = 3;
       return false;
     }

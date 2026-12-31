@@ -240,10 +240,9 @@ fn native_overwrite_reset_and_layout_guards() {
     assert!(vcl(&p.encode_planar(&raw).unwrap()) == baseline);
     for key in ["x264:interlaced", "x264:fake-interlaced"] {
         p.set(key, "1").unwrap();
-        assert!(matches!(
-            p.encode_planar(&raw),
-            Err(Error::Unsupported("x264 layout"))
-        ));
+        let file = p.encode_planar(&raw).unwrap();
+        let config = PrimaryItem::parse(&file).unwrap().avc_config.unwrap();
+        assert!(AvcEntry::parse(config).unwrap().interlaced());
         p.set(key, "0").unwrap();
     }
 }
@@ -307,6 +306,47 @@ fn sequence_vcl(file: &[u8]) -> Vec<Vec<u8>> {
         .iter()
         .map(|s| packet_vcl(s.bytes))
         .collect()
+}
+
+fn check_interlaced(rust: &[u8], native: &[u8], movie: bool, _settings: &[&str]) {
+    for file in [rust, native] {
+        if movie {
+            let track = AvcTrack::parse(file).unwrap();
+            assert!(track.sample_entry(0).unwrap().interlaced());
+        } else {
+            let config = PrimaryItem::parse(file).unwrap().avc_config.unwrap();
+            assert!(AvcEntry::parse(config).unwrap().interlaced());
+        }
+    }
+    #[cfg(feature = "ffmpeg")]
+    {
+        use heif_avc::{DecoderBackend::Ffmpeg, SequenceDecoder, decode_planar_with_backend};
+        if movie {
+            let open = |file| SequenceDecoder::with_backend(file, 1, 1, Ffmpeg).unwrap();
+            let (mut a, mut b) = (open(rust), open(native));
+            for _ in 0..3 {
+                let left = a.next().unwrap().unwrap();
+                let right = b.next().unwrap().unwrap();
+                assert_eq!(a.last_field_order(), b.last_field_order());
+                if _settings.contains(&"x264:tff") {
+                    assert_eq!(a.last_field_order(), Some(heif_avc::FieldOrder::TopFirst));
+                }
+                if _settings.contains(&"x264:bff") {
+                    assert_eq!(
+                        a.last_field_order(),
+                        Some(heif_avc::FieldOrder::BottomFirst)
+                    );
+                }
+                assert!(left.image.bytes == right.image.bytes);
+            }
+            assert!(a.next().is_none() && b.next().is_none());
+        } else {
+            let a = decode_planar_with_backend(rust, Ffmpeg).unwrap();
+            let b = decode_planar_with_backend(native, Ffmpeg).unwrap();
+            assert_eq!((a.width, a.height), (96, 64));
+            assert!(a.bytes == b.bytes);
+        }
+    }
 }
 
 #[test]
@@ -396,6 +436,61 @@ fn upstream_p1111_x264_encode() {
         &["x264:crop-rect", "2,2,0,0", "x264:crop_rect", "0,0,0,0"],
         &["x264:interlaced", "1"],
         &["x264:fake-interlaced", "1"],
+        &["x264:tff", "1", "x264:pic-struct", "1"],
+        &["x264:bff", "1", "x264:pic-struct", "1"],
+        &["@source", "420p10", "chroma", "420", "x264:interlaced", "1"],
+        &[
+            "@source",
+            "422p10",
+            "chroma",
+            "422",
+            "x264:fake-interlaced",
+            "1",
+        ],
+        &[
+            "@sequence",
+            "1",
+            "x264:fps",
+            "25/1",
+            "x264:threads",
+            "1",
+            "x264:interlaced",
+            "1",
+        ],
+        &[
+            "@sequence",
+            "1",
+            "x264:fps",
+            "25/1",
+            "x264:threads",
+            "1",
+            "x264:tff",
+            "1",
+            "x264:pic-struct",
+            "1",
+        ],
+        &[
+            "@sequence",
+            "1",
+            "x264:fps",
+            "25/1",
+            "x264:threads",
+            "1",
+            "x264:bff",
+            "1",
+            "x264:pic-struct",
+            "1",
+        ],
+        &[
+            "@sequence",
+            "1",
+            "x264:fps",
+            "25/1",
+            "x264:threads",
+            "1",
+            "x264:fake-interlaced",
+            "1",
+        ],
         &["x264:annexb", "1"],
         &["x264:slices", "2"],
         &["x264:threads", "2"],
@@ -526,41 +621,32 @@ fn upstream_p1111_x264_encode() {
         };
         let rust_status = match &encoded {
             Ok(_) => "ok",
-            Err(Error::Unsupported("x264 layout")) => "progressive-only",
             Err(Error::Unsupported(_)) => "unsupported",
             Err(Error::Invalid(_)) => "invalid",
             Err(Error::Encode) => "encode-error",
             Err(e) => panic!("{settings:?} {e}"),
         };
         let mut equal = "";
-        if matches!(settings, ["x264:interlaced" | "x264:fake-interlaced", "1"]) {
-            // The native plugin can emit non-progressive streams. The Rust
-            // x264 encoder intentionally writes progressive layouts only.
-            assert_eq!((reference_status, rust_status), ("ok", "progressive-only"));
+        assert_eq!(reference_status, rust_status, "{settings:?}");
+        if let Ok(bytes) = encoded {
             let native = fs::read(&file).unwrap();
-            let config = PrimaryItem::parse(&native).unwrap().avc_config.unwrap();
-            assert!(AvcEntry::parse(config).unwrap().interlaced());
-            #[cfg(feature = "ffmpeg")]
-            {
-                let picture =
-                    heif_avc::decode_planar_with_backend(&native, heif_avc::DecoderBackend::Ffmpeg)
-                        .unwrap();
-                assert_eq!((picture.width, picture.height), (96, 64));
+            if movie {
+                assert!(
+                    sequence_vcl(&bytes) == sequence_vcl(&native),
+                    "{settings:?}"
+                );
+            } else {
+                assert!(vcl(&bytes) == vcl(&native), "{settings:?}");
             }
-        } else {
-            assert_eq!(reference_status, rust_status, "{settings:?}");
-            if let Ok(bytes) = encoded {
-                let native = fs::read(&file).unwrap();
-                if movie {
-                    assert!(
-                        sequence_vcl(&bytes) == sequence_vcl(&native),
-                        "{settings:?}"
-                    );
-                } else {
-                    assert!(vcl(&bytes) == vcl(&native), "{settings:?}");
-                }
-                equal = "true";
+            if settings.iter().any(|s| {
+                matches!(
+                    *s,
+                    "x264:interlaced" | "x264:fake-interlaced" | "x264:tff" | "x264:bff"
+                )
+            }) {
+                check_interlaced(&bytes, &native, movie, settings);
             }
+            equal = "true";
         }
         let mode = if movie { "sequence" } else { "still" };
         let options = settings
@@ -573,5 +659,91 @@ fn upstream_p1111_x264_encode() {
     if let Some(path) = env::var_os("X264_PARAMETER_CSV") {
         fs::write(path, csv).unwrap();
     }
+    #[cfg(feature = "ffmpeg")]
+    check_default_fps(&exe, &file);
     fs::remove_dir_all(dir).unwrap();
+}
+
+// The reference supplies the sample duration as the numerator and the
+// track timescale as the denominator. Check the actual SPS as well as the
+// container timeline. Do not carry this inversion into the Rust defaults.
+#[cfg(feature = "ffmpeg")]
+fn check_default_fps(exe: &std::path::Path, file: &std::path::Path) {
+    use std::{
+        fs,
+        io::Write,
+        process::{Command, Stdio},
+    };
+    let mut csv = String::from("mode,host,duration,timescale,num_units_in_tick,time_scale\n");
+    let raw = image();
+    for (name, fps) in [("automatic", None), ("explicit", Some("25/1"))] {
+        let mut p = X264Parameters::default();
+        let mut probe = Command::new(exe);
+        probe.arg(file).args(["@sequence", "1"]);
+        let mut set = |key: &str, value: &str| {
+            p.set(key, value).unwrap();
+            probe.args([key, value]);
+        };
+        set("x264:threads", "1");
+        set("x264:interlaced", "1");
+        if let Some(value) = fps {
+            set("x264:fps", value);
+        }
+        let mut child = probe
+            .stdin(Stdio::piped())
+            .stdout(Stdio::null())
+            .spawn()
+            .unwrap();
+        child.stdin.take().unwrap().write_all(&raw.bytes).unwrap();
+        assert!(child.wait().unwrap().success());
+        let native = fs::read(file).unwrap();
+        let bytes = sequence(&p, &raw).unwrap();
+        assert_eq!(sequence_vcl(&bytes) == sequence_vcl(&native), fps.is_some());
+        for (host, data) in [("upstream", &native), ("rust", &bytes)] {
+            let track = AvcTrack::parse(data).unwrap();
+            assert!(track.samples().iter().all(|s| s.duration == 40));
+            fs::write(file, data).unwrap();
+            let output = Command::new("ffmpeg")
+                .args(["-hide_banner", "-loglevel", "info", "-i"])
+                .arg(file)
+                .args([
+                    "-map",
+                    "0:v:0",
+                    "-c:v",
+                    "copy",
+                    "-bsf:v",
+                    "trace_headers",
+                    "-f",
+                    "null",
+                    "-",
+                ])
+                .output()
+                .unwrap();
+            assert!(output.status.success());
+            let log = String::from_utf8_lossy(&output.stderr);
+            let value = |tag: &str| -> u32 {
+                log.lines()
+                    .find(|l| l.split_whitespace().any(|w| w == tag))
+                    .unwrap()
+                    .split_whitespace()
+                    .last()
+                    .unwrap()
+                    .parse()
+                    .unwrap()
+            };
+            let (tick, time) = (value("num_units_in_tick"), value("time_scale"));
+            assert_eq!(
+                (tick, time),
+                if host == "upstream" && fps.is_none() {
+                    (25, 2)
+                } else {
+                    (1, 50)
+                }
+            );
+            csv += &format!("{name},{host},40,1000,{tick},{time}\n");
+        }
+    }
+    if let Some(path) = std::env::var_os("X264_TIMING_CSV") {
+        fs::write(path, csv).unwrap();
+    }
 }

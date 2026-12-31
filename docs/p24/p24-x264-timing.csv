@@ -1,0 +1,5 @@
+mode,host,duration,timescale,num_units_in_tick,time_scale
+automatic,upstream,40,1000,25,2
+automatic,rust,40,1000,1,50
+explicit,upstream,40,1000,1,50
+explicit,rust,40,1000,1,50

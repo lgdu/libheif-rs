@@ -6,7 +6,7 @@ from boxes import Directory, ispe, pixi
 from common import LIBS, OK, WORK, atom, check, fnv, one, run, save
 
 
-def inputs(data, config, op):
+def inputs(data, config, op, size=64):
     check(data[:3] == bytes([18, 0, 10]) and data[3] < 128, data[:4])
     end = 4 + data[3]
     seq = data[2:end] if config else b""
@@ -17,7 +17,7 @@ def inputs(data, config, op):
         b"av01",
         item,
         [
-            ispe(64, 64),
+            ispe(size, size),
             pixi(8, 8, 8),
             atom(b"av1C", bytes([0x81, 0, 12, 0]), seq),
             atom(b"a1op", bytes([op])),

@@ -379,12 +379,12 @@ int heif_rs_sequence_receive(Dav1dContext *ctx, int64_t index, int restart, int 
     return status;
 }
 
-// An explicitly indexed temporal item has exactly one displayed image
-// per admitted temporal unit. Keep reference pictures in dav1d and pass
+// Decode every admitted spatial layer of each temporal unit. The Rust
+// index identifies the final picture to publish. Keep references in dav1d and pass
 // just the requested frame to Rust. Validate and drain the whole packet
 // before publishing success, including pictures after the requested one.
 int heif_rs_temporal_frame(const uint8_t *bytes, size_t size, int threads, unsigned limit,
-                           uint8_t op, const uint8_t *tids, size_t count, size_t target,
+                           uint8_t op, const uint8_t *layers, size_t count, size_t target,
                            void (*visit)(void *, const Frame *), void *state) {
     Dav1dSequenceHeader seq;
     if (dav1d_parse_sequence_header(&seq, bytes, size) < 0 ||
@@ -394,8 +394,9 @@ int heif_rs_temporal_frame(const uint8_t *bytes, size_t size, int threads, unsig
     settings.n_threads = threads;
     settings.max_frame_delay = 1;
     settings.operating_point = op;
-    settings.all_layers = 0;
+    settings.all_layers = 1;
     settings.frame_size_limit = limit;
+    int widths[4] = {0}, heights[4] = {0};
     Dav1dContext *ctx = NULL;
     if (dav1d_open(&ctx, &settings) < 0) return -1;
     Dav1dData data = {0};
@@ -416,15 +417,19 @@ int heif_rs_temporal_frame(const uint8_t *bytes, size_t size, int threads, unsig
         if (status < 0) break;
         const int layout = picture_layout(&picture);
         const Dav1dFrameHeader *header = picture.frame_hdr;
-        if (i >= count || !layout || header->spatial_id != 0 ||
-            header->temporal_id != tids[i] || !header->show_frame || header->show_existing_frame ||
+        const unsigned sid = header->spatial_id;
+        if (i >= count || !layout || sid >= 4 || sid != ((layers[i] >> 3) & 3u) ||
+            header->temporal_id != (layers[i] >> 5) || !header->show_frame || header->show_existing_frame ||
             (!i && header->frame_type != DAV1D_FRAME_TYPE_KEY) ||
-            picture.p.w != seq.max_width || picture.p.h != seq.max_height ||
+            picture.p.w > seq.max_width || picture.p.h > seq.max_height ||
+            (widths[sid] && (picture.p.w != widths[sid] || picture.p.h != heights[sid])) ||
             op >= picture.seq_hdr->num_operating_points ||
             picture.seq_hdr->operating_points[op].idc != seq.operating_points[op].idc) {
             status = 1;
-        } else if (i == target) {
-            visit_picture(&picture, layout, visit, state);
+        } else {
+            widths[sid] = picture.p.w;
+            heights[sid] = picture.p.h;
+            if (i == target) visit_picture(&picture, layout, visit, state);
         }
         dav1d_picture_unref(&picture);
         if (status) break;

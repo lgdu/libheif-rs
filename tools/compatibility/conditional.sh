@@ -24,7 +24,7 @@ echo "Conditional logs: $work"
 if [[ $simd == neon && -n ${VVC_SCALAR_REFERENCE:-} ]]; then
     export VVC_COMPARISON="$work/vvc-arm64.csv" VVC_PLANE_COMPARISON="$work/vvc-planes.csv"
 fi
-export P1110_OUTPUT="$work/images" HEIF_APPLE_FIXTURE_DIR="$work/apple" X264_PARAMETER_CSV="$work/x264.csv"
+export P1110_OUTPUT="$work/images" HEIF_APPLE_FIXTURE_DIR="$work/apple" X264_TIMING_CSV="$work/x264-timing.csv" X264_PARAMETER_CSV="$work/x264.csv"
 mkdir "$P1110_OUTPUT" "$HEIF_APPLE_FIXTURE_DIR"
 export HEIF_CORPUS="${HEIF_CORPUS:-$PWD/target/avif-iso/official/av1-avif/testFiles/Link-U}"
 base_libs="${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
@@ -43,7 +43,8 @@ LD_LIBRARY_PATH="$prefix/lib$base_libs" run workspace "${all[@]}" --no-fail-fast
 LD_LIBRARY_PATH="$prefix/lib$base_libs" run pinned "${all[@]}" -- --ignored libheif
 LD_LIBRARY_PATH="$prefix/lib$base_libs" run fixtures "${all[@]}" -- --ignored upstream_unc upstream_p1110 local_file_types context::upstream:: mini::upstream::
 run parameters "${all[@]}" -- --ignored upstream_p1111 export_apple_fixtures wasm_bridge --test-threads=1
-cmp docs/x264-parameters.csv "$X264_PARAMETER_CSV"
+cmp docs/p24/p24-x264.csv "$X264_PARAMETER_CSV"
+cmp docs/p24/p24-x264-timing.csv "$X264_TIMING_CSV"
 LD_LIBRARY_PATH="$AV1_REFERENCE_LIB$base_libs" run av1 cargo test --locked --offline -p heif-avif \
     --all-features --test parameters -- --ignored upstream_av1_parameter_encodes
 # x265_api_get may dlopen the *unversioned* multilib as a fallback.

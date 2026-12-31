@@ -147,6 +147,7 @@ jobs:
             target/conditional/run.*/*.log
             target/conditional/run.*/*.err
             target/conditional/run.*/x264.csv
+            target/conditional/run.*/x264-timing.csv
             target/conditional/run.*/vvc-arm64.csv
             target/conditional/run.*/vvc-planes.csv
             target/conditional/p224/*.csv

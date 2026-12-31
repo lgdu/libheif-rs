@@ -72,6 +72,9 @@ pub struct HevcSps {
     pub profile: [u8; 12],
     pub coded: (u32, u32),
     pub visible: (u32, u32),
+    /// True for three independently coded monochrome planes in a 4:4:4
+    /// sequence. The decoder must support colour_plane_id in slice headers.
+    pub separate_colour_plane: bool,
 }
 
 impl HevcSps {
@@ -126,11 +129,9 @@ impl HevcSps {
         if chroma != u32::from(chroma_id) {
             return Err(Invalid("SPS and hvcC chroma format"));
         }
-        // Only 4:4:4 carries separate_colour_plane_flag. Independent coded
-        // pictures for each color plane are outside our single-picture model.
-        if chroma == 3 && bits.read(1)? != 0 {
-            return Err(Unsupported("separate HEVC color planes"));
-        }
+        // The hvcC chroma ID remains 3. Independent planes have
+        // ChromaArrayType 0 and use the same 1x1 crop units as 4:4:4.
+        let separate_colour_plane = chroma == 3 && bits.read(1)? != 0;
         let w = bits.ue()?;
         let h = bits.ue()?;
         if w == 0 || h == 0 || w % 2 != 0 || h % 2 != 0 {
@@ -168,6 +169,7 @@ impl HevcSps {
                 profile,
                 coded: (w, h),
                 visible: (visible[0], visible[1]),
+                separate_colour_plane,
             },
             vps_id,
             sps_id,

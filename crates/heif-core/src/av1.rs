@@ -9,7 +9,7 @@ use std::borrow::Cow;
 mod layers;
 mod temporal;
 pub use layers::{LayerIndex, index_layers};
-pub use temporal::temporal_layers;
+pub use temporal::{TemporalUnit, temporal_layers, temporal_units};
 
 const PACKET_LIMIT: usize = 256 << 20;
 

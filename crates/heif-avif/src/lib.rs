@@ -277,17 +277,19 @@ pub struct TemporalFrame {
     pub image: PlanarImage,
     /// Temporal layer in the unfiltered sequence.
     pub temporal_id: u8,
+    /// Spatial layer of the returned picture at this operating point.
+    pub spatial_id: u8,
     /// Total visible pictures at this operating point.
     pub frame_count: usize,
 }
 
 /// Read a zero-based displayed frame within an operating point. This explicit
-/// entry point handles one opaque, untransformed AV1 item with one spatial
-/// layer and one visible frame per temporal unit. A movie track should use
+/// entry point handles one opaque, untransformed AV1 item. It returns the
+/// highest admitted spatial layer of each unit. A movie track should use
 /// the sequence decoder instead. Ordinary still decoders remain strict.
 ///
 /// The operating point must agree with any a1op property. 'max_frames'
-/// bounds all coded temporal units, including those skipped by the point.
+/// bounds all coded frames across both axes, including skipped layers.
 /// The decoder checks the entire packet before returning the chosen frame.
 pub fn decode_item_temporal_frame(
     data: &[u8],
@@ -304,10 +306,11 @@ pub fn decode_item_temporal_frame(
         frame,
         threads,
         max_frames,
-        |p, temporal_id, frame_count| {
+        |p, temporal_id, spatial_id, frame_count| {
             Ok(TemporalFrame {
                 image: p.render(true)?.into_planar(),
                 temporal_id,
+                spatial_id,
                 frame_count,
             })
         },
@@ -324,7 +327,7 @@ pub fn with_item_temporal_preview<T>(
     max_frames: usize,
     consume: impl FnOnce(PlaneView<'_>) -> T,
 ) -> Result<T, DecodeError> {
-    with_temporal(data, id, None, 0, threads, max_frames, |p, _, _| {
+    with_temporal(data, id, None, 0, threads, max_frames, |p, _, _, _| {
         consume(p.view())
     })
 }
@@ -336,7 +339,7 @@ fn with_temporal<T>(
     frame: usize,
     threads: u32,
     max_frames: usize,
-    consume: impl FnOnce(native::Planes<'_>, u8, usize) -> T,
+    consume: impl FnOnce(native::Planes<'_>, u8, u8, usize) -> T,
 ) -> Result<T, DecodeError> {
     if point.is_some_and(|p| p > 31) || frame >= max_frames {
         return Err(DecodeError::Invalid("AV1 temporal selection"));
@@ -347,24 +350,43 @@ fn with_temporal<T>(
     let point = point
         .or(item.av1_operating_point)
         .ok_or(DecodeError::Unsupported("AV1 picture layout"))?;
-    if item.av1_operating_point.is_some_and(|op| op != point)
-        || item.av1_spatial_layer.is_some_and(|id| id != 0)
-    {
+    if item.av1_operating_point.is_some_and(|op| op != point) {
         return Err(DecodeError::Invalid("conflicting AV1 layer"));
     }
     item.av1_operating_point = Some(point);
     with_packet(&item, DecoderBackend::Dav1d, |packet, item, expected| {
-        let tids =
-            heif_core::av1::temporal_layers(packet, point, max_frames).map_err(|e| match e {
+        let units =
+            heif_core::av1::temporal_units(packet, point, max_frames).map_err(|e| match e {
                 ItemError::Limit => DecodeError::Limit,
                 ItemError::Unsupported(reason) => DecodeError::Unsupported(reason),
                 other => DecodeError::Container(other),
             })?;
-        let &temporal_id = tids
+        let requested = units
             .get(frame)
             .ok_or(DecodeError::Invalid("AV1 temporal frame"))?;
-        native::decode_temporal(packet, item, expected, threads, &tids, frame, |p| {
-            consume(p, temporal_id, tids.len())
+        let spatial_id = requested.spatial_mask.ilog2() as u8;
+        if item.av1_spatial_layer.is_some_and(|id| id != spatial_id) {
+            return Err(DecodeError::Invalid("conflicting AV1 spatial layer"));
+        }
+        // Drain every admitted picture. The last picture in each unit is
+        // the output, earlier ones may be inter-layer prediction inputs.
+        let mut layers = Vec::new();
+        let mut target = 0;
+        for (idx, unit) in units.iter().enumerate() {
+            layers
+                .try_reserve(unit.spatial_mask.count_ones() as usize)
+                .map_err(|_| DecodeError::Limit)?;
+            for sid in 0..4 {
+                if unit.spatial_mask & (1 << sid) != 0 {
+                    layers.push((unit.temporal_id << 5) | (sid << 3));
+                }
+            }
+            if idx == frame {
+                target = layers.len() - 1;
+            }
+        }
+        native::decode_temporal(packet, item, expected, threads, &layers, target, |p| {
+            consume(p, requested.temporal_id, spatial_id, units.len())
         })
     })
 }

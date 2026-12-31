@@ -88,6 +88,11 @@ fn checked_sps(
     if sps.visible != (width, height) {
         return Err(Invalid("SPS and ispe dimensions"));
     }
+    // The native decoders used by this adapter take one picture per
+    // access unit. Do not submit three independent planes as three frames.
+    if sps.separate_colour_plane {
+        return Err(Unsupported("separate HEVC color planes"));
+    }
     Ok((sps.profile, sps.coded))
 }
 
