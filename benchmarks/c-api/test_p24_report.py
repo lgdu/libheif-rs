@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: LGPL-3.0-or-later
 from pathlib import Path
+import subprocess
 import sys
 from tempfile import TemporaryDirectory
 import unittest
@@ -7,6 +8,7 @@ from unittest.mock import patch
 from zipfile import ZipFile
 
 from p219_report import digest, sequence_replay
+from p219_sdks import tool
 from p225_archives import checked_remotely
 from p24_mobile import check_archive
 from p24_packages import from_audit
@@ -18,6 +20,21 @@ with patch.object(sys, "path", [str(Path(__file__).parent / "p24"), *sys.path]):
 
 
 class P24Comparison(unittest.TestCase):
+    def test_archive_reader_diagnostics(self):
+        obj = "lib.a(member): no symbols\n"
+        with patch("p219_sdks.subprocess.run") as run:
+            run.return_value = subprocess.CompletedProcess([], 0, "symbols", obj)
+            self.assertEqual(tool("nm", "-g", "lib.a"), "symbols")
+            run.return_value = subprocess.CompletedProcess([], 1, "partial", obj + "unknown attribute\n")
+            with self.assertRaisesRegex(ValueError, "unknown attribute"):
+                tool("nm", "-g", "lib.a")
+            run.return_value = subprocess.CompletedProcess([], 1, "partial", obj)
+            with self.assertRaises(subprocess.CalledProcessError):
+                tool("nm", "-g", "lib.a")
+            run.return_value = subprocess.CompletedProcess([], 0, "", obj)
+            with self.assertRaisesRegex(ValueError, "no symbols"):
+                tool("readobj", "lib.a")
+
     def test_inventory(self):
         self.assertEqual(29, len(PANELS))
         self.assertEqual(4360, sum(n for n, _ in PANELS.values()))

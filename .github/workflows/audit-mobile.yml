@@ -44,11 +44,14 @@ jobs:
       - name: Check the package, dependencies, libraries and deployment targets
         run: |
           set -euo pipefail
-          sudo apt-get update -qq
-          sudo apt-get install --no-install-recommends -y llvm-18
-          export PATH="/usr/lib/llvm-18/bin:$PATH"
-          llvm-readobj --version
+          # Keep SDK preparation at the MSRV. Use the LLVM 23 readers from
+          # the desktop audit for Mach-O members with embedded LLVM bitcode.
           rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --no-self-update
+          rustup toolchain install 1.100.1 --profile minimal --no-self-update --component llvm-tools-preview
+          export PATH="$(rustc +1.100.1 --print target-libdir)/../bin:$PATH"
+          for tool in llvm-nm llvm-readobj llvm-objdump; do
+            "$tool" --version | grep -E 'LLVM version 23\.'
+          done
           bash tools/release/mobile/prepare.sh
           python3 tools/release/mobile/notices.py "$MOBILE_WORK"
           python3 benchmarks/c-api/p24_mobile.py "$PLATFORM" sdk.zip \

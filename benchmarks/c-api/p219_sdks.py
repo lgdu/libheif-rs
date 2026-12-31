@@ -24,11 +24,14 @@ APPLE_CPU = {0x0100000C: "arm64", 0x01000007: "x86_64"}
 
 def tool(name, *args):
     result = subprocess.run(
-        ["llvm-" + name, *args], capture_output=True, text=True, timeout=90, check=True
+        ["llvm-" + name, *args], capture_output=True, text=True, timeout=90, check=False
     )
+    # llvm-nm may see archive members without any public symbols. Surface
+    # the actual reader error if a later object cannot be inspected.
     for line in result.stderr.splitlines():
-        if not (name == "nm" and line.endswith(": no symbols")):
-            raise ValueError(line)
+        if line and not (name == "nm" and line.endswith(": no symbols")):
+            raise ValueError(f"llvm-{name}: {line}")
+    result.check_returncode()
     return result.stdout
 
 
