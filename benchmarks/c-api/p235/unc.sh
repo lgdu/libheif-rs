@@ -1,0 +1,15 @@
+#!/usr/bin/env bash
+# SPDX-License-Identifier: LGPL-3.0-or-later
+# Uses the uncompressed-codec build from native.sh optional.
+set -euo pipefail
+cd "$(dirname "$0")/../../.."
+src=$PWD/benchmarks/c-api/p235
+source benchmarks/c-api/p22_env.sh
+export P235_WORK="$run" P235_REF="$prefix/lib" P235_REPORT="$work/p23"
+export P235_UNC="$(dirname "${LIBHEIF_EXTRA:-$work/extra/libheif/libheif.so.1}")"
+mkdir -p "$P235_REPORT"
+cc -std=c11 -O2 -Wall -Wextra -Werror -Wno-unused-function -I"$prefix/include" \
+    "$src/sensor.c" -L"$P235_UNC" -Wl,-rpath-link,"$LD_LIBRARY_PATH" -lheif -ldl -o "$run/sensor"
+rustc --edition=2024 "${args[@]}" "$src/sensor.rs" -o "$run/sensor-rs"
+(cd "$run" && ./sensor-rs)
+python3 "$src/sensor.py"

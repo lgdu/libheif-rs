@@ -111,6 +111,7 @@ case "$1" in
     for suite in alpha nal; do
       python3 "benchmarks/c-api/p141d_$suite.py" --prefix "$prefix" --original "$original" --rust "$rust" --output "$work/p141d-$suite.csv"
     done
+    LIBHEIF_EXTRA="$extra" bash benchmarks/c-api/p235/unc.sh
     for suite in plugin encoder sensor camera; do
       provider="$extra"
       if [[ $suite == plugin || $suite == encoder ]]; then provider="$original"; fi
