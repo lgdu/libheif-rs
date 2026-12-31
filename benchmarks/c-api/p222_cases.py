@@ -53,11 +53,19 @@ def main(run, reference, report):
                 hashes = []
 
                 def inspect(file, action, kind, owners, side, command="read"):
-                    extra = [] if command == "read" else [run / "rejected.bin"]
+                    saved = run / f"{producer}-{codec}-{command}-{side}.bin"
+                    extra = [] if command == "read" else [saved]
+                    if extra:
+                        saved.unlink(missing_ok=True)
                     rows = call("graph", side, codec, command, file, *extra)
                     row = rows[0]
                     check(len(row) == 8 and row[:4] == ["2", kind, kind, kind], row, file)
-                    check(rows[1:] == ([["write", "4/0"]] if extra else []), rows)
+                    write = "4/0" if side == "upstream" else "0/0"
+                    check(rows[1:] == ([["write", write]] if extra else []), rows)
+                    if extra and side == "rust":
+                        for reader in libs:
+                            disk = call("graph", reader, codec, "read", saved)
+                            check(disk == [row], command, reader, disk, row)
                     values = row[5::2]
                     if not hashes:
                         check(values[0] != values[1], values)

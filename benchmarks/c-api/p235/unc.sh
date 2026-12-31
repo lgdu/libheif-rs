@@ -20,3 +20,8 @@ python3 "$src/region.py"
 cc -std=c11 -O2 -Wall -Wextra -Werror -Wno-unused-function -I"$prefix/include" \
     "$src/conflict.c" -L"$P235_UNC" -Wl,-rpath-link,"$LD_LIBRARY_PATH" -lheif -ldl -o "$run/conflict"
 python3 "$src/conflict.py"
+p24="$src/../p24"
+export P24_REPORT="$work/p24" PYTHONPATH="$src:$p24${PYTHONPATH:+:$PYTHONPATH}"
+mkdir -p "$P24_REPORT"
+rustc --edition=2024 "${args[@]}" "$p24/packed.rs" -o "$run/packed"
+python3 "$p24/packed.py"

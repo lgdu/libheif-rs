@@ -29,6 +29,23 @@ class CandidateReports(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     canonical("aarch64", name, rows)
 
+    def test_p24_updates_only_verified_imported_writes(self):
+        name = "p222-references"
+        for arch in ARCHES:
+            rows = snapshot(arch, name, p24=True)
+            canonical(arch, name, rows, p24=True)
+            with self.assertRaises(ValueError):
+                canonical(arch, name, rows)
+            with self.assertRaises(ValueError):
+                canonical(arch, name, snapshot(arch, name), p24=True)
+            for row in rows:
+                if row["imported_write"]:
+                    original = row["imported_write"]
+                    row["imported_write"] = "0/0" if original == "4/0" else "4/0"
+                    with self.assertRaises(ValueError):
+                        canonical(arch, name, rows, p24=True)
+                    row["imported_write"] = original
+
     def test_codec_specific_pcm_baseline(self):
         with self.assertRaises(ValueError):
             canonical("aarch64", "presentation", snapshot("x86_64", "presentation"))

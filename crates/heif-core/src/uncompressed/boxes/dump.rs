@@ -38,6 +38,7 @@ fn config(f: &mut fmt::Formatter<'_>, c: &Configuration) -> fmt::Result {
         Interleave::Mixed => "mixed",
         Interleave::Row => "row",
         Interleave::TileComponent => "tile-component",
+        Interleave::MultiY => "multi-y",
     };
     writeln!(f, "sampling_type: {sampling}")?;
     writeln!(f, "interleave_type: {interleave}")?;

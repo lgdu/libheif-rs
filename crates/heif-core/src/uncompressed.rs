@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
 //! ISO/IEC 23001-17 uncompressed images and video. No native codec required.
 //! Plane order follows uncC, even when multiple channels have the same type.
+//! In multi-Y, repeated luma samples belong to one full-width Y plane.
 //! Samples in memory are little-endian, tightly packed in ceil(depth / 8)
 //! bytes, with unused high bits zero. Complex samples store real then imaginary.
 //! Signed integers retain their two's complement bit pattern at the declared depth.
@@ -61,6 +62,8 @@ pub enum Interleave {
     Mixed = 2,
     Row = 3,
     TileComponent = 4,
+    /// A group contains one Cb, one Cr and two (4:2:2) or four (4:1:1) Y samples.
+    MultiY = 5,
 }
 
 /// Component identifiers from the component definition box (cmpd).
@@ -168,13 +171,16 @@ pub struct Layout {
     pub components: Vec<Component>,
     pub sampling: Sampling,
     pub interleave: Interleave,
+    /// Physical order within one multi-Y group, indexed into the dense
+    /// planes in `components`. Empty for all other interleave modes.
+    pub multi_y_order: Vec<u16>,
     pub little_endian: bool,
     pub pixel_size: u32,
     pub row_align: u32,
     pub tile_align: u32,
     pub columns: u32,
     pub rows: u32,
-    /// Optional single-sample or single-pixel blocks.
+    /// Number of bytes in a block of whole samples. Zero disables blocks.
     pub block_size: u8,
     pub block_pad_lsb: bool,
     pub block_little_endian: bool,
@@ -187,6 +193,7 @@ impl Layout {
             pattern: None,
             components,
             interleave,
+            multi_y_order: Vec::new(),
             sampling: Sampling::Full,
             little_endian: false,
             pixel_size: 0,
@@ -201,6 +208,53 @@ impl Layout {
             pad_unknown: false,
         }
     }
+    /// Build a packed YUV layout from the order on the wire, for example
+    /// `[kind::CB, kind::Y, kind::CR, kind::Y]` for UYVY.
+    pub fn multi_y(depth: u16, sampling: Sampling, order: &[u16]) -> Result<Self> {
+        if order.len() > 6 {
+            return Err(BAD);
+        }
+        let fields = order
+            .iter()
+            .map(|&k| Component::unsigned(k, depth))
+            .collect();
+        let (components, order) = Self::collect_luma(fields)?;
+        let mut layout = Self::new(components, Interleave::MultiY);
+        layout.multi_y_order = order;
+        layout.sampling = sampling;
+        layout.check_description()?;
+        Ok(layout)
+    }
+
+    fn collect_luma(fields: Vec<Component>) -> Result<(Vec<Component>, Vec<u16>)> {
+        let mut components: Vec<Component> = Vec::new();
+        let mut order = Vec::with_capacity(fields.len());
+        for field in fields {
+            let i = if let Some(i) = components.iter().position(|c| c.kind == field.kind) {
+                if field.kind != kind::Y || field != components[i] {
+                    return Err(BAD);
+                }
+                i
+            } else {
+                components.push(field);
+                components.len() - 1
+            };
+            order.push(i as u16);
+        }
+        Ok((components, order))
+    }
+
+    /// Iterate over validated descriptors in storage order. Multi-Y maps
+    /// multiple sample positions to the same plane and cmpd entry.
+    fn field_indices(&self) -> impl Iterator<Item = usize> + '_ {
+        let n = if self.interleave == Interleave::MultiY {
+            self.multi_y_order.len()
+        } else {
+            self.components.len()
+        };
+        (0..n).map(|i| self.multi_y_order.get(i).map_or(i, |&v| usize::from(v)))
+    }
+
     pub fn rgb(depth: u16, alpha: bool) -> Self {
         let end = if alpha { kind::ALPHA } else { kind::BLUE };
         Self::new(
@@ -233,6 +287,26 @@ impl Layout {
         use Interleave::*;
         use Sampling::*;
         let (types, mode, sampling): (&[u16], _, _) = match &profile {
+            b"2vuy" => return Self::multi_y(8, Yuv422, &[2, 1, 3, 1]),
+            b"yuv2" => return Self::multi_y(8, Yuv422, &[1, 2, 1, 3]),
+            b"yvyu" => return Self::multi_y(8, Yuv422, &[1, 3, 1, 2]),
+            b"vyuy" => return Self::multi_y(8, Yuv422, &[3, 1, 2, 1]),
+            b"yuv1" => return Self::multi_y(8, Yuv411, &[1, 1, 2, 1, 1, 3]),
+            b"y210" | b"v210" | b"v410" => {
+                let mut layout = match &profile {
+                    b"y210" => Self::multi_y(10, Yuv422, &[1, 2, 1, 3])?,
+                    b"v210" => Self::multi_y(10, Yuv422, &[2, 1, 3, 1])?,
+                    _ => Self::new(
+                        [2, 1, 3].map(|k| self::Component::unsigned(k, 10)).to_vec(),
+                        Pixel,
+                    ),
+                };
+                layout.block_size = if &profile == b"y210" { 2 } else { 4 };
+                layout.block_little_endian = true;
+                layout.block_reversed = &profile != b"y210";
+                layout.block_pad_lsb = &profile != b"v210";
+                return Ok(layout);
+            }
             b"rgb3" => (&[4, 5, 6], Pixel, Full),
             b"rgba" => (&[4, 5, 6, 7], Pixel, Full),
             b"abgr" => (&[7, 6, 5, 4], Pixel, Full),
@@ -323,9 +397,15 @@ impl Layout {
         } else {
             None
         };
+        let (components, multi_y_order) = if config.interleave == Interleave::MultiY {
+            Self::collect_luma(components)?
+        } else {
+            (components, Vec::new())
+        };
         let layout = Self {
             pattern,
             components,
+            multi_y_order,
             sampling: config.sampling,
             interleave: config.interleave,
             block_size: config.block_size,
@@ -425,6 +505,37 @@ impl Layout {
                 return Err(Error::Unsupported("subsampled interleave"));
             }
         }
+        if self.interleave == Interleave::MultiY {
+            let lumas = match self.sampling {
+                Sampling::Yuv422 => 2,
+                Sampling::Yuv411 => 4,
+                _ => return Err(BAD),
+            };
+            if self.components.len() != 3 || self.multi_y_order.len() != lumas + 2 {
+                return Err(BAD);
+            }
+            let mut counts = [0; 3];
+            let mut seen = 0;
+            for i in self.field_indices() {
+                let c = self.components.get(i).ok_or(BAD)?;
+                if counts[i] == 0 {
+                    if seen != i {
+                        return Err(BAD);
+                    }
+                    seen += 1;
+                }
+                counts[i] += 1;
+                if c.kind != kind::Y && counts[i] != 1 {
+                    return Err(BAD);
+                }
+            }
+            if seen != 3 {
+                return Err(BAD);
+            }
+            size += (lumas - 1) * 5;
+        } else if !self.multi_y_order.is_empty() {
+            return Err(BAD);
+        }
         if self.pixel_size != 0 && self.interleave != Interleave::Pixel {
             return Err(BAD);
         }
@@ -436,8 +547,7 @@ impl Layout {
         if self.block_size != 0
             && (self.block_size > 16
                 || self.little_endian
-                || self.components.iter().any(|c| c.align != 0)
-                || !matches!(self.interleave, Interleave::Component | Interleave::Pixel))
+                || self.components.iter().any(|c| c.align != 0))
         {
             return Err(Error::Unsupported("uncompressed block layout"));
         }

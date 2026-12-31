@@ -219,7 +219,7 @@ jobs:
           python3 -m unittest discover -s benchmarks/c-api -p 'test_p22_*.py'
           python3 -m unittest discover -s benchmarks/c-api -p 'test_p23_*.py'
           python3 benchmarks/c-api/p219_report.py target/reports --summary target/summary --output target/p219-pair
-          python3 benchmarks/c-api/p22_report.py target/reports --output target/p22-pair
+          python3 benchmarks/c-api/p22_report.py target/reports --output target/p22-pair --p24
           python3 benchmarks/c-api/p23_report.py target/reports --p24 --output target/p23-pair
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:

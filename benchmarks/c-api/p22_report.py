@@ -23,22 +23,31 @@ PANELS = {
 HOST = {"p222-prefix", "p222-reader"}
 
 
-def snapshot(arch, name):
+def snapshot(arch, name, *, p24=False):
     filename = "presentation-aarch64" if name == "presentation" and arch == "aarch64" else name
     rows = read(DOCS / f"p22/{filename}.csv")
     if name in HOST:
         rows = [dict(row, arch=arch) for row in rows]
+    if p24 and name == "p222-references":
+        changed = [
+            row for row in rows if row["reader"] == "rust"
+            and row["grouping"] == "single" and row["action"] in ("append", "rollback")
+        ]
+        require(len(changed) == 8, "unexpected number of imported contexts")
+        for row in changed:
+            require(row["imported_write"] == "4/0", "unexpected historical writer status")
+            row["imported_write"] = "0/0"
     return rows
 
 
-def canonical(arch, name, rows):
+def canonical(arch, name, rows, *, p24=False):
     count, keys = PANELS[name]
     unique(rows, count, keys)
 
     def key(row):
         return tuple(row[field] for field in keys.split())
 
-    reference = snapshot(arch, name)
+    reference = snapshot(arch, name, p24=p24)
     unique(reference, count, keys)
     expected = {key(r): r for r in reference}
     result = {}
@@ -62,12 +71,15 @@ def canonical(arch, name, rows):
     return result
 
 
-def reconcile(root, output):
+def reconcile(root, output, *, p24=False):
     output.mkdir(parents=True, exist_ok=True)
     report = []
     for name, (count, _) in PANELS.items():
         files = [root / f"reports-{arch}/p22/{name}.csv" for arch in ARCHES]
-        a, b = [canonical(arch, name, read(file)) for arch, file in zip(ARCHES, files, strict=True)]
+        a, b = [
+            canonical(arch, name, read(file), p24=p24)
+            for arch, file in zip(ARCHES, files, strict=True)
+        ]
         require(a == b, f"cross-platform difference in {name}")
         report.append(
             dict(
@@ -84,5 +96,6 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("root", type=Path)
     parser.add_argument("--output", required=True, type=Path)
+    parser.add_argument("--p24", action="store_true", help="Require F132 imported writes")
     args = parser.parse_args()
-    reconcile(args.root, args.output)
+    reconcile(args.root, args.output, p24=args.p24)

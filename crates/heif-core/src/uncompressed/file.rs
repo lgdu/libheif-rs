@@ -8,7 +8,7 @@ impl Image {
     pub fn encode(&self) -> Result<Vec<u8>> {
         self.encode_with_short_form(true)
     }
-    /// Prefer the version 1 rgb3/rgba profile for an exact match. Fall
+    /// Prefer a version 1 RGB or packed YUV profile for an exact match. Fall
     /// back to the full description for tiles, padding or other channels.
     pub fn encode_with_short_form(&self, prefer_short: bool) -> Result<Vec<u8>> {
         self.file(
@@ -25,6 +25,12 @@ impl Image {
             Some(*b"rgb3")
         } else if self.layout == Layout::rgb(8, true) {
             Some(*b"rgba")
+        } else if self.layout.interleave == Interleave::MultiY || self.layout.block_size != 0 {
+            [
+                *b"2vuy", *b"yuv2", *b"yvyu", *b"vyuy", *b"yuv1", *b"y210", *b"v210", *b"v410",
+            ]
+            .into_iter()
+            .find(|p| Layout::short(*p).is_ok_and(|l| l == self.layout))
         } else {
             None
         }

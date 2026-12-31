@@ -258,7 +258,7 @@ impl Configuration {
             2 => Interleave::Mixed,
             3 => Interleave::Row,
             4 => Interleave::TileComponent,
-            5 => return Err(Error::Unsupported("multi-Y interleave")),
+            5 => Interleave::MultiY,
             _ => return Err(BAD),
         };
         let block_size = r.uint(1)? as u8;
@@ -296,14 +296,15 @@ impl Configuration {
         Self {
             profile,
             components: l
-                .components
-                .iter()
-                .enumerate()
-                .map(|(i, c)| Channel {
-                    index: i as u16,
-                    depth: c.depth,
-                    align: c.align,
-                    format: c.format,
+                .field_indices()
+                .map(|i| {
+                    let c = &l.components[i];
+                    Channel {
+                        index: i as u16,
+                        depth: c.depth,
+                        align: c.align,
+                        format: c.format,
+                    }
                 })
                 .collect(),
             sampling: l.sampling,

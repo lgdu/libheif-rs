@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
 use super::*;
-use std::ops::Range;
+mod row;
+use row::Row;
 
 /// Full chroma planes use rounded-up dimensions. The upstream 128x129
 /// fixture instead stores just 64 chroma rows. Accept that representation
@@ -33,13 +34,11 @@ pub(super) fn zero(n: usize) -> Result<Vec<u8>> {
 // A band is a sequence of rows of one or more interleaved components.
 // A tile-component stream has one independent sequence of tiles per band.
 struct Band {
-    components: Range<usize>,
-    w: usize,
+    row: Row,
     h: usize,
     offset: usize,
     row_step: usize,
     tile_step: usize,
-    block_pad: usize,
 }
 struct Plan {
     bands: Vec<Band>,
@@ -103,47 +102,12 @@ impl Layout {
                 h -= 1;
             }
             let end = match self.interleave {
-                Interleave::Pixel => self.components.len(),
+                Interleave::Pixel | Interleave::MultiY => self.components.len(),
                 Interleave::Mixed if self.components[i].is_chroma() => i + 2,
                 _ => i + 1,
             };
-            let group = &self.components[i..end];
-            let packed = |mut at: u64| {
-                for c in group {
-                    if c.align == 0 {
-                        at += u64::from(c.depth)
-                    } else {
-                        at = round(at, 8) + 8 * u64::from(c.align)
-                    }
-                }
-                at
-            };
-            let bits = packed(0);
-            let mut pad = 0;
-            let row_bits = if self.block_size != 0 {
-                let block = u64::from(self.block_size) * 8;
-                if bits > block
-                    || (self.pixel_size != 0 && self.pixel_size != u32::from(self.block_size))
-                {
-                    return Err(BAD);
-                }
-                if 2 * bits <= block && self.pixel_size == 0 {
-                    return Err(Error::Unsupported("multiple samples per block"));
-                }
-                if !self.block_pad_lsb {
-                    pad = block - bits
-                }
-                block * u64::from(w)
-            } else if self.pixel_size != 0 {
-                let size = u64::from(self.pixel_size) * 8;
-                if size < bits {
-                    return Err(BAD);
-                }
-                size * u64::from(w)
-            } else {
-                // After the first aligned field the phase repeats each pixel.
-                bits + (packed(bits) - bits) * u64::from(w - 1)
-            };
+            let row = Row::new(self, i..end, w, width / self.columns)?;
+            let row_bits = row.size_bits(self)?;
             let stride = round(row_bits.div_ceil(8), self.row_align);
             bounded(stride)?;
             let span = match self.interleave {
@@ -152,13 +116,11 @@ impl Layout {
                 _ => stride * u64::from(h),
             };
             bands.push(Band {
-                components: i..end,
-                w: w as usize,
+                row,
                 h: h as usize,
                 offset: bounded(offset)?,
                 row_step: stride as usize,
                 tile_step: bounded(span)?,
-                block_pad: pad as usize,
             });
             offset += if self.interleave == Interleave::TileComponent {
                 span * tile_count
@@ -217,6 +179,10 @@ impl Layout {
         } else {
             Ok(vec![(0, plan.size / (self.columns * self.rows) as usize)])
         }
+    }
+
+    pub(super) fn shared_pixel_block(&self) -> Result<bool> {
+        Ok(Row::new(self, 0..self.components.len(), 1, 1)?.crosses_group())
     }
 
     pub fn packet_size(&self, width: u32, height: u32) -> Result<usize> {
@@ -330,54 +296,8 @@ impl Layout {
                 let start = band.offset + t * band.tile_step;
                 for y in 0..band.h {
                     let base = start + y * band.row_step;
-                    let mut bits = 0;
-                    let first = ((ty * band.h + y) * ncols + tx) * band.w;
-                    for dst in first..first + band.w {
-                        let pixel = bits;
-                        bits += band.block_pad;
-                        for j in band.components.clone() {
-                            let i = if self.block_reversed {
-                                band.components.end - 1 - (j - band.components.start)
-                            } else {
-                                j
-                            };
-                            let c = &self.components[i];
-                            let depth = c.depth as usize;
-                            let at = if c.align != 0 {
-                                bits = bits.next_multiple_of(8);
-                                let start = bits;
-                                bits += usize::from(c.align) * 8;
-                                if self.little_endian {
-                                    start
-                                } else {
-                                    bits - depth
-                                }
-                            } else {
-                                bits += depth;
-                                bits - depth
-                            };
-                            sample(
-                                i,
-                                dst * c.bytes(),
-                                Field {
-                                    c,
-                                    base,
-                                    at,
-                                    little: self.little_endian,
-                                    reverse: if self.block_little_endian {
-                                        self.block_size as usize
-                                    } else {
-                                        0
-                                    },
-                                },
-                            )?;
-                        }
-                        if self.block_size != 0 {
-                            bits = pixel + usize::from(self.block_size) * 8
-                        } else if self.pixel_size != 0 {
-                            bits = pixel + self.pixel_size as usize * 8
-                        }
-                    }
+                    let line = (ty * band.h + y) * ncols + tx;
+                    band.row.visit(self, base, line, &mut sample)?;
                 }
             }
         }

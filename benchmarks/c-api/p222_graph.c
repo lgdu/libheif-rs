@@ -218,12 +218,10 @@ int main(int argc, char **argv) {
                 assert(heif_context_add_item_reference(ctx, TAG("auxl"), 5, 3).code);
                 assert(heif_context_add_item_reference(ctx, TAG("auxl"), 5, 5).code);
             }
-            // The C writer does not serialize an imported context.
-            // Verify the in-memory edit and the explicit refusal separately.
+            // The harness also reopens successful writes with both libraries.
             verify(ctx);
             e = heif_context_write_to_file(ctx, argv[5]);
             printf("write,%d/%d\n", e.code, e.subcode);
-            assert(e.code);
         }
     } else
         create(ctx, !strcmp(argv[2], "avif"), argv[3], argv[4]);

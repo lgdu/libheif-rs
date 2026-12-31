@@ -42,6 +42,7 @@ impl Units {
             Self::Tile => tiles,
             Self::Pixel => {
                 if l.interleave != Interleave::Pixel
+                    || (l.block_size != 0 && l.shared_pixel_block()?)
                     || l.row_align != 0
                     || l.tile_align != 0
                     || (l.pixel_size == 0
@@ -58,7 +59,9 @@ impl Units {
                 // Upstream's rgb_generic_compressed_zlib_rows.heif cuts
                 // planar RGB into h equal byte runs in storage order. A
                 // unit need not span the same y coordinate in each plane.
-                if l.sampling != Sampling::Full || l.tile_align != 0 {
+                if (l.sampling != Sampling::Full && l.interleave != Interleave::MultiY)
+                    || l.tile_align != 0
+                {
                     return Err(Error::Unsupported("subsampled or padded compressed rows"));
                 }
                 (h as usize)
