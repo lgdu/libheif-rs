@@ -477,6 +477,7 @@ fn check_brand(data: &[u8]) -> Result<(), DecodeError> {
     if !std::iter::once(file.major_brand)
         .chain(file.compatible_brands())
         .any(|b| matches!(&b, b"heic" | b"heix" | b"mif1"))
+        && !file.hevc_movie(data)
     {
         return Err(Unsupported("brand"));
     }

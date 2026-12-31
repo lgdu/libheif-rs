@@ -70,6 +70,7 @@ jobs:
             target/libheif-bench/install/include "$PWD/target/c-api/rust/libheif.so.1" target/c-api/p22
           bash benchmarks/c-api/p222_cases.sh
           bash benchmarks/c-api/p234_cases.sh
+          bash benchmarks/c-api/p235/run.sh
       - name: Check external multi-description and long-GOP playback
         if: inputs.public_samples
         env:

@@ -13,7 +13,7 @@ use std::ffi::{CStr, CString, c_char, c_int, c_void};
 use std::ptr;
 use std::sync::{
     Arc, Mutex,
-    atomic::{AtomicBool, AtomicI32, Ordering},
+    atomic::{AtomicBool, AtomicI32, AtomicU32, Ordering},
 };
 
 enum Input {
@@ -57,7 +57,10 @@ struct Document {
     // Visible IDs are a strict subset of the images reachable by item ID.
     images: Vec<u32>,
     strings: Mutex<BTreeSet<CString>>,
+    // The physical pitm remains authoritative for codec/brand validation.
+    // C clients may change their selection without rewriting the input.
     primary: Info,
+    selected: AtomicU32,
     ids: Vec<u32>,
     // libheif caches the selected decoder per image, even across multiple
     // handles. A fresh document gets its own bindings and string storage.
@@ -86,6 +89,10 @@ pub(super) struct Context {
 }
 
 impl Document {
+    fn primary_id(&self) -> u32 {
+        self.selected.load(Ordering::Relaxed)
+    }
+
     fn handle(self: &Arc<Self>, id: u32) -> Result<Handle, Error> {
         let slot = self
             .images
@@ -183,6 +190,7 @@ impl Context {
             input: Input::Owned(Vec::new()),
             limits: self.limits.clone(),
             history: Box::new([History::default()]),
+            selected: AtomicU32::new(info.id),
             primary: info,
             bound: Box::new([AtomicBool::new(false)]),
             strings: Mutex::default(),
@@ -392,6 +400,16 @@ impl Context {
         self.doc.as_ref().map_or(&[], |d| d.input.bytes())
     }
 
+    pub(super) fn select_read_primary(&self, handle: &Handle) -> Result<(), Error> {
+        let doc = self.doc.as_ref().ok_or(super::UNSUPPORTED)?;
+        // Never accept an ID from a previous read or a different context.
+        if doc.writing || !Arc::ptr_eq(doc, &handle.doc) || !doc.ids.contains(&handle.info.id) {
+            return Err(super::UNSUPPORTED);
+        }
+        doc.selected.store(handle.info.id, Ordering::Relaxed);
+        Ok(())
+    }
+
     pub(super) fn primary_entry(&self) -> Option<heif_core::ItemInfo> {
         self.doc.as_ref()?.primary.entry
     }
@@ -553,6 +571,7 @@ impl Context {
             input,
             limits: Arc::clone(&self.limits),
             history: images.iter().map(|_| History::default()).collect(),
+            selected: AtomicU32::new(primary.id),
             primary,
             bound: images.iter().map(|_| AtomicBool::new(false)).collect(),
             strings: Mutex::default(),
@@ -689,6 +708,9 @@ unsafe extern "C" fn heif_image_handle_get_preferred_decoding_colorspace(
             return Err(NULL);
         }
         h.require_decoder()?;
+        if h.info.invalid_derivation && h.info.preferred == (99, 99) {
+            return Err(Failure::MissingReference.into());
+        }
         // SAFETY: caller supplies two separate enum output slots.
         unsafe {
             colorspace.write(h.info.preferred.0);
@@ -880,11 +902,12 @@ unsafe extern "C" fn heif_context_get_primary_image_ID(ctx: *mut Context, id: *m
             .as_ref()
             .or_else(|| ctx.pending.as_ref().map(|p| &p.preview))
             .ok_or(Failure::NoPrimary)?;
-        if doc.primary.id == 0 {
+        let selected = doc.primary_id();
+        if selected == 0 {
             return Err(Failure::NoPrimary.into());
         }
         // SAFETY: id points to a caller-provided heif_item_id.
-        unsafe { id.write(doc.primary.id) };
+        unsafe { id.write(selected) };
         Ok(())
     })
 }
@@ -909,7 +932,7 @@ unsafe fn acquire(ctx: *mut Context, id: Option<u32>, out: *mut *mut Handle) -> 
             } else {
                 Failure::NoPrimary
             })?;
-        let handle = Box::new(doc.handle(id.unwrap_or(doc.primary.id))?);
+        let handle = Box::new(doc.handle(id.unwrap_or_else(|| doc.primary_id()))?);
         // SAFETY: publish the initialized handle only on success.
         unsafe { out.write(Box::into_raw(handle)) };
         Ok(())
@@ -979,7 +1002,7 @@ query!(
     i32::from(
         h.info.id
             == h.authored()
-                .map_or(h.doc.primary.id, |c| c.primary.load(Ordering::Relaxed))
+                .map_or_else(|| h.doc.primary_id(), |c| c.primary.load(Ordering::Relaxed))
     )
 );
 query!(

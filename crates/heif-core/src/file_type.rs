@@ -114,6 +114,18 @@ impl<'a> FileType<'a> {
             .map(|b| [b[0], b[1], b[2], b[3]])
     }
 
+    /// An HEVC animation may carry an independent HEVC cover even without
+    /// the still-image brand. Require both the sequence brands and a movie.
+    #[doc(hidden)]
+    pub fn hevc_movie(&self, data: &[u8]) -> bool {
+        let all = || std::iter::once(self.major_brand).chain(self.compatible_brands());
+        all().any(|b| &b == b"msf1")
+            && all().any(|b| matches!(&b, b"hevc" | b"hevx" | b"hevm" | b"hevs"))
+            && crate::Boxes::new(data)
+                .map_while(Result::ok)
+                .any(|b| &b.kind == b"moov")
+    }
+
     /// Writes a canonical 32-bit-size `ftyp` box, without any other file data.
     ///
     /// A parsed extended or zero size will be replaced by its explicit size.

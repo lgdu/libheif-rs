@@ -46,6 +46,17 @@ pub(super) fn directory(index: &ImageIndex<'_>, id: u32, err: Failure) -> Result
             rgb = true;
             crate::decode::describe(index, child)?.luma
         }
+        None if &kind == b"iden" && index.item(child).is_none() => {
+            // Only the C directory parser can retain an unavailable hidden
+            // identity. Its ispe is queryable. There is no decoder format
+            // to infer and the absent target must never be synthesized.
+            let (stored, display, _) = index.directory_geometry(id)?;
+            let mut info = Info::unfinished_grid(id, display, false);
+            (info.ispe_width, info.ispe_height) = stored;
+            info.invalid_derivation = true;
+            info.luma = -1;
+            return Ok(info);
+        }
         None if &kind == b"grid" => -1,
         Some(b"av01") if &kind == b"grid" && matches!(err, Failure::Truncated) => 8,
         _ => return Err(err),

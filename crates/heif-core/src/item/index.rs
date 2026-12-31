@@ -94,7 +94,8 @@ impl<'a> ImageIndex<'a> {
 
     /// Inspect an upstream C client directory before resolving image data.
     /// A null handler carries no primary image. A grid may name unavailable
-    /// tiles, which must still be checked individually when requested.
+    /// tiles. A hidden, non-primary identity with one missing nonzero
+    /// input also remains addressable by ID. Both fail at pixel resolution.
     /// Normal Rust reads continue to use the strict [Self::parse] contract.
     #[doc(hidden)]
     pub fn parse_for_libheif(file: &'a [u8]) -> Result<Self> {
@@ -250,7 +251,14 @@ impl<'a> ImageIndex<'a> {
                     return Err(Error::Invalid("self reference"));
                 }
                 let Some(target) = self.item(edge.to) else {
-                    if directory && &child.kind == b"dimg" && &self.items[source].kind == b"grid" {
+                    let owner = &self.items[source];
+                    let deferred = &owner.kind == b"grid"
+                        || (&owner.kind == b"iden"
+                            && owner.hidden
+                            && owner.id != self.primary_id
+                            && count == 1
+                            && edge.to != 0);
+                    if directory && &child.kind == b"dimg" && deferred {
                         continue;
                     }
                     return Err(Error::Invalid("reference target"));

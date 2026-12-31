@@ -107,6 +107,7 @@ impl From<ItemError> for Failure {
     fn from(err: ItemError) -> Self {
         match err {
             ItemError::Limit => Self::Limit,
+            ItemError::Invalid("thumbnail of thumbnail") => Self::MissingReference,
             ItemError::Truncated => Self::Truncated,
             ItemError::Unsupported("nested auxiliary image" | "dependent auxiliary image") => {
                 Self::Invalid
@@ -166,6 +167,7 @@ pub(super) fn inspect(data: &[u8]) -> Result<(Info, Vec<u32>, Vec<u32>), Failure
     if !std::iter::once(ty.major_brand)
         .chain(ty.compatible_brands())
         .any(|b| matches!(&b, b"avif" | b"avis" | b"mif1" | b"heic" | b"heix"))
+        && !ty.hevc_movie(data)
     {
         return Err(Failure::Unsupported);
     }
@@ -321,7 +323,7 @@ fn resolve(index: &ImageIndex<'_>, id: u32) -> Result<Info, Failure> {
     };
     // Like the reference, allow metadata access to individual images.
     // Enforce derivation order at decode, independently of plugin choice.
-    info.invalid_derivation = index.validate_miaf_derivations(id).is_err();
+    info.invalid_derivation |= index.validate_miaf_derivations(id).is_err();
     info.entry = index.item(id).copied();
     Ok(info)
 }

@@ -393,6 +393,9 @@ unsafe extern "C" fn heif_context_set_primary_image(
             // last tile is submitted. Do not serialize an incomplete draft.
             return Ok(());
         }
+        if !h.writing() {
+            return ctx.select_read_primary(h);
+        }
         let c = ctx.collection()?;
         let id = c.check_handle(h)?;
         if !heif_core::ImageIndex::parse(ctx.bytes())

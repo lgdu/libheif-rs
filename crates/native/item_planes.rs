@@ -66,6 +66,26 @@ fn visit<T>(
             options,
         });
     let index = match alpha_index(data, threads) {
+        // The C directory can expose an unrelated hidden identity whose
+        // target is absent. Only a separately addressable coded picture
+        // may use this path. Keep the ordinary Rust visitor strict.
+        Err(Container(heif_core::ItemError::Invalid("reference target"))) if observer.is_some() => {
+            let index = ImageIndex::parse_for_libheif(data).map_err(Container)?;
+            if !index
+                .item(id)
+                .is_some_and(|v| matches!(&v.kind, b"av01" | b"hvc1"))
+                || !index.references().any(|r| {
+                    &r.kind == b"dimg"
+                        && index.item(r.to).is_none()
+                        && index
+                            .item(r.from)
+                            .is_some_and(|v| &v.kind == b"iden" && v.hidden)
+                })
+            {
+                return Err(Container(heif_core::ItemError::Invalid("reference target")));
+            }
+            index
+        }
         // libheif brands the file after the primary image. For explicit
         // AV1 items inside HEIC (e.g. a thumbnail), validate the selected
         // codec and the primary independently. Keep primary brand checks.
