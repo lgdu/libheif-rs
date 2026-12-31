@@ -16,9 +16,33 @@
 
 [汇总与原始报告摘要](heic444-quality.csv)按 5×3 和 129×97、渐变与噪声、8/10/12 位及 Q0 与 Q15–23 组合。Y、U、V 列按设置计数，同一组可以有多个通道不同。相邻质量可能产生相同码流，按 Annex B 字节去重后有 72 条。固定后端时两套 libheif 的 120 组输出都相同。
 
-本轮 [2,160 行对照](../p23/p235-quality.csv)的所有码流摘要、通道差异数和首个差异位置与 P23 一致。链接指向 P23 原表，该表使用 x265 3.5 和 FFmpeg 6.1.1。将 P23 表中两处工具版本名换成本轮版本后，整表 SHA-256 与实测文件相同，逐行核对由[矩阵测试](../../tools/compatibility/test_feature_audit.py)完成。原版 libde265 的差异集中在色度。此前[独立诊断](../p6-pixels-p7.zh-CN.md)还核对了色度量化参数。本轮没有修改任一解码器。
+本轮 [2,160 行对照](../p23/p235-quality.csv)的所有码流摘要、通道差异数和首个差异位置与 P23 一致。链接指向 P23 原表，该表使用 x265 3.5 和 FFmpeg 6.1.1。将 P23 表中两处工具版本名换成本轮版本后，整表 SHA-256 与实测文件相同，逐行核对由[矩阵测试](../../tools/compatibility/test_feature_audit.py)完成。原版 libde265 的差异集中在色度。此前[独立诊断](../p6-pixels-p7.zh-CN.md)还核对了色度量化参数。下文的临时实验不参与这组正式库对比。
 
 复现时按 [P23 环境](../p23.zh-CN.md)准备依赖，将带有 `libde265.so.0` 的 libde265-rs 0.1.2 目录设为 `P235_DE265_RS`，执行 `bash benchmarks/c-api/p235/run.sh`。[对照程序](../../benchmarks/c-api/p235/quality.py)核实动态库解析路径，输出的 `p235-quality.csv` 含六种比较。原版 libde265 对 x265 重建使用 `x265-版本` 行，Rust 后端对重建使用 `rs-vs-x265`，FFmpeg 对重建使用 `ffmpeg-vs-x265`。仅写 `libde265-rs` 的行比较的是两个解码器。
+
+### 绕过 libheif 的直接对照
+
+用[同一个 C++ 客户端](../../benchmarks/c-api/heic444/decode.cc)把 Annex B 码流直接送入解码器，比较可见范围的 Y、U、V。程序没有链接 libheif。先按 SHA-256 核对每条输入与上文的输入相同，再核对每个通道的差异数、最大误差和第一个差异位置。取[逐组结果](heic444-qp.csv)与 x265 重建比较。
+
+| 色度输入索引的最大值 | 设置数 | 原版 1.1.3 不同 | 只加日志不同 | 映射上限改为 51 后不同 | libde265-rs 0.1.2 不同 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 48 至 51 | 78 | 0 | 0 | 0 | 0 |
+| 52、53 或 57 | 42 | 42 | 42 | 0 | 0 |
+
+这对应已报告的 [strukturag/libde265 #553](https://github.com/strukturag/libde265/issues/553)。[原版 1.1.3](https://github.com/strukturag/libde265/blob/v1.1.3/libde265/transform.cc#L153-L173)对非 4:2:0 直接使用最高到 57 的输入索引。[Rust 后端](https://github.com/lgdu/libde265-rs/blob/v0.1.2/crates/de265-core/src/recon/transform.rs#L7-L19)先将映射值限制到 51，再加位深偏移。这里的 51 是色度量化映射上限，与用户指定的编码质量 Q 属于不同的参数。
+
+实验在临时目录编译两种运行模式共用的 1.1.3 副本。仅记录索引时，它与正式库的全部像素一致。开启上限后，两种模式每次读取的索引顺序和值仍相同，只有映射值改变。8、10、12 位各有 14 组差异，开启上限后全部消失。这个结果解释了本批原版 libde265 的色度差异，未对 FFmpeg 的差异或所有 HEIC 文件作同样推断。正式库和发布构建不包含诊断修改。
+
+复跑需 Linux、CMake、C/C++ 编译器、pkg-config、x265 4.1 开发库、Python 与 NumPy，以及[原版源码包](https://github.com/strukturag/libde265/releases/download/v1.1.3/libde265-1.1.3.tar.gz)和两份正式动态库。[脚本](../../benchmarks/c-api/heic444/run.py)会检查源码包摘要、实际加载路径与输入码流摘要。两端对外报告的 ABI 版本号相同，需分别指定库文件。
+
+```sh
+python3 benchmarks/c-api/heic444/run.py \
+  --archive "$LIBDE265_ARCHIVE" \
+  --de265 "$DE265_PREFIX/lib/libde265.so.0" \
+  --de265-rs "$P235_DE265_RS/libde265.so.0" \
+  --report target/heic444-qp.csv
+cmp target/heic444-qp.csv docs/feature-evidence/heic444-qp.csv
+```
 
 ## 普通全尺寸色度
 

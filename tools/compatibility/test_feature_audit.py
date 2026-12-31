@@ -284,6 +284,47 @@ class EvidenceChecks(unittest.TestCase):
             for field, value in expected.items():
                 self.assertEqual(int(record[field]), value, (label, field))
 
+    def test_chroma_qp_control_replays_the_same_444_streams(self):
+        raw = list(csv.DictReader(StringIO(self.local("p235-quality.csv").decode())))
+        direct = read(self.folder / "heic444-qp.csv")
+        by_input = {}
+        for row in raw:
+            if row["decoder"].startswith("x265-"):
+                key = tuple(row[k] for k in ("width", "height", "pattern", "depth", "q", "annexb_sha256"))
+                by_input.setdefault(key, {})[row["channel"]] = row
+        self.assertEqual(len(direct), len(by_input))
+        by_stream = {}
+        changed = Counter()
+        for row in direct:
+            key = tuple(row[k] for k in ("width", "height", "pattern", "depth", "q", "annexb_sha256"))
+            ref = by_input.pop(key)
+            self.assertEqual("x265-" + row["x265"], ref["Y"]["decoder"])
+            for channel in "YUV":
+                self.assertEqual(row["diff_" + channel], ref[channel]["changed"])
+            self.assertEqual(int(row["max_abs"]), max(int(r["max_abs"]) for r in ref.values()))
+            control = row["x265_sha256"]
+            self.assertRegex(control, r"^[0-9a-f]{64}$")
+            for decoder in ("C", "logged", "qp51", "RS"):
+                digest = row[decoder + "_sha256"]
+                self.assertRegex(digest, r"^[0-9a-f]{64}$")
+                self.assertEqual(row[decoder + "_diff"], str(int(digest != control)))
+            self.assertEqual(row["C_sha256"], row["logged_sha256"])
+            self.assertEqual(row["qp51_sha256"], control)
+            self.assertEqual(row["RS_sha256"], control)
+            peak = max(int(row[k]) for k in ("max_qPiCb", "max_qPiCr"))
+            self.assertLessEqual(peak, 57)
+            different = row["C_sha256"] != control
+            self.assertEqual(different, int(row["max_abs"]) > 0)
+            self.assertEqual(different, peak > 51)
+            if different:
+                changed[row["depth"]] += 1
+            values = (peak, control, row["C_sha256"])
+            self.assertEqual(by_stream.setdefault(key[-1], values), values)
+        self.assertFalse(by_input)
+        self.assertEqual(changed, {"8": 14, "10": 14, "12": 14})
+        self.assertEqual(len(by_stream), 72)
+        self.assertEqual(sum(a != b for _, a, b in by_stream.values()), 27)
+
     def test_public_replay_across_both_backends(self):
         tables = {"docs/c-read.csv": 357, "docs/c-sequences-public.csv": 119,
                   "docs/p23/sdk-wide.csv": 87, "docs/p23/sdk-rust.csv": 357}
