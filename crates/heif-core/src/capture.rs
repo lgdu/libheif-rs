@@ -89,7 +89,24 @@ impl CameraCalibration {
     /// extrinsics and native/UUID aliases intact. Never round a parameter or
     /// silently discard the lower-left entry of a rotated projection.
     pub fn transformed(&self, t: crate::uncompressed::RasterTransform) -> Result<Self> {
-        self.rebased(t, t.display_size())
+        self.rebased(t, t.display_size(), false)
+    }
+
+    /// Bake a 90°/270° crop and rotation into both camera axes and the
+    /// displayed raster. This explicitly changes the camera coordinate
+    /// system. For lossless transport keep the orientation property and
+    /// original calibration instead.
+    ///
+    /// Requires zero skew, positive focal lengths, an explicit orientation
+    /// and an exactly encodable new intrinsic matrix. Camera centre, world
+    /// frame and native/UUID forms are preserved. The new pose is written
+    /// at Q30 precision. Reject reflections and any pose for which a
+    /// rotation-matrix coefficient would change by more than 2e-8.
+    pub fn with_rotated_axes(&self, t: crate::uncompressed::RasterTransform) -> Result<Self> {
+        if !t.swaps_axes() || t.x[1] != -t.y[0] {
+            return Err(Error::Unsupported("camera axes require a quarter-turn"));
+        }
+        self.rebased(t, t.display_size(), true)
     }
 
     /// Adjust normalization when the encoder appends columns or rows on the
@@ -101,11 +118,18 @@ impl CameraCalibration {
         self.rebased(
             crate::uncompressed::RasterTransform::new(source, &[])?,
             stored,
+            false,
         )
     }
 
-    fn rebased(&self, t: crate::uncompressed::RasterTransform, size: (u32, u32)) -> Result<Self> {
+    fn rebased(
+        &self,
+        t: crate::uncompressed::RasterTransform,
+        size: (u32, u32),
+        rotate: bool,
+    ) -> Result<Self> {
         let mut result = self.clone();
+        let (mut intrinsic, mut extrinsic) = (false, false);
         if !t.is_identity() || size != t.source_size() {
             for (kind, payload) in &mut result.wire {
                 let property = BoxView {
@@ -114,11 +138,22 @@ impl CameraCalibration {
                     payload_offset: 0,
                 };
                 if let Some(data) = calibration_payload(property, *b"cmin") {
-                    let encoded = rebase_cmin(data, t, size)?;
+                    let encoded = rebase_cmin(data, t, size, rotate)?;
                     payload.truncate(payload.len() - data.len());
                     payload.extend(encoded);
+                    intrinsic = true;
+                } else if let Some(data) =
+                    calibration_payload(property, *b"cmex").filter(|_| rotate)
+                {
+                    let encoded = rotate_cmex(data, t.x[1] as f64)?;
+                    payload.truncate(payload.len() - data.len());
+                    payload.extend(encoded);
+                    extrinsic = true;
                 }
             }
+        }
+        if rotate && !(intrinsic && extrinsic) {
+            return Err(Error::Unsupported("incomplete camera calibration"));
         }
         Ok(result)
     }
@@ -131,6 +166,7 @@ fn rebase_cmin(
     data: &[u8],
     t: crate::uncompressed::RasterTransform,
     (dw, dh): (u32, u32),
+    rotate: bool,
 ) -> Result<Vec<u8>> {
     const UNSUPPORTED: Error = Error::Unsupported("unrepresentable display calibration");
     const ONE: i128 = 1 << 31;
@@ -144,11 +180,18 @@ fn rebase_cmin(
     let skew = q(k.skew);
     let [a, b, x] = t.x.map(i128::from);
     let [c, d, y] = t.y.map(i128::from);
-    if c * fx != 0 {
-        return Err(UNSUPPORTED);
-    }
-    let (new_fx, new_fy) = (a * fx, c * skew + d * fy);
-    let new_skew = a * skew + b * fy;
+    let (new_fx, new_fy, new_skew) = if rotate {
+        if skew != 0 || fx <= 0 || fy <= 0 {
+            return Err(UNSUPPORTED);
+        }
+        // B K B^T exchanges fx and fy for a proper quarter-turn B.
+        (fy, fx, 0)
+    } else {
+        if c * fx != 0 {
+            return Err(UNSUPPORTED);
+        }
+        (a * fx, c * skew + d * fy, a * skew + b * fy)
+    };
     let full = new_fx != new_fy || new_skew != 0;
     let normalized = |v: i128, n: u32| {
         if v % i128::from(n) != 0 {
@@ -185,4 +228,31 @@ fn rebase_cmin(
         skew: new_skew as f64 / ONE as f64,
     }
     .to_cmin_with_shifts(bits, skew_bits)
+}
+
+// For B = [[0,s],[-s,0]], a displayed ray is Bp. Preserve R p + C
+// by right-multiplying the camera-to-world rotation by B^T. cmex
+// stores only the vector part and requires a nonnegative scalar part.
+fn rotate_cmex(data: &[u8], s: f64) -> Result<Vec<u8>> {
+    let mut pose = CameraExtrinsics::from_cmex(data)?;
+    let [x, y, z] = pose
+        .quaternion_xyz
+        .ok_or(Error::Unsupported("missing camera orientation"))?;
+    let w = (1. - (x * x + y * y + z * z)).sqrt();
+    let k = std::f64::consts::FRAC_1_SQRT_2 * if w - s * z < 0. { -1. } else { 1. };
+    let r = pose.rotation_matrix()?;
+    let q = [(x + s * y) * k, (y - s * x) * k, (z + s * w) * k];
+    pose.large_orientation = true;
+    pose.quaternion_xyz = Some(q);
+    let err = Error::Unsupported("camera rotation precision");
+    let encoded = pose.to_cmex().map_err(|_| err)?;
+    let quantized = CameraExtrinsics::from_cmex(&encoded)?.rotation_matrix()?;
+    for (a, b) in r.chunks_exact(3).zip(quantized.chunks_exact(3)) {
+        for (expected, observed) in [s * a[1], -s * a[0], a[2]].into_iter().zip(b) {
+            if (expected - observed).abs() > 2e-8 {
+                return Err(err);
+            }
+        }
+    }
+    Ok(encoded)
 }

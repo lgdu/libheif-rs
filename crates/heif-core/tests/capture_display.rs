@@ -294,3 +294,82 @@ fn odd_storage_tile_requires_local_bayer_phase() {
             .unwrap(),
     );
 }
+
+#[test]
+fn p235_reorient_camera_without_discarding_skew_or_changing_the_world_frame() {
+    use heif_core::CameraExtrinsics;
+    let k = CameraIntrinsics {
+        focal_length_x: 1.25,
+        focal_length_y: Some(1.5),
+        principal_point_x: 0.5,
+        principal_point_y: 0.375,
+        skew: 0.,
+    };
+    let e = CameraExtrinsics {
+        position: [Some(21), None, Some(-13)],
+        quaternion_xyz: Some([0.125, -0.25, 0.25]),
+        world_coordinate_system_id: Some(5),
+        ..Default::default()
+    };
+    let raw = CameraCalibration::new(Some(&k), Some(&e)).unwrap();
+    let crop = Crop {
+        left: 32,
+        top: 16,
+        width: 64,
+        height: 32,
+    };
+    let make = |ops: &[_]| RasterTransform::new((128, 64), ops).unwrap();
+    for turn in [1, 3] {
+        let ops = [crop, Rotate(turn)];
+        let t = make(&ops);
+        assert!(raw.transformed(t).is_err());
+        let result = raw.with_rotated_axes(t).unwrap();
+        let intr = CameraIntrinsics::from_cmin(&result.properties()[0].1).unwrap();
+        let pose = CameraExtrinsics::from_cmex(&result.properties()[1].1).unwrap();
+        assert_eq!(pose.position, e.position);
+        assert_eq!(
+            pose.world_coordinate_system_id,
+            e.world_coordinate_system_id
+        );
+        assert!(pose.large_orientation);
+        let original = k.projection((128, 64), &ops).unwrap();
+        let display = intr.projection((32, 64), &[]).unwrap();
+        for v in [0., 18.75, 63.] {
+            for u in [0., 3.25, 31.] {
+                let a = e
+                    .camera_to_world(original.unproject((u, v), 3.).unwrap(), 1e-6)
+                    .unwrap();
+                let b = pose
+                    .camera_to_world(display.unproject((u, v), 3.).unwrap(), 1e-6)
+                    .unwrap();
+                for (x, y) in a.into_iter().zip(b) {
+                    assert!((x - y).abs() < 2e-8);
+                }
+            }
+        }
+    }
+    assert!(
+        raw.with_rotated_axes(make(&[Rotate(1), Mirror(0)]))
+            .is_err()
+    );
+    assert!(raw.with_rotated_axes(make(&[crop])).is_err());
+    let t = make(&[crop, Rotate(1)]);
+    for bad in [
+        CameraCalibration::new(None, Some(&e)),
+        CameraCalibration::new(Some(&k), None),
+        CameraCalibration::new(Some(&k), Some(&CameraExtrinsics::default())),
+        CameraCalibration::new(Some(&CameraIntrinsics { skew: 0.25, ..k }), Some(&e)),
+        CameraCalibration::new(
+            Some(&CameraIntrinsics {
+                focal_length_x: 0.,
+                ..k
+            }),
+            Some(&e),
+        ),
+    ] {
+        assert!(matches!(
+            bad.unwrap().with_rotated_axes(t),
+            Err(ItemError::Unsupported(_))
+        ));
+    }
+}

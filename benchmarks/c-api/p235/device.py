@@ -194,7 +194,9 @@ def links():
         "mpet-log-exp": as_link(display({b"D2B0": mpet(log_exp())})),
     }
     for label, p in named.items():
-        check(tags(p)[b"D2B0" if label.startswith("mpet") else b"A2B0"][:4].strip() == label[:4].encode())
+        check(
+            tags(p)[b"D2B0" if label.startswith("mpet") else b"A2B0"][:4].strip() == label[:4].encode()
+        )
         ref = lcms.transform(p, None, codes)
         for c in CODECS:
             y = evaluate(c, "link", p)
