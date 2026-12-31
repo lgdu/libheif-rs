@@ -97,9 +97,9 @@ pub use grid::{DerivedDecoder, GridDecoder, GridTiling, OverlayDecoder, grid_for
 #[path = "../../native/hdr/mod.rs"]
 mod hdr;
 pub use hdr::{
-    AvifTileTransforms, GainMap, HdrImage, HdrPrimaries, HdrRgbaImage, HdrTransfer, IccIntent,
-    IccLut, IccSource, IccTarget, IsoHdrOptions, IsoRgbaRendition, Rgb10GainMap, RgbGainMap,
-    RgbPrimaries, SdrToneMap, base_transfer, decode_icc_bt2020_with_intent,
+    AvifTileTransforms, GainMap, HdrImage, HdrPrimaries, HdrRgbaImage, HdrTransfer, IccDeviceLink,
+    IccIntent, IccLut, IccSource, IccTarget, IsoHdrOptions, IsoRgbaRendition, Rgb10GainMap,
+    RgbGainMap, RgbPrimaries, SdrToneMap, base_transfer, decode_icc_bt2020_with_intent,
     decode_icc_bt2020_with_threads, decode_iso_gain_map, decode_iso_gain_map_rgb,
     decode_iso_gain_map_rgb_with_threads, decode_iso_gain_map_rgb10_with_threads,
     decode_iso_gain_map_with_threads, decode_iso_hdr, decode_iso_hdr_rgba,

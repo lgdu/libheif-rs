@@ -11,6 +11,7 @@ use crate::DecodeError;
 
 /// An owned input transform for an RGB display profile.
 /// Supports XYZ and Lab PCS for `mAB` and `mft1`, and XYZ for `mft2`.
+/// Also accepts v4.3+ XYZ D2B tables of 3-channel float matrices, CLUTs and segmented curves.
 /// There is no fallback to a matrix or another rendering intent.
 #[derive(Debug)]
 pub struct IccLut(Input, [f64; 3]);
@@ -19,6 +20,7 @@ pub struct IccLut(Input, [f64; 3]);
 enum Input {
     Classic(Classic),
     V4(Box<Pipeline>),
+    Float(super::mpe::Pipeline),
 }
 
 #[derive(Debug)]
@@ -49,7 +51,9 @@ impl IccLut {
         if &data[12..16] != b"mntr" {
             return Err(Unsupported("ICC display profile"));
         }
-        super::device::check_transform(&profile, false)?;
+        if let Some(pipeline) = super::mpe::Pipeline::display(data, &profile, intent, false)? {
+            return Ok(Self(Input::Float(pipeline), [1.; 3]));
+        }
         let tag = *profile
             .tags()
             .get(intent.input())
@@ -68,8 +72,55 @@ impl IccLut {
             Input::Classic(lut) if lut.perceptual_black => decode_reference_black(lut.xyz(rgb)),
             Input::Classic(lut) => lut.xyz(rgb),
             Input::V4(lut) => lut.to_xyz(rgb),
+            Input::Float(lut) => lut.source(rgb),
         };
         std::array::from_fn(|i| xyz[i] * self.1[i])
+    }
+}
+
+/// A fixed RGB-to-RGB device link. This transform directly relates two
+/// encoded devices and carries no implicit PCS, white adaptation or
+/// black compensation. It must be explicitly selected by the caller.
+/// A device link cannot act as an embedded display profile.
+#[derive(Debug)]
+pub struct IccDeviceLink(Input);
+
+impl IccDeviceLink {
+    /// Load a v2/v4 A2B0 `mft1`, `mft2` or v4 `mAB` pipeline, or a
+    /// v4.3+ D2B0 `mpet` pipeline with floating-point matrices, CLUTs and segmented curves.
+    pub fn from_profile(data: &[u8]) -> Result<Self, DecodeError> {
+        use DecodeError::{Invalid, Unsupported};
+        let profile = Profile::parse(data).ok_or(Invalid("ICC RGB link"))?;
+        if !matches!(data[8], 2 | 4) || &data[12..16] != b"link" || &data[20..24] != b"RGB " {
+            return Err(Unsupported("ICC RGB device link"));
+        }
+        let intent = IccIntent::Perceptual;
+        if let Some(tag) = super::mpe::select(&profile, intent, false)? {
+            return Ok(Self(Input::Float(super::mpe::Pipeline::parse(data, tag)?)));
+        }
+        let tag = *profile
+            .tags()
+            .get(b"A2B0")
+            .ok_or(Unsupported("missing ICC link pipeline"))?;
+        Ok(Self(if &tag[..4] == b"mAB " {
+            Input::V4(Box::new(Pipeline::parse(data, tag, b"mAB ", intent)?))
+        } else {
+            Input::Classic(Classic::parse(data, tag, intent, false)?)
+        }))
+    }
+
+    /// Map one full-range RGB16 triplet. Alpha is outside the link.
+    pub fn transform_rgb16(&self, rgb: [u16; 3]) -> [u16; 3] {
+        let device = match &self.0 {
+            Input::Classic(t) => {
+                let max = if t.bytes == 1 { 255. } else { 65535. };
+                t.apply(rgb.map(|x| f64::from(x) / 65535.), false)
+                    .map(|x| x / max)
+            }
+            Input::V4(t) => t.link(rgb),
+            Input::Float(t) => t.apply(rgb.map(|x| f64::from(x) / 65535.)),
+        };
+        device.map(|v| (v * 65535.).round() as u16)
     }
 }
 
@@ -95,6 +146,7 @@ impl Classic {
         let lab = match &data[20..24] {
             b"XYZ " => false,
             b"Lab " if bytes == 1 && !output => true,
+            b"RGB " if !output && &data[12..16] == b"link" => false,
             _ => return Err(Unsupported("ICC LUT PCS")),
         };
         let side = usize::from(tag[10]);

@@ -28,8 +28,8 @@ impl<'a> Signal<'a> {
     pub(crate) fn conversion(self, target: HdrPrimaries) -> Result<Conversion<'a>> {
         if let Some(icc) = self.icc {
             let profile = heif_core::RgbIccProfile::parse(icc).ok_or(Invalid("ICC RGB profile"))?;
-            if profile.tags().contains_key(b"A2B0") {
-                // A2B0 includes its own input shapers and source primaries.
+            if icc::has_input(&profile) {
+                // A device transform includes its own shapers and source primaries.
                 if self.color.primaries != 2 || self.color.transfer != 2 {
                     return Err(Unsupported("explicit NCLX with ICC LUT"));
                 }

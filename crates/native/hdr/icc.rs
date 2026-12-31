@@ -4,15 +4,19 @@
 use super::{Result, Unsupported};
 mod device;
 mod lut;
+mod mpe;
 mod pipeline;
 mod render;
 mod target;
 pub use device::IccSource;
-pub use lut::IccLut;
+pub use lut::{IccDeviceLink, IccLut};
 pub use render::{decode_icc_bt2020_with_intent, decode_icc_bt2020_with_threads};
 pub use target::IccTarget;
 
-/// ICC table selector. The default selects the perceptual table. If an RGB
+/// ICC table selector. A matching multi-process D2B/B2D table takes
+/// precedence in its direction. Absolute colorimetric uses slot 3 for
+/// these tables, whose XYZ values already include media-white adaptation.
+/// The default selects the perceptual table. If an RGB
 /// profile uses LUTs the requested table must exist in that direction.
 /// Matrix/TRC profiles have one colorimetric transform for all intents.
 #[derive(Default, Debug, Clone, Copy, PartialEq, Eq)]
@@ -62,6 +66,15 @@ pub(super) fn fixed(b: &[u8]) -> f64 {
 }
 
 use heif_core::RgbIccProfile as Profile;
+
+pub(super) fn has_input(p: &Profile<'_>) -> bool {
+    p.tags().keys().any(|k| {
+        matches!(
+            k,
+            b"A2B0" | b"A2B1" | b"A2B2" | b"D2B0" | b"D2B1" | b"D2B2" | b"D2B3"
+        )
+    })
+}
 
 // Apple Display P3 uses the canonical sRGB curve up to fixed-point
 // rounding. Keep its existing transfer and fast paths.

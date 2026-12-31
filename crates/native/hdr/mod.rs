@@ -21,8 +21,8 @@ use display::Display;
 pub use display::{HdrPrimaries, IsoHdrOptions, RgbPrimaries};
 use icc::srgb_curves;
 pub use icc::{
-    IccIntent, IccLut, IccSource, IccTarget, base_transfer, decode_icc_bt2020_with_intent,
-    decode_icc_bt2020_with_threads,
+    IccDeviceLink, IccIntent, IccLut, IccSource, IccTarget, base_transfer,
+    decode_icc_bt2020_with_intent, decode_icc_bt2020_with_threads,
 };
 #[cfg(not(heif_av1))]
 pub mod huawei;

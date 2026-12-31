@@ -20,20 +20,6 @@ pub(super) fn inverse([[a, b, c], [d, e, f], [g, h, i]]: Mat3) -> Option<Mat3> {
     (det.abs() > 1e-10).then(|| adj.map(|row| row.map(|v| v / det)))
 }
 
-// Multi-process elements can override an A2B/B2A table or a matrix in
-// the same direction. Keep the other direction independently usable.
-pub(super) fn check_transform(profile: &Profile<'_>, output: bool) -> Result<()> {
-    let prefix = if output { b"B2D" } else { b"D2B" };
-    if profile
-        .tags()
-        .keys()
-        .any(|k| k.starts_with(prefix) && matches!(k[3], b'0'..=b'3'))
-    {
-        return Err(Unsupported("ICC multi-process transform"));
-    }
-    Ok(())
-}
-
 fn xyz(profile: &Profile<'_>, key: &[u8; 4]) -> Result<[f64; 3]> {
     let tag = profile
         .tags()
@@ -141,10 +127,7 @@ impl<'a> IccSource<'a> {
         if &data[12..16] != b"mntr" {
             return Err(Unsupported("ICC display source"));
         }
-        if p.tags()
-            .keys()
-            .any(|k| matches!(k, b"A2B0" | b"A2B1" | b"A2B2"))
-        {
+        if super::has_input(&p) {
             return Ok(Self(Device::Lut(IccLut::from_profile_with_intent(
                 data, intent,
             )?)));

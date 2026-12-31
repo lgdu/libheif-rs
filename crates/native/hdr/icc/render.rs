@@ -104,11 +104,7 @@ pub fn decode_icc_bt2020_with_intent(
     let data = normalized.as_ref();
     grid.icc_profile = Some(data);
     let profile = Profile::parse(data).ok_or(Invalid("ICC RGB profile"))?;
-    let input = if profile
-        .tags()
-        .keys()
-        .any(|key| matches!(key, b"A2B0" | b"A2B1" | b"A2B2"))
-    {
+    let input = if super::has_input(&profile) {
         // A LUT describes the complete transform. Do not infer a set of
         // RGB primaries from its matrix fallback.
         if grid

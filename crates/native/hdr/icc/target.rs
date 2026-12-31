@@ -81,18 +81,22 @@ enum Target<'a> {
     Matrix(Mat3, Box<[Shaper<'a>; 3]>),
     Lut(Box<Pipeline>),
     Classic(Box<ClassicOutput>),
+    Float(super::mpe::Pipeline),
 }
 
 impl<'a> IccTarget<'a> {
     /// Accept an RGB matrix/TRC display profile with D50 PCS colorants or a
-    /// classic XYZ `mft1`/`mft2` or v4 XYZ/Lab `mBA` profile. An unsupported or absent B2A intent does
+    /// classic XYZ `mft1`/`mft2`, v4 XYZ/Lab `mBA`, or v4.3+ XYZ B2D profile
+    /// with `matf`, `clut` and `cvst`. An unsupported or absent intent does
     /// not silently use a different LUT, an A2B inverse or a fallback matrix.
     pub fn from_profile(data: &'a [u8], intent: IccIntent) -> Result<Self> {
         let profile = Profile::parse(data).ok_or(Invalid("ICC RGB target"))?;
         if &data[12..16] != b"mntr" {
             return Err(Unsupported("ICC display target"));
         }
-        super::device::check_transform(&profile, true)?;
+        if let Some(pipeline) = super::mpe::Pipeline::display(data, &profile, intent, true)? {
+            return Ok(Self(Target::Float(pipeline), [1.; 3]));
+        }
         let scale = media_scale(data, &profile, intent)?.map(f64::recip);
         if let Some(tag) = profile.tags().get(intent.output()) {
             if matches!(&tag[..4], b"mft1" | b"mft2") {
@@ -142,6 +146,7 @@ impl<'a> IccTarget<'a> {
             }
             Target::Lut(lut) => lut.encode(xyz),
             Target::Classic(lut) => lut.encode(xyz),
+            Target::Float(lut) => lut.target(xyz),
         };
         device.map(|v| (v * 65535.).round() as u16)
     }

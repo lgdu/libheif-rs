@@ -186,6 +186,7 @@ impl Pipeline {
         let lab = match &profile[20..24] {
             b"Lab " => true,
             b"XYZ " => false,
+            b"RGB " if &profile[12..16] == b"link" => false,
             _ => return Err(Unsupported("ICC v4 LUT PCS")),
         };
         let invalid = Invalid("ICC v4 LUT stages");
@@ -241,6 +242,19 @@ impl Pipeline {
 
     /// Device RGB to D50 XYZ. mAB applies A, CLUT, M, affine, B in order.
     pub(super) fn to_xyz(&self, rgb: [u16; 3]) -> [f64; 3] {
+        let xyz = self.pcs_to_xyz(self.pcs.apply_pcs(self.forward(rgb)));
+        if self.perceptual_black {
+            decode_reference_black(xyz)
+        } else {
+            xyz
+        }
+    }
+
+    pub(super) fn link(&self, rgb: [u16; 3]) -> [f64; 3] {
+        self.pcs.apply(self.forward(rgb))
+    }
+
+    fn forward(&self, rgb: [u16; 3]) -> [f64; 3] {
         let mut v = rgb.map(|v| f64::from(v) / 65535.);
         if let Some((a, clut)) = &self.device {
             v = clut.apply(a.apply(v), false);
@@ -248,12 +262,7 @@ impl Pipeline {
         if let Some((m, matrix)) = &self.middle {
             v = matrix.apply(m.apply(v));
         }
-        let xyz = self.pcs_to_xyz(self.pcs.apply_pcs(v));
-        if self.perceptual_black {
-            decode_reference_black(xyz)
-        } else {
-            xyz
-        }
+        v
     }
 
     fn pcs_to_xyz(&self, pcs: [f64; 3]) -> [f64; 3] {

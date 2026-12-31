@@ -46,3 +46,5 @@ cc -std=c11 -Wall -Wextra -Werror -Wno-unused-function -O2 -I"$prefix/include" \
 python3 "$src/interrupt.py"
 rustc --edition=2024 "${args[@]}" "$src/blend.rs" -o "$run/blend"
 python3 "$src/blend.py"
+rustc --edition=2024 "${args[@]}" "$src/device.rs" -o "$run/device"
+P218_PROFILES="${P218_PROFILES:-$work/device-profiles}" python3 "$src/device.py"
