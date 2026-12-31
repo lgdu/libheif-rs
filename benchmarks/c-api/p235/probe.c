@@ -330,48 +330,50 @@ static void relations(heif_context *c, unsigned id, int filter) {
 
 static void masks(heif_context *c, unsigned id) {
     heif_item_id list[bound];
-    heif_image_handle *parent=NULL;
-    OK(heif_context_get_primary_image_handle(c,&parent));
-    int count=heif_image_handle_get_list_of_region_item_ids(parent,list,bound);
-    ids(count,list);
+    heif_image_handle *parent = NULL;
+    OK(heif_context_get_primary_image_handle(c, &parent));
+    int count = heif_image_handle_get_list_of_region_item_ids(parent, list, bound);
+    ids(count, list);
     heif_image_handle_release(parent);
-    heif_region_item *item=NULL;
+    heif_region_item *item = NULL;
     putchar(',');
-    heif_error e=heif_context_get_region_item(c,id,&item);
+    heif_error e = heif_context_get_region_item(c, id, &item);
     status(e);
-    if(e.code)return;
+    if (e.code)
+        return;
     heif_region *regions[bound];
-    int n=heif_region_item_get_list_of_regions(item,regions,bound);
-    assert(n>=0&&n<=bound);
+    int n = heif_region_item_get_list_of_regions(item, regions, bound);
+    assert(n >= 0 && n <= bound);
     heif_region_item_release(item);
-    for(int k=0;k<n;++k){
-        heif_region *r=regions[k];
-        int32_t x=0,y=0;
-        uint32_t w=0,h=0;
-        heif_item_id mask=0;
-        if(heif_region_get_type(r)==heif_region_type_inline_mask) {
+    for (int k = 0; k < n; ++k) {
+        heif_region *r = regions[k];
+        int32_t x = 0, y = 0;
+        uint32_t w = 0, h = 0;
+        heif_item_id mask = 0;
+        if (heif_region_get_type(r) == heif_region_type_inline_mask) {
             uint8_t bits[1024];
-            size_t len=heif_region_get_inline_mask_data_len(r);
-            assert(len<=sizeof bits);
-            OK(heif_region_get_inline_mask_data(r,&x,&y,&w,&h,bits));
-            printf(",inline.%zu.%016" PRIx64,len,hash(base,bits,len));
-        }else{
-            OK(heif_region_get_referenced_mask_ID(r,&x,&y,&w,&h,&mask));
-            printf(",ref.%u",mask);
+            size_t len = heif_region_get_inline_mask_data_len(r);
+            assert(len <= sizeof bits);
+            OK(heif_region_get_inline_mask_data(r, &x, &y, &w, &h, bits));
+            printf(",inline.%zu.%016" PRIx64, len, hash(base, bits, len));
+        } else {
+            OK(heif_region_get_referenced_mask_ID(r, &x, &y, &w, &h, &mask));
+            printf(",ref.%u", mask);
         }
-        printf(".%d.%d.%u.%u,",x,y,w,h);
-        heif_image *img=NULL;
-        e=heif_region_get_mask_image(r,&x,&y,&w,&h,&img);
+        printf(".%d.%d.%u.%u,", x, y, w, h);
+        heif_image *img = NULL;
+        e = heif_region_get_mask_image(r, &x, &y, &w, &h, &img);
         status(e);
-        if(!e.code) {
-            size_t stride=0;
-            const uint8_t *p=heif_image_get_plane_readonly2(img,heif_channel_Y,&stride);
-            int cols=heif_image_get_width(img,heif_channel_Y);
-            int rows=heif_image_get_height(img,heif_channel_Y);
-            assert(p&&cols>0&&rows>0&&stride>=(size_t)cols);
-            uint64_t sum=base;
-            for (int j=0;j<rows;++j)sum=hash(sum,p+stride*j,cols);
-            printf(".%d.%d.%016" PRIx64,cols,rows,sum);
+        if (!e.code) {
+            size_t stride = 0;
+            const uint8_t *p = heif_image_get_plane_readonly2(img, heif_channel_Y, &stride);
+            int cols = heif_image_get_width(img, heif_channel_Y);
+            int rows = heif_image_get_height(img, heif_channel_Y);
+            assert(p && cols > 0 && rows > 0 && stride >= (size_t)cols);
+            uint64_t sum = base;
+            for (int j = 0; j < rows; ++j)
+                sum = hash(sum, p + stride * j, cols);
+            printf(".%d.%d.%016" PRIx64, cols, rows, sum);
             heif_image_release(img);
         }
         heif_region_release(r);
@@ -456,7 +458,16 @@ int main(int argc, char **argv) {
     status(e);
     putchar(',');
     if (!e.code) {
-        if (!strcmp(op, "masks")) masks(c,id);
+        if (!strcmp(op, "boxes")) {
+            assert(argc >= 6);
+            FILE *f = fopen(argv[5], "wb");
+            assert(f);
+            heif_context_debug_dump_boxes_to_file(c, fileno(f));
+            assert(ftell(f) > 0);
+            assert(!fclose(f));
+            printf("ok");
+        } else if (!strcmp(op, "masks"))
+            masks(c, id);
         else if (!strcmp(op, "attachment")) {
             assert(argc >= 6);
             attachment(c, id, atoi(argv[5]));

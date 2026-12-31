@@ -71,7 +71,10 @@ fn make() -> Result<()> {
             for (seed, time) in [(2, 47), (3, 71)] {
                 encoder.push_frame(&image(64, 64, I420, seed), None, time)?;
             }
-            fs::write(concat!("short.", $extension), encoder.finish()?)?;
+            let original = encoder.finish()?;
+            let movie = heif_core::SequenceMovie::parse(&original)?;
+            fs::write(concat!("fragments.", $extension), movie.to_fragmented(1)?)?;
+            fs::write(concat!("short.", $extension), original)?;
         }};
     }
     let model = calibration();
@@ -97,6 +100,13 @@ fn main() -> Result<()> {
     match std::env::args().nth(1).as_deref() {
         None => make(),
         Some("volume") => volume(),
+        Some("unlinked") => {
+            let data = fs::read("base.bin")?;
+            let index = ImageIndex::parse(&data)?;
+            assert!(index.region_item(3).is_err());
+            assert!(index.region_item_for_libheif(3)?.regions.len() >= 2);
+            Ok(())
+        }
         Some("strict") => {
             let data = fs::read("hidden.bin")?;
             assert!(ImageIndex::parse(&data).is_err());

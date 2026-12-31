@@ -180,6 +180,7 @@ pub(super) fn inspect(data: &[u8]) -> Result<(Info, Vec<u32>, Vec<u32>), Failure
         ));
     }
     let primary = resolve(&index, index.primary_id())?;
+    index.check_libheif_mask_counts()?;
     let ids = index.top_level_images().map(|item| item.id).collect();
     let images = index.images().map(|item| item.id).collect();
     Ok((primary, ids, images))

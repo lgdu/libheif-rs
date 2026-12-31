@@ -348,6 +348,14 @@ impl<'a> ImageIndex<'a> {
         })
     }
 
+    pub(super) fn mask_reference_count(&self, id: u32) -> Option<usize> {
+        self.groups
+            .iter()
+            .filter(|g| g.from == id && g.kind == *b"mask")
+            .map(|g| g.targets.len() / g.width)
+            .min()
+    }
+
     /// Keep each iref box separate, including repeated targets and their order.
     #[doc(hidden)]
     pub fn reference_groups(&self, id: u32) -> impl Iterator<Item = ([u8; 4], Vec<u32>)> + '_ {

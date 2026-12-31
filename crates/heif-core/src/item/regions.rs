@@ -178,17 +178,48 @@ impl ImageIndex<'_> {
 
     /// Read a region item and resolve its ordered mask IDs and implicit sizes.
     pub fn region_item(&self, id: u32) -> Result<RegionItem> {
+        self.resolve_regions(id, false)
+    }
+
+    /// The 1.23.7 C view keeps the geometry of unresolved mask shapes when
+    /// the entire mask group is absent. Such shapes have ID zero and no
+    /// decodable image. An explicit broken target is still an error.
+    #[doc(hidden)]
+    pub fn region_item_for_libheif(&self, id: u32) -> Result<RegionItem> {
+        self.resolve_regions(id, true)
+    }
+
+    /// Validate explicit positional mask groups before publishing a C
+    /// document. Walk the geometry without copying polygons or inflating
+    /// inline masks. Repeated extent ranges share a single work limit.
+    #[doc(hidden)]
+    pub fn check_libheif_mask_counts(&self) -> Result<()> {
+        let mut remaining = MAX_ITEM_BYTES;
+        for item in self.items().iter().filter(|item| &item.kind == b"rgan") {
+            if let Some(count) = self.mask_reference_count(item.id) {
+                let bytes = item_data(self.file, self.meta, item.id as usize, remaining)?;
+                remaining = remaining.checked_sub(bytes.len()).ok_or(Error::Limit)?;
+                RegionItem::parse_mode::<true>(&bytes, &mut std::iter::repeat_n(1, count))?;
+            }
+        }
+        Ok(())
+    }
+
+    fn resolve_regions(&self, id: u32, compatible: bool) -> Result<RegionItem> {
         let item = self.item(id).ok_or(Error::Missing("region item"))?;
         if item.protected || &item.kind != b"rgan" {
             return Err(Error::Unsupported("region item"));
         }
         let data = item_data(self.file, self.meta, id as usize, MAX_ITEM_BYTES)?;
+        if compatible && self.mask_reference_count(id).is_none() {
+            return RegionItem::parse(&data, &mut std::iter::repeat(0));
+        }
         let mut ids = self
             .references()
             .filter(|e| e.from == id && &e.kind == b"mask")
             .map(|e| e.to);
         let mut result = RegionItem::parse(&data, &mut ids)?;
-        if ids.next().is_some() {
+        if !compatible && ids.next().is_some() {
             return Err(Error::Invalid("extra mask reference"));
         }
         for region in &mut result.regions {
@@ -252,6 +283,13 @@ fn check_points(count: usize, closed: bool, remaining: &mut usize) -> Result<()>
 
 impl RegionItem {
     fn parse(data: &[u8], ids: &mut impl Iterator<Item = u32>) -> Result<Self> {
+        Self::parse_mode::<false>(data, ids)
+    }
+
+    fn parse_mode<const SCAN: bool>(
+        data: &[u8],
+        ids: &mut impl Iterator<Item = u32>,
+    ) -> Result<Self> {
         let mut r = Reader(data);
         if r.uint(1)? != 0 {
             return Err(Error::Unsupported("region version"));
@@ -279,12 +317,12 @@ impl RegionItem {
             return Err(Error::Invalid("region reference size"));
         }
         let count = r.uint(1)?;
-        let mut regions = Vec::with_capacity(count);
+        let mut regions = Vec::with_capacity(if SCAN { 0 } else { count });
         let mut remaining = MAX_POINTS;
         let mut mask_budget = MAX_ITEM_BYTES;
         for _ in 0..count {
             let kind = r.uint(1)?;
-            regions.push(match kind {
+            let region = match kind {
                 0 => Region::Point(point(&mut r)?),
                 1 => Region::Rectangle {
                     origin: point(&mut r)?,
@@ -299,6 +337,10 @@ impl RegionItem {
                     check_points(len, kind == 3, &mut remaining)?;
                     if len > r.0.len() / (2 * n) {
                         return Err(Error::Truncated);
+                    }
+                    if SCAN {
+                        r.take(2 * n * len)?;
+                        continue;
                     }
                     let pts = (0..len)
                         .map(|_| point(&mut r))
@@ -320,12 +362,20 @@ impl RegionItem {
                     let expected = pixels(size)?.div_ceil(8);
                     mask_budget = mask_budget.checked_sub(expected).ok_or(Error::Limit)?;
                     let data = match r.uint(1)? {
+                        0 if SCAN => {
+                            r.take(expected)?;
+                            continue;
+                        }
                         0 => r.take(expected)?.to_vec(),
                         1 => {
                             // mask_coding_parameters is always 32 bits, even for narrow geometry.
                             let len = r.uint(4)?;
+                            let bytes = r.take(len)?;
+                            if SCAN {
+                                continue;
+                            }
                             let unpacked =
-                                crate::TextCompression::Deflate.unpack(r.take(len)?, expected)?;
+                                crate::TextCompression::Deflate.unpack(bytes, expected)?;
                             if unpacked.len() != expected {
                                 return Err(Error::Invalid("deflate mask length"));
                             }
@@ -336,7 +386,10 @@ impl RegionItem {
                     Region::InlineMask { origin, size, data }
                 }
                 _ => return Err(Error::Unsupported("region geometry")),
-            })
+            };
+            if !SCAN {
+                regions.push(region);
+            }
         }
         r.end()?;
         Ok(Self {

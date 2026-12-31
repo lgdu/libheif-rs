@@ -56,11 +56,13 @@ extern "C" fn heif_context_get_region_item(
             if c.bytes().is_empty() {
                 return Err(Failure::NoItem.into());
             }
-            let index = ImageIndex::parse(c.bytes()).map_err(Failure::from)?;
+            let index = crate::decode::parse_index(c.bytes())?;
             if !index.item(id).is_some_and(|item| &item.kind == b"rgan") {
                 return Err(Failure::NoItem.into());
             }
-            Arc::new(Mutex::new(index.region_item(id).map_err(Failure::from)?))
+            Arc::new(Mutex::new(
+                index.region_item_for_libheif(id).map_err(Failure::from)?,
+            ))
         };
         *out = owned(Item {
             id,
@@ -572,6 +574,9 @@ extern "C" fn heif_region_get_mask_image(
         if let Some(out) = out {
             *out = ptr::null_mut();
             // Inline bits are self-contained even before the container is serialized.
+            if matches!(s.region, Region::ReferencedMask { item_id: 0, .. }) {
+                return Err(Failure::NoItem.into());
+            }
             let mask = if matches!(s.region, Region::InlineMask { .. }) {
                 s.region.expand_inline_mask().map_err(Failure::from)?
             } else {
