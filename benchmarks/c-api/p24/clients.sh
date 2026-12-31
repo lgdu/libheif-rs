@@ -26,4 +26,12 @@ else
     python3 "$p24_dir/planes.py"
     rustc --edition=2024 "${args[@]}" "$p24_dir/lossless.rs" -o "$run/lossless"
     python3 "$p24_dir/lossless.py"
+    reg="$run/regions"
+    mkdir -p "$reg"
+    rustc --edition=2024 "${args[@]}" benchmarks/sequence/main.rs -o "$reg/rust"
+    c++ -std=c++17 -O2 -Wall -Wextra -I"$prefix/include" benchmarks/sequence/reference.cc \
+        -L"$prefix/lib" -Wl,--disable-new-dtags,-rpath,"$prefix/lib" \
+        -Wl,-rpath-link,"$prefix/lib:$LD_LIBRARY_PATH" -lheif -o "$reg/reference"
+    python3 benchmarks/sequence/regions.py --work "$reg" --check
+    cp "$reg/regions.csv" "$P24_REPORT/p24-regions.csv"
 fi

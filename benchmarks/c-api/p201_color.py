@@ -27,6 +27,7 @@ def reference(source, build, work, sharp):
         text = text.replace(old, new)
     text += "\n" + Path(__file__).with_suffix(".inc").read_text()
     text += "\n" + (Path(__file__).parent / "p235/rounding.inc").read_text()
+    text += "\n" + (Path(__file__).parent / "p24/precision.inc").read_text()
     return build_oracle(source, build, work, sharp, text, opts)
 
 

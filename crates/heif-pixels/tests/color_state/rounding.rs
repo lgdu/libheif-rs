@@ -14,6 +14,41 @@ fn compare_order() {
         upsampling: ChromaUpsampling::Bilinear,
         only_use_preferred_chroma_algorithm: true,
     };
+    // Keep precision expansion independent from matrix conversion. All
+    // channel values, including alpha, run through every code from 0 to 255.
+    for alpha in [false, true] {
+        let src = ColorState {
+            layout: PlanarRgb,
+            alpha,
+            bit_depth: 8,
+            matrix: 6,
+            full_range: true,
+        };
+        let input: Vec<_> = (0..3 + u32::from(alpha))
+            .flat_map(|c| {
+                (0..3).flat_map(move |y| (0..256).map(move |x| (x + y * 73 + c * 41) as u8))
+            })
+            .collect();
+        for bit_depth in [10, 12] {
+            for (tag, layout) in [
+                (3, PlanarRgb),
+                (14 + u8::from(alpha), RgbLe),
+                (12 + u8::from(alpha), RgbBe),
+            ] {
+                let dst = ColorState {
+                    layout,
+                    bit_depth,
+                    ..src
+                };
+                let data = src.convert_libheif(256, 3, &input, dst, options).unwrap();
+                fs::write(
+                    root.join(format!("rgb-{bit_depth}-{}-{tag}.rsraw", u8::from(alpha))),
+                    data,
+                )
+                .unwrap();
+            }
+        }
+    }
     for (w, h) in [(1, 9), (13, 9), (35, 17), (31, 1)] {
         for bits in [8, 10, 12] {
             for mode in 0..=2 {

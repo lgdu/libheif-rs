@@ -183,9 +183,12 @@ def verify(work, native, sharp):
 
 
 def compare(root, exe, env, rust, work, native, sharp):
-    subprocess.run(
-        [exe, "P23 rounding order", "--rng-seed", "135", "-r", "compact"], cwd=work, env=env, check=True
-    )
+    from p24.precision import verify as verify_precision
+
+    for title in ("P23 rounding order", "P24 RGB expansion"):
+        subprocess.run(
+            [exe, title, "--rng-seed", "135", "-r", "compact"], cwd=work, env=env, check=True
+        )
     subprocess.run(
         [
             "cargo",
@@ -205,3 +208,4 @@ def compare(root, exe, env, rust, work, native, sharp):
         check=True,
     )
     verify(work, native, sharp)
+    verify_precision(work, native, sharp)

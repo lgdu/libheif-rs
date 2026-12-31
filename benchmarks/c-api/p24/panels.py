@@ -3,7 +3,11 @@
 import csv
 import os
 from pathlib import Path
-from common import check
+
+
+def check(test, *details):
+    if not test:
+        raise ValueError(details)
 
 
 def save(name, fields, rows):

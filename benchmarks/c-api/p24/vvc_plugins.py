@@ -10,9 +10,7 @@ from struct import pack_into, unpack_from
 ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(ROOT / "benchmarks/sequence"))
 from j2k import source, unpack  # noqa: E402
-sys.path.insert(0, str(ROOT / "benchmarks/c-api/p235"))
-from common import check  # noqa: E402
-from panels import save  # noqa: E402
+from panels import check, save  # noqa: E402
 
 WORK = Path(os.environ["P24_VVC_WORK"])
 LIBS = {"original": Path(os.environ["P24_VVC_ROOT"]), "rust": WORK / "rust"}

@@ -68,6 +68,7 @@ jobs:
             results/patterns*.csv
             results/p20/edges*.csv
             results/p20/p235-rounding.csv
+            results/p20/p24-precision.csv
             results/p20/differences.log
           if-no-files-found: error
           retention-days: 10

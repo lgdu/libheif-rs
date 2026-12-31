@@ -28,3 +28,4 @@ python3 "$p24/packed.py"
 cc -std=c11 -O2 -Wall -Wextra -Werror -Wno-unused-function -I"$prefix/include" \
     "$p24/storage.c" -L"$P235_UNC" -Wl,-rpath-link,"$LD_LIBRARY_PATH" -lheif -ldl -o "$run/storage"
 python3 "$p24/storage.py"
+python3 "$p24/coordinates.py"

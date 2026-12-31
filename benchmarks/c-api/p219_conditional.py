@@ -15,6 +15,7 @@ import sys
 from p201_color import ROOT, reference
 from p20_layers import OTHER
 from p235.rounding import verify as verify_rounding
+from p24.precision import verify as verify_precision
 
 sys.path.insert(0, str(ROOT / "benchmarks"))
 from pinned_input import fetch
@@ -42,7 +43,7 @@ def prepare(work, source, build, download):
     (work / "grid").mkdir(exist_ok=True)
     exe, env = reference(source, build, work, False)
     env.update(P201_W="13", P201_H="9", P201_PATTERN="1")
-    for case in ("P20 color edges", "P23 rounding order"):
+    for case in ("P20 color edges", "P23 rounding order", "P24 RGB expansion"):
         subprocess.run(
             [exe, case, "--rng-seed", "135", "-r", "compact"], cwd=work, env=env, check=True
         )
@@ -50,6 +51,7 @@ def prepare(work, source, build, download):
 
 def verify(work):
     verify_rounding(work, native=False, sharp=False)
+    verify_precision(work, native=False, sharp=False)
     with (ROOT / "docs/p20/edges.csv").open() as f:
         expected = [
             row
