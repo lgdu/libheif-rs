@@ -123,7 +123,16 @@ jobs:
           path: target/conditional-oracles
           key: trixie-arm64-oracles-${{ hashFiles('tools/compatibility/arm-*.sh', 'tools/compatibility/openjph_reference.py', 'benchmarks/sequence/*.*', 'benchmarks/libheif/build.sh') }}
       - name: Check regular and conditional tests by crate, harness and name
+        env:
+          P24_VVC_CAPTURE: target/conditional/p24/generated
         run: bash tools/compatibility/arm-conditional.sh test
+      - name: Retain only synthetic VVC streams for cross-architecture replay
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: p24-generated-vvc
+          if-no-files-found: error
+          retention-days: 1
+          path: target/conditional/p24/generated/*.heif
       - name: Swap the C library under nine upstream codec modules and heif-enc
         run: |
           for dir in "$PWD"/target/conditional-deps/{vvdec,vvenc}/deps "$PWD/target/c-api/de265"; do

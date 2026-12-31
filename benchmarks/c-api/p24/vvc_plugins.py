@@ -2,6 +2,7 @@
 """Use the native VVC oracle client with either builtins or loaded modules."""
 from hashlib import sha256
 import os
+import platform
 from pathlib import Path
 import subprocess
 import sys
@@ -16,9 +17,11 @@ WORK = Path(os.environ["P24_VVC_WORK"])
 LIBS = {"original": Path(os.environ["P24_VVC_ROOT"]), "rust": WORK / "rust"}
 
 
-def call(side, *args, reject=False):
+def call(side, *args, reject=False, alternate=None):
     env = dict(os.environ, P24_EXPECT_LIBRARY=str(LIBS[side] / "libheif.so.1"),
                LD_BIND_NOW="1", LD_LIBRARY_PATH=f"{LIBS[side]}:{os.environ['LD_LIBRARY_PATH']}")
+    if alternate:
+        env["LD_LIBRARY_PATH"] = f"{alternate}:{env['LD_LIBRARY_PATH']}"
     env.pop("P24_MODULES", None)
     if side == "rust":
         env["P24_MODULES"] = "1"
@@ -120,7 +123,37 @@ def switches():
     save("vvc-switch", "decoder middle_encoder middle_width middle_depth frames comparison", rows)
 
 
+def vvdec_control():
+    if platform.machine() != "aarch64" or "VVC_PREVIEW" not in os.environ:
+        return None
+    # The same ABI and SIMD, built with GCC -fno-strict-aliasing.
+    sys.path.insert(0, str(ROOT / "tools/compatibility"))
+    from vvc_dispatch import linked
+    alt = Path(os.environ["VVC_PREVIEW"]) / "deps/aliasing/3.3.0/lib"
+    for file in (LIBS["original"] / "libheif.so.1", WORK / "decoder_vvdec.so"):
+        env = dict(os.environ, LD_LIBRARY_PATH=f"{alt}:{LIBS['original']}:{os.environ['LD_LIBRARY_PATH']}")
+        check(linked(file, env, "libvvdec.so.3").samefile(alt / "libvvdec.so.3"), "missing VVdeC control")
+    return alt
+
+
+def decode(kind, decoder, name, threads, geometry, alternate=None):
+    results = []
+    for reader in LIBS:
+        call(reader, "decode", kind, decoder, name, reader + ".raw", threads, alternate=alternate)
+        data = (WORK / (reader + ".raw")).read_bytes()
+        results.append(unpack(data, *geometry, kind))
+    check(results[0] == results[1], name, decoder, threads, alternate)
+    return sha256(results[0]).hexdigest()
+
+
 def main():
+    replay = os.environ.get("P24_VVC_REPLAY")
+    capture = os.environ.get("P24_VVC_CAPTURE")
+    check(not (capture and replay), "choose capture or replay")
+    if capture:
+        Path(capture).mkdir(parents=True, exist_ok=True)
+    alt = vvdec_control()
+    hashes = []
     for lib in LIBS:
         lines = call(lib).splitlines()
         check(lines[0] == "libheif 1.23.7", lines)
@@ -144,22 +177,33 @@ def main():
             rejects.append((encoder, kind, c, b, *statuses))
         for writer in (["native"] if b == 10 else LIBS):
             name = writer + ".heif"
-            if writer == "native":
+            case = f"{encoder}-{kind}-{c}-{b}-{writer}.heif"
+            if replay:
+                (WORK / name).write_bytes((Path(replay) / case).read_bytes())
+            elif writer == "native":
                 worker(*args, name, *extra)
             else:
                 call(writer, *args, name, *extra)
             data = (WORK / name).read_bytes()
             check(b"vvc1" in data and b"vvcC" in data, writer, encoder)
+            if capture:
+                (Path(capture) / case).write_bytes(data)
+            geometry = (len(raw[0]), w, h, c, b)
+            base = {}
             for decoder in ("vvdec", "ffmpeg"):
                 for threads in (1, 3):
-                    decoded = []
-                    for reader in LIBS:
-                        call(reader, "decode", kind, decoder, name, reader + ".raw", threads)
-                        output = (WORK / (reader + ".raw")).read_bytes()
-                        decoded.append(unpack(output, len(raw[0]), w, h, c, b, kind))
-                    check(decoded[0] == decoded[1], writer, decoder, threads)
+                    digest = decode(kind, decoder, name, threads, geometry)
+                    check(base.setdefault(decoder, digest) == digest, case, "thread-dependent output")
                     rows.append((encoder, kind, w, h, c, b, writer, decoder, threads,
-                                 6 if extra else 1, sha256(decoded[0]).hexdigest(), "exact"))
+                                 6 if extra else 1, digest, "exact"))
+            control = "-"
+            if alt:
+                control = decode(kind, "vvdec", name, 1, geometry, alt)
+                check(control == base["ffmpeg"], case, "VVdeC control differs from FFmpeg")
+            if platform.machine() == "x86_64":
+                check(base["vvdec"] == base["ffmpeg"], case, "VVdeC differs from FFmpeg")
+            hashes.append((case, len(data), sha256(data).hexdigest(), base["vvdec"], base["ffmpeg"], control))
+    save("vvc-inputs", "case bytes file_sha256 vvdec ffmpeg no_alias", hashes)
     check(len(rows) == 80 and len(rejects) == 4)
     save("vvc-depth", "encoder kind chroma bits original rust", rejects)
     save("vvc", "encoder kind width height chroma depth writer decoder threads frames sha256 rust", rows)
