@@ -15,6 +15,7 @@ mkdir "$work/new" "$work/live path"
 cc=("${CC:-cc}" -std=c11 -O2 -Wall -Wextra -Werror -pthread -I"$headers")
 src=benchmarks/c-api/p235/reload.c
 extension=so
+runner=()
 case "$(uname -s)" in
   Darwin)
     module=(-dynamiclib -Wl,-undefined,dynamic_lookup)
@@ -23,6 +24,7 @@ case "$(uname -s)" in
     ;;
   MINGW*|MSYS*)
     extension=dll
+    runner=(/usr/bin/timeout --kill-after=5s 45s)
     module=(-shared)
     link=("$provider")
     export PATH="$dir:$PATH"
@@ -64,7 +66,8 @@ mkdir "$work/empty"
             done
             export LIBHEIF_PLUGIN_PATH="$empty"
             if [[ $method -ge 2 ]]; then export LIBHEIF_PLUGIN_PATH="$dir";fi
-            MSYS2_ARG_CONV_EXCL='*' ./reload "$discovery" "$reference" "$dir" "$dir/p235-live.$extension" \
+            echo "Plugin reload $side discovery=$discovery method=$method start=$start" >&2
+            MSYS2_ARG_CONV_EXCL='*' "${runner[@]}" ./reload "$discovery" "$reference" "$dir" "$dir/p235-live.$extension" \
               new/{0..8}."$extension" "$method" "$start"
         done
     done

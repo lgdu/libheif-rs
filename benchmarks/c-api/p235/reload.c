@@ -13,6 +13,16 @@
 #ifdef _WIN32
 #include <windows.h>
 #define EXPORT __declspec(dllexport)
+// An unattended Windows runner cannot dismiss CRT assertion dialogs.
+#undef assert
+#define assert(value)                                                                                      \
+    do {                                                                                                   \
+        if (!(value)) {                                                                                    \
+            fprintf(stderr, "plugin assertion %s:%d: %s\n", __FILE__, __LINE__, #value);                   \
+            fflush(stderr);                                                                                \
+            _Exit(2);                                                                                      \
+        }                                                                                                  \
+    } while (0)
 #else
 #include <dlfcn.h>
 #define EXPORT
@@ -157,9 +167,19 @@ static void finish(void) {
     unsigned early = observations.stop;
     int mapped = loaded();
     if (kept) {
-        pthread_t worker;
-        assert(!pthread_create(&worker, NULL, retire, kept));
-        assert(!pthread_join(worker, NULL));
+#ifdef _WIN32
+        // UCRT may already be draining thread-local state in atexit.
+        // Retire on this thread at process exit. Modes 1 and 2 still
+        // exercise cross-thread retirement after unload and deinit.
+        if (mode == 3) {
+            retire(kept);
+        } else
+#endif
+        {
+            pthread_t worker;
+            assert(!pthread_create(&worker, NULL, retire, kept));
+            assert(!pthread_join(worker, NULL));
+        }
         kept = NULL;
     }
     if (mode < 2 && method != 2)
