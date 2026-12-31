@@ -113,6 +113,7 @@ metadata::property::tests::crop_keeps_asymmetric_rounding
 metadata::tai::tests::copies_preserve_version_and_skip_absent_prefix
 metadata::tests::item_strings_keep_arbitrary_bytes_and_missing_encoding
 metadata::tests::negative_and_short_list_capacities
+metadata::upstream::only_wrapped_1237_xmp_can_retry_the_raw_deflate_label
 metadata::upstream::upstream_metadata_expansion_limited_on_read
 metadata::upstream::upstream_metadata_work_is_cumulative
 metadata::upstream::upstream_unreferenced_metadata_is_lazy

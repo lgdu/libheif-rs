@@ -94,7 +94,10 @@ def legacy(root, summary):
             require(path.read_bytes() == expected, "unexpected native test summary")
             names = [r["test"] for r in read(DOCS / "p23/capi-tests.csv")]
             before = [r["test"] for r in read(DOCS / "p22/capi-tests.csv")]
-            additions = {"limits::tests::a_derived_table_may_only_reduce_the_context_limits"}
+            additions = {
+                "limits::tests::a_derived_table_may_only_reduce_the_context_limits",
+                "metadata::upstream::only_wrapped_1237_xmp_can_retry_the_raw_deflate_label",
+            }
             require(len(before) == len(set(before)) == 129 and not set(before) & additions
                     and names == sorted([*before, *additions]), "incomplete C test roster")
             previous = expected.replace(f",{len(names)},".encode(), b",129,")
