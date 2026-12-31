@@ -18,7 +18,7 @@ pub fn mux_tiled_with_properties(
     fields: TiledFields,
     properties: Option<&[([u8; 4], Vec<u8>)]>,
 ) -> Result<Vec<u8>> {
-    write(files, size, fields, properties, None)
+    mux_tiled_volume(files, size, fields, &[], properties, None)
 }
 
 /// Write two identically tiled items. The mask packets must be monochrome
@@ -31,7 +31,7 @@ pub fn mux_tiled_with_alpha(
     fields: TiledFields,
     premultiplied: bool,
 ) -> Result<Vec<u8>> {
-    write(files, size, fields, None, Some((masks, premultiplied)))
+    mux_tiled_volume(files, size, fields, &[], None, Some((masks, premultiplied)))
 }
 
 type Extras<'a> = &'a [([u8; 4], Vec<u8>)];
@@ -45,10 +45,11 @@ pub fn mux_tiled_alpha_with_properties(
     premultiplied: bool,
     properties: Extras<'_>,
 ) -> Result<Vec<u8>> {
-    write(
+    mux_tiled_volume(
         files,
         size,
         fields,
+        &[],
         Some(properties),
         Some((masks, premultiplied)),
     )
@@ -64,6 +65,7 @@ fn packets<'a>(
     files: &[&'a [u8]],
     size: (u32, u32),
     fields: TiledFields,
+    dimensions: &[u32],
     budget: usize,
 ) -> Result<Packets<'a>> {
     check_inputs(files, 1)?;
@@ -71,8 +73,12 @@ fn packets<'a>(
     let first = Source::parse_overlay(files[0])?;
     let (width, height) = first.layout.visible;
     if first.fields.clap.is_some()
-        || u64::from(size.0.div_ceil(width)) * u64::from(size.1.div_ceil(height))
-            != files.len() as u64
+        || crate::TiledLayout::entry_count(
+            size.0.div_ceil(width),
+            size.1.div_ceil(height),
+            dimensions,
+        )? as usize
+            != files.len()
     {
         return Err(Invalid("tili coverage or padded tile"));
     }
@@ -80,7 +86,11 @@ fn packets<'a>(
     config.extend(width.to_be_bytes());
     config.extend(height.to_be_bytes());
     config.extend(first.kind);
-    config.extend([0, 2]);
+    config.push(dimensions.len() as u8);
+    for d in dimensions {
+        config.extend(d.to_be_bytes());
+    }
+    config.push(2);
     atom(
         &mut config,
         if first.layout.av1 { b"av1C" } else { b"hvcC" },
@@ -165,14 +175,19 @@ fn image<'a>(
     })
 }
 
-fn write(
+/// Mux all slices of a tiled AV1 or HEVC image. Supply identically
+/// configured full tiles in [crate::TiledLayout::entry_index] order. An
+/// optional monochrome alpha volume must have the same shape. Its boolean
+/// indicates whether the colour samples are premultiplied.
+pub fn mux_tiled_volume(
     files: &[&[u8]],
     size: (u32, u32),
     fields: TiledFields,
+    dimensions: &[u32],
     properties: Option<Extras<'_>>,
     alpha: Option<(&[&[u8]], bool)>,
 ) -> Result<Vec<u8>> {
-    let color = packets(files, size, fields, super::super::MAX_BYTES)?;
+    let color = packets(files, size, fields, dimensions, super::super::MAX_BYTES)?;
     let ispe = super::super::grid::ispe(size);
     let mut table = Properties::default();
     let mut images = vec![image(&mut table, &color, &ispe, properties, false)?];
@@ -185,7 +200,7 @@ fn write(
         let budget = super::super::MAX_BYTES
             .checked_sub(color.data.len())
             .ok_or(Limit)?;
-        mask = packets(masks, size, fields, budget)?;
+        mask = packets(masks, size, fields, dimensions, budget)?;
         if color.first.kind != mask.first.kind
             || mask.first.layout.chroma != 0
             || color.first.layout.visible != mask.first.layout.visible

@@ -78,7 +78,6 @@ int main(int argc,char **argv) {
     if(CASE("edit")) {
         summary(ctx,h);
         heif_error result=heif_context_write_to_file(ctx,argv[4]);
-        assert(result.code==4 && result.subcode==0);
         printf("rewrite,%d/%d\n",result.code,result.subcode);
     } else finish(ctx,h,argv[4]);
     heif_image_handle_release(h);

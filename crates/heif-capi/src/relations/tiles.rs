@@ -263,6 +263,12 @@ pub(crate) unsafe extern "C" fn heif_image_handle_get_image_tiling(
         }
         // SAFETY: caller supplies a live handle and one writable tiling.
         let h = unsafe { h.as_ref() }.ok_or(NULL)?;
+        #[cfg(feature = "experimental-images")]
+        if let Some(tiling) = h.preview_tiling() {
+            // SAFETY: out has been checked and the pending layout was validated on creation.
+            unsafe { out.write(tiling) };
+            return Ok(());
+        }
         let mut grid = Grid::read(h)?;
         if grid
             .separate_alpha(h)?
@@ -367,6 +373,7 @@ fn decode(
     geom: &Geometry,
     settings: &Settings,
     position: (u32, u32),
+    axes: Option<&[u32]>,
     chroma: i32,
 ) -> Result<(PlanarImage, Option<PlanarImage>, crate::limits::Reservation), Error> {
     let (x, y) = position;
@@ -407,7 +414,10 @@ fn decode(
         let col = i % grid.layout.num_columns;
         let row = i / grid.layout.num_columns;
         let item = ImageIndex::parse(&data)
-            .and_then(|index| index.tiled_item(h.info.id, col, row))
+            .and_then(|index| match axes {
+                Some(coords) => index.tiled_item_at(h.info.id, col, row, coords),
+                None => index.tiled_item(h.info.id, col, row),
+            })
             .map_err(Failure::from)?;
         h.limits().check_tile_packet(&item)?;
         let threads = h.threads(settings.codec_threads);
@@ -465,14 +475,65 @@ unsafe extern "C" fn heif_image_handle_decode_image_tile(
     x: u32,
     y: u32,
 ) -> Error {
+    // SAFETY: The regular API selects the zero slice with its original pointer contract.
+    unsafe { decode_tile(h, out, colorspace, chroma, options, (x, y), None) }
+}
+
+#[cfg(feature = "experimental-images")]
+#[unsafe(no_mangle)]
+unsafe extern "C" fn heif_rs_image_handle_decode_image_tile_at(
+    h: *const Handle,
+    out: *mut *mut Image,
+    colorspace: c_int,
+    chroma: c_int,
+    options: *const Options,
+    x: u32,
+    y: u32,
+    coordinates: *const u32,
+    count: usize,
+) -> Error {
+    // SAFETY: The caller supplies a live handle, writable slot, optional
+    // versioned options and count coordinate words for this call.
+    unsafe {
+        decode_tile(
+            h,
+            out,
+            colorspace,
+            chroma,
+            options,
+            (x, y),
+            Some((coordinates, count)),
+        )
+    }
+}
+
+unsafe fn decode_tile(
+    h: *const Handle,
+    out: *mut *mut Image,
+    colorspace: c_int,
+    chroma: c_int,
+    options: *const Options,
+    (x, y): (u32, u32),
+    coordinates: Option<(*const u32, usize)>,
+) -> Error {
     guarded(|| {
         if out.is_null() {
             return Err(NULL);
         }
-        // SAFETY: caller retains the handle and optional versioned options.
-        let h = unsafe { h.as_ref() }.ok_or(NULL)?;
         // SAFETY: the output is a caller-supplied writable slot.
         unsafe { out.write(std::ptr::null_mut()) };
+        // SAFETY: caller retains the handle and optional versioned options.
+        let h = unsafe { h.as_ref() }.ok_or(NULL)?;
+        let axes = if let Some((p, n)) = coordinates {
+            if !h.info.tiled || n > 8 {
+                return Err(RAW_OUTSIDE);
+            }
+            // SAFETY: caller supplies n initialized coordinates.
+            Some(unsafe { crate::ffi::array(p, n) }?)
+        } else {
+            None
+        };
+        let axes = axes.as_deref();
         if !h.info.unci {
             h.require_decoder()?;
         }
@@ -490,6 +551,13 @@ unsafe extern "C" fn heif_image_handle_decode_image_tile(
         }
         let process = !settings.ignore_transformations;
         let mut grid = Grid::read(h)?;
+        if let Some(coords) = axes {
+            let dims = &grid.layout.extra_dimension_size
+                [..usize::from(grid.layout.number_of_extra_dimensions)];
+            if coords.len() != dims.len() || coords.iter().zip(dims).any(|(p, n)| p >= n) {
+                return Err(RAW_OUTSIDE);
+            }
+        }
         let mut alpha = grid.separate_alpha(h)?;
         if let Some((_, plane)) = &mut alpha {
             if grid.differs(plane) {
@@ -540,10 +608,11 @@ unsafe extern "C" fn heif_image_handle_decode_image_tile(
             };
         }
         let bg = background::requested(&settings, colorspace, chroma)?;
-        let (color, mut mask, reservation) = decode(h, &grid, &geom, &settings, (x, y), chroma)?;
+        let (color, mut mask, reservation) =
+            decode(h, &grid, &geom, &settings, (x, y), axes, chroma)?;
         if let Some((aux, plane)) = alpha {
             let layout = Geometry::new(&aux, plane.layout, process)?;
-            let (image, _, _charge) = decode(&aux, &plane, &layout, &settings, (x, y), 0)?;
+            let (image, _, _charge) = decode(&aux, &plane, &layout, &settings, (x, y), axes, 0)?;
             mask = Some(
                 if (color.width, color.height) == (image.width, image.height) {
                     image

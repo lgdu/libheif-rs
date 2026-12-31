@@ -241,11 +241,20 @@ fn item_writing_225_add_to_loaded() {
         assert_eq!(c.kind(id), k);
     }
     assert_eq!(c.primary().size().0, 451);
-    // SAFETY: static file path within a private test directory.
-    assert_ne!(
-        unsafe { heif_context_write_to_file(c.0, c"loaded.heif".as_ptr()) }.code,
-        0
-    );
+    // libheif 1.23.7 rejects writing a read context. Check the Rust
+    // extension by reopening all three items and the original primary.
+    if std::env::var("P162_PROVIDER").unwrap() == "rust" {
+        let loaded = c.write();
+        assert_eq!(loaded.primary().size(), c.primary().size());
+        assert_eq!(loaded.ids(), c.ids());
+        for id in ids {
+            assert_eq!(loaded.data(id, false).1, PAYLOAD);
+        }
+    } else {
+        // SAFETY: static file path within a private test directory.
+        let e = unsafe { heif_context_write_to_file(c.0, c"loaded.heif".as_ptr()) };
+        assert_eq!(e.code, heif_error_Unsupported_feature);
+    }
 }
 #[test]
 fn item_writing_283_serialize() {

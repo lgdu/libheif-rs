@@ -77,7 +77,8 @@ pub use pair::{
     mux_iso_gain_map_grid_with_transforms, mux_iso_gain_map_with_alpha,
     mux_iso_gain_map_with_presentation, mux_overlay, mux_overlay_graph,
     mux_overlay_graph_with_alpha, mux_overlay_graph_with_icc, mux_thumbnail, mux_tiled,
-    mux_tiled_alpha_with_properties, mux_tiled_with_alpha, mux_tiled_with_properties,
+    mux_tiled_alpha_with_properties, mux_tiled_volume, mux_tiled_with_alpha,
+    mux_tiled_with_properties,
 };
 pub use sequence::{
     AudioDescription, AudioSample, AudioWindow, AuxiliaryOptions, AuxiliaryStream, Av1Entry,

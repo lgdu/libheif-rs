@@ -56,6 +56,8 @@ struct Document {
     writing: bool,
     settings: Arc<crate::container::Settings>,
     completion: Option<Arc<std::sync::OnceLock<HandleState>>>,
+    #[cfg(feature = "experimental-images")]
+    preview_tiling: Option<crate::relations::Tiling>,
     authored: Option<crate::encode::Collection>,
     input: Input,
     limits: Arc<Budget>,
@@ -192,6 +194,8 @@ impl Context {
             writing: true,
             settings: self.settings.clone(),
             completion: Some(Arc::default()),
+            #[cfg(feature = "experimental-images")]
+            preview_tiling: grid.preview_tiling(),
             authored: None,
             input: Input::Owned(Vec::new()),
             limits: self.limits.clone(),
@@ -220,7 +224,7 @@ impl Context {
             .ok_or_else(|| super::error(5, 0, c"Not a pending grid in this context"))
     }
 
-    pub(super) fn complete_grid(&mut self, x: u32, y: u32) -> Result<(), Error> {
+    pub(super) fn complete_grid(&mut self, slot: usize) -> Result<(), Error> {
         let mut p = self.pending.take().ok_or(Failure::Invalid)?;
         match p.grid.finish(self) {
             Ok(handle) => {
@@ -230,7 +234,7 @@ impl Context {
                 Ok(())
             }
             Err(err) => {
-                p.grid.rollback(x, y);
+                p.grid.rollback(slot);
                 self.pending = Some(p);
                 Err(err)
             }
@@ -652,6 +656,8 @@ impl Context {
             writing: false,
             settings: self.settings.clone(),
             completion: None,
+            #[cfg(feature = "experimental-images")]
+            preview_tiling: None,
             authored: None,
             input,
             limits: Arc::clone(&self.limits),
@@ -693,6 +699,11 @@ pub(super) struct HandleState {
 }
 
 impl Handle {
+    #[cfg(feature = "experimental-images")]
+    pub(crate) fn preview_tiling(&self) -> Option<crate::relations::Tiling> {
+        self.doc.preview_tiling
+    }
+
     pub(super) fn writing(&self) -> bool {
         self.doc.writing
     }

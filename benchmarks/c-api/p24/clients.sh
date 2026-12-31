@@ -14,6 +14,10 @@ if [[ ${1:-} == compression ]]; then
     rustc --edition=2024 "${args[@]}" "$src/links.rs" -o "$run/links"
     (cd "$run" && ./links >/dev/null)
     P24_HEADER=1 python3 "$p24_dir/rewrite.py"
+    cc -std=c11 -DHEIF_ENABLE_EXPERIMENTAL_FEATURES=1 -O2 -Wall -Wextra -Werror -Wno-unused-function \
+        -I"$P235_REF/../include" -I"$source_dir/libheif/api" -Icrates/heif-capi/include \
+        "$p24_dir/slices.c" -L"$P235_X" -Wl,-rpath-link,"$LD_LIBRARY_PATH" -lheif -ldl -o "$run/slices"
+    python3 "$p24_dir/slices.py"
 else
     python3 "$p24_dir/rewrite.py"
     rustc --edition=2024 "${args[@]}" "$p24_dir/joint.rs" -o "$run/joint-rs"

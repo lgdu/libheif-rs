@@ -305,3 +305,52 @@ fn pyramid_cover_checks_members_and_relocates_all_id_fields() {
         assert!(SequenceCover::parse(&wrong).is_err());
     }
 }
+
+#[test]
+fn volume_order_and_bounds_are_independent_of_the_reader() {
+    use heif_core::{TiledLayout, mux_tiled_volume};
+    for av1 in [true, false] {
+        let packets = (0..24u8)
+            .map(|i| {
+                let mut src = single(av1, 1, 64, 64);
+                *src.last_mut().unwrap() = i;
+                src
+            })
+            .collect::<Vec<_>>();
+        let refs = packets.iter().map(Vec::as_slice).collect::<Vec<_>>();
+        let build = |axes: &[u32]| {
+            mux_tiled_volume(&refs, (93, 101), TiledFields::default(), axes, None, None)
+        };
+        for axes in [
+            &[][..],
+            &[2],
+            &[0, 3],
+            &[6, 1, 1, 1, 1, 1, 1, 1, 1],
+            &[u32::MAX, 2],
+        ] {
+            assert!(build(axes).is_err(), "{axes:?}");
+        }
+        for axes in [&[2, 3][..], &[2, 1, 1, 1, 1, 1, 1, 3]] {
+            let file = build(axes).unwrap();
+            let index = ImageIndex::parse(&file).unwrap();
+            assert_eq!(index.tiled_layout(1).unwrap().extra_dimensions, axes);
+            assert_eq!(TiledLayout::entry_count(2, 2, axes).unwrap(), 24);
+            for i in 0..24u32 {
+                let mut c = vec![0; axes.len()];
+                c[0] = i / 4 % 2;
+                *c.last_mut().unwrap() = i / 8;
+                let x = i % 2;
+                let y = i / 2 % 2;
+                assert_eq!(TiledLayout::entry_index(2, 2, axes, x, y, &c).unwrap(), i);
+                let tile = index.tiled_item_at(1, x, y, &c).unwrap();
+                assert_eq!(tile.data.last().copied(), Some(i as u8));
+                if i < 4 {
+                    assert_eq!(tile.data, index.tiled_item(1, x, y).unwrap().data);
+                }
+                c[0] = 2;
+                assert!(index.tiled_item_at(1, x, y, &c).is_err());
+                assert!(index.tiled_item_at(1, x, y, &[]).is_err());
+            }
+        }
+    }
+}

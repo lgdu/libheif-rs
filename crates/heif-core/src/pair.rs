@@ -13,7 +13,8 @@ mod items;
 mod presentation;
 pub use collection::{
     ImageCollection, mux_calibrated_image, mux_image_with_transforms, mux_images, mux_tiled,
-    mux_tiled_alpha_with_properties, mux_tiled_with_alpha, mux_tiled_with_properties,
+    mux_tiled_alpha_with_properties, mux_tiled_volume, mux_tiled_with_alpha,
+    mux_tiled_with_properties,
 };
 pub use gain::{
     mux_iso_gain_map, mux_iso_gain_map_grid, mux_iso_gain_map_grid_with_alpha,

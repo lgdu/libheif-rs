@@ -77,7 +77,7 @@ def environment(a, name, exe):
     (directory / "libheif.so.1").symlink_to(lib)
     env = dict(os.environ, LD_BIND_NOW="1", LD_LIBRARY_PATH=f"{directory}:" + os.getenv("LD_LIBRARY_PATH", ""),
                LIBHEIF_TESTS=str(a.source / "tests"), LIBHEIF_PLUGIN_PATH=str(a.work / "empty"),
-               P162_MODULES=str(a.modules))
+               P162_MODULES=str(a.modules), P162_PROVIDER=name)
     for key in ("P162_ENCODER", "P162_CHECK_MUX", "LD_PRELOAD"):
         env.pop(key, None)
     linked = subprocess.check_output(["ldd", exe], env=env, text=True)

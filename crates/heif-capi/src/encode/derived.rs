@@ -85,6 +85,8 @@ impl Settings {
 #[derive(Clone, Copy)]
 struct TiledDraft {
     fields: heif_core::TiledFields,
+    axes: u8,
+    dimensions: [u32; 8],
     size: (u32, u32),
     format: i32,
 }
@@ -109,6 +111,22 @@ pub(crate) struct GridDraft {
 }
 
 impl GridDraft {
+    #[cfg(feature = "experimental-images")]
+    pub(crate) fn preview_tiling(&self) -> Option<crate::relations::Tiling> {
+        let t = self.tiled?;
+        Some(crate::relations::Tiling {
+            num_columns: self.columns,
+            num_rows: self.rows,
+            tile_width: t.size.0,
+            tile_height: t.size.1,
+            image_width: self.size.0,
+            image_height: self.size.1,
+            number_of_extra_dimensions: t.axes,
+            extra_dimension_size: t.dimensions,
+            ..Default::default()
+        })
+    }
+
     fn new(
         ctx: &Context,
         size: (u32, u32),
@@ -193,7 +211,32 @@ impl GridDraft {
         img: &Image,
         enc: &Encoder,
         limits: &Arc<Budget>,
-    ) -> Result<(), Error> {
+        coordinates: Option<&[u32]>,
+    ) -> Result<usize, Error> {
+        if x >= self.columns || y >= self.rows {
+            return Err(INVALID);
+        }
+        let slot = match coordinates {
+            None => (y * self.columns + x) as usize,
+            #[cfg(feature = "experimental-images")]
+            Some(axes) => {
+                let tile = self.tiled.ok_or(INVALID)?;
+                heif_core::TiledLayout::entry_index(
+                    self.columns,
+                    self.rows,
+                    &tile.dimensions[..usize::from(tile.axes)],
+                    x,
+                    y,
+                    axes,
+                )
+                .map_err(|_| INVALID)? as usize
+            }
+            #[cfg(not(feature = "experimental-images"))]
+            Some(_) => return Err(crate::UNSUPPORTED),
+        };
+        if self.ids.get(slot) != Some(&0) {
+            return Err(INVALID);
+        }
         let padded;
         let mut input = img;
         if matches!(enc.format, 1 | 4) {
@@ -207,21 +250,15 @@ impl GridDraft {
                 input = &padded;
             }
         }
-        self.push(x, y, input, enc)
+        self.push(slot, input, enc)?;
+        Ok(slot)
     }
 
-    fn push(&mut self, x: u32, y: u32, img: &Image, encoder: &Encoder) -> Result<(), Error> {
-        if x >= self.columns || y >= self.rows {
-            return Err(INVALID);
-        }
+    fn push(&mut self, slot: usize, img: &Image, encoder: &Encoder) -> Result<(), Error> {
         #[cfg(feature = "experimental-images")]
         if self.tiled.is_some_and(|tile| {
             (img.width, img.height) != tile.size || encoder.format != tile.format
         }) {
-            return Err(INVALID);
-        }
-        let slot = (y * self.columns + x) as usize;
-        if self.ids[slot] != 0 {
             return Err(INVALID);
         }
         // Only the rightmost column and bottom row may be clipped.
@@ -323,8 +360,7 @@ impl GridDraft {
         Ok(())
     }
 
-    pub(crate) fn rollback(&mut self, x: u32, y: u32) {
-        let slot = (y * self.columns + x) as usize;
+    pub(crate) fn rollback(&mut self, slot: usize) {
         let id = std::mem::take(&mut self.ids[slot]);
         if let Some(file) = self.raw.pop() {
             self.bytes -= file.len();
@@ -357,30 +393,24 @@ impl GridDraft {
                     .collect::<Result<Vec<_>, Error>>()
             };
             let files = packets(2)?;
-            let data = if let Some(premultiplied) = self
-                .format
-                .as_ref()
-                .and_then(|f| f.alpha.as_ref())
-                .map(|a| a.0)
+            let masks;
+            let alpha = if let Some((premultiplied, _)) =
+                self.format.as_ref().and_then(|f| f.alpha.as_ref())
             {
                 // Each alpha packet immediately follows the colour packet.
-                let masks = packets(1)?;
-                heif_core::mux_tiled_alpha_with_properties(
-                    &files,
-                    &masks,
-                    self.size,
-                    tile.fields,
-                    premultiplied,
-                    &self.extras,
-                )
+                masks = packets(1)?;
+                Some((masks.as_slice(), *premultiplied))
             } else {
-                heif_core::mux_tiled_with_properties(
-                    &files,
-                    self.size,
-                    tile.fields,
-                    Some(&self.extras),
-                )
-            }
+                None
+            };
+            let data = heif_core::mux_tiled_volume(
+                &files,
+                self.size,
+                tile.fields,
+                &tile.dimensions[..usize::from(tile.axes)],
+                Some(&self.extras),
+                alpha,
+            )
             .map_err(Failure::from)?;
             return ctx.install_single(data);
         }
@@ -468,7 +498,6 @@ unsafe extern "C" fn heif_context_add_tiled_image(
         }
         let (ctx, p, enc) = (ctx.ok_or(NULL)?, params.ok_or(NULL)?, encoder.ok_or(NULL)?);
         if p.version != 1
-            || p.dimensions != 0
             || !matches!(enc.format, 1 | 4)
             || !ctx.bytes().is_empty()
             || ctx.early_items().is_some()
@@ -488,13 +517,27 @@ unsafe extern "C" fn heif_context_add_tiled_image(
             p.width.div_ceil(p.tile_width),
             p.height.div_ceil(p.tile_height),
         );
-        ctx.limits.check_tiles(cols, rows)?;
+        let dimensions = p.extra.get(..usize::from(p.dimensions)).ok_or(INVALID)?;
+        if dimensions.contains(&0) || cols == 0 || rows == 0 {
+            return Err(INVALID);
+        }
+        let count =
+            heif_core::TiledLayout::entry_count(cols, rows, dimensions).map_err(Failure::from)?;
+        ctx.limits.check_tiles(count, 1)?;
+        if count >= 1000 {
+            return Err(Failure::Limit.into());
+        }
         ctx.limits.check_pixels(p.tile_width, p.tile_height)?;
         // SAFETY: optional options are readable for the declared version.
         let settings = unsafe { Settings::copy(options) }?;
         let mut draft = GridDraft::new(ctx, (p.width, p.height), cols, rows, settings, true)?;
+        draft.ids.resize(count as usize, 0);
+        let mut shape = [0; 8];
+        shape[..dimensions.len()].copy_from_slice(dimensions);
         draft.tiled = Some(TiledDraft {
             fields,
+            axes: p.dimensions,
+            dimensions: shape,
             size: (p.tile_width, p.tile_height),
             format: enc.format,
         });
@@ -581,7 +624,7 @@ unsafe extern "C" fn heif_context_encode_grid(
         // Visible edges must be clipped before orienting the assembled image.
         grid.orient_canvas = clipped;
         for (pos, image) in (0u32..).zip(tiles) {
-            grid.push_visible(pos % cols, pos / cols, image, encoder, &ctx.limits)?;
+            grid.push_visible(pos % cols, pos / cols, image, encoder, &ctx.limits, None)?;
         }
         deliver(out, grid.finish(ctx)?);
         Ok(())
@@ -639,13 +682,54 @@ extern "C" fn heif_context_add_image_tile(
             }
             return crate::image::unci::tile(ctx, x, y, img);
         }
-        let limits = Arc::clone(&ctx.limits);
-        let grid = ctx.draft(handle)?;
-        grid.push_visible(x, y, img, enc, &limits)?;
-        if grid.filled == grid.ids.len() {
-            ctx.complete_grid(x, y)?;
+        add_tile(ctx, handle, x, y, img, enc, None)
+    })
+}
+
+fn add_tile(
+    ctx: &mut Context,
+    handle: &Handle,
+    x: u32,
+    y: u32,
+    img: &Image,
+    enc: &Encoder,
+    axes: Option<&[u32]>,
+) -> Result<(), Error> {
+    let limits = Arc::clone(&ctx.limits);
+    let grid = ctx.draft(handle)?;
+    let slot = grid.push_visible(x, y, img, enc, &limits, axes)?;
+    if grid.filled == grid.ids.len() {
+        ctx.complete_grid(slot)?;
+    }
+    Ok(())
+}
+
+// The upstream two-coordinate call above continues to address the first
+// slice. The experimental extension passes all coordinates per call, so
+// different callers never share a mutable current-slice selection.
+#[cfg(feature = "experimental-images")]
+#[unsafe(no_mangle)]
+unsafe extern "C" fn heif_rs_context_add_image_tile_at(
+    ctx: Option<&mut Context>,
+    handle: Option<&Handle>,
+    x: u32,
+    y: u32,
+    coordinates: *const u32,
+    count: usize,
+    image: Option<&Image>,
+    encoder: Option<&Encoder>,
+) -> Error {
+    guarded(|| {
+        let ctx = ctx.ok_or(NULL)?;
+        let h = handle.ok_or(NULL)?;
+        let img = image.ok_or(NULL)?;
+        if !h.info.tiled || count > 8 {
+            return Err(INVALID);
         }
-        Ok(())
+        // SAFETY: The caller supplies count initialized coordinate words.
+        let axes = unsafe { crate::ffi::array(coordinates, count) }?;
+        ctx.limits.check_pixels(img.width, img.height)?;
+        add_tile(ctx, h, x, y, img, encoder.ok_or(NULL)?, Some(&axes))
     })
 }
 

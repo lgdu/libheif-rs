@@ -81,24 +81,47 @@ impl TiledLayout<'_> {
         count(self.columns, self.rows, &self.extra_dimensions)
     }
 
-    fn position(&self, x: u32, y: u32, extra: Option<&[u32]>) -> Result<u32> {
-        self.tile_count()?;
-        if x >= self.columns || y >= self.rows {
+    /// Number of directory entries for a proposed shape, including all
+    /// slices. Enforce the same limits when reading and writing.
+    pub fn entry_count(columns: u32, rows: u32, dimensions: &[u32]) -> Result<u32> {
+        count(columns, rows, dimensions)
+    }
+
+    /// Directory index in storage order. X is fastest, followed by Y,
+    /// then the extra coordinates in the order recorded in tilC.
+    pub fn entry_index(
+        columns: u32,
+        rows: u32,
+        dimensions: &[u32],
+        x: u32,
+        y: u32,
+        coordinates: &[u32],
+    ) -> Result<u32> {
+        count(columns, rows, dimensions)?;
+        if coordinates.len() != dimensions.len() || x >= columns || y >= rows {
             return Err(Error::Invalid("tili coordinates"));
         }
         let mut plane = 0;
-        if let Some(extra) = extra {
-            if extra.len() != self.extra_dimensions.len() {
-                return Err(Error::Invalid("tili axes"));
+        for (&coordinate, &size) in coordinates.iter().zip(dimensions).rev() {
+            if coordinate >= size {
+                return Err(Error::Invalid("tili coordinates"));
             }
-            for (&coordinate, &size) in extra.iter().zip(&self.extra_dimensions).rev() {
-                if coordinate >= size {
-                    return Err(Error::Invalid("tili coordinates"));
-                }
-                plane = plane * size + coordinate;
-            }
+            plane = plane * size + coordinate;
         }
-        Ok((plane * self.rows + y) * self.columns + x)
+        Ok((plane * rows + y) * columns + x)
+    }
+
+    fn position(&self, x: u32, y: u32, extra: Option<&[u32]>) -> Result<u32> {
+        let dimensions = &self.extra_dimensions;
+        let zeros = [0; 8];
+        Self::entry_index(
+            self.columns,
+            self.rows,
+            dimensions,
+            x,
+            y,
+            extra.unwrap_or(zeros.get(..dimensions.len()).ok_or(Error::Limit)?),
+        )
     }
 
     pub(super) fn range(&self, data: &[u8], position: u32) -> Result<std::ops::Range<usize>> {

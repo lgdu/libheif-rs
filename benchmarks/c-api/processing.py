@@ -85,10 +85,21 @@ def display(args, folder):
                            fields[11], fields[2], 'same', 'identical', len(data),
                            sha256(top[b'mdat']).hexdigest(), sha256(data).hexdigest()])
         src = folder / f'original-plain.{codec}'
-        results = [run(args.work/'display', lib, codec, 'edit', folder/'rejected.tmp', src)
-                   for lib in libraries]
-        require(results[0] == results[1] and results[0].endswith(b'rewrite,4/0\n'),
-                f'{codec}: unexpected rewrite result')
+        edited = folder / f'edited.{codec}'
+        before = src.read_bytes()
+        original, rust = [run(args.work/'display', lib, codec, 'edit', edited, src)
+                          for lib in libraries]
+        require(original.endswith(b'rewrite,4/0\n')
+                and original.replace(b'rewrite,4/0\n', b'rewrite,0/0\n') == rust,
+                f'{codec}: unexpected rewrite result: {original!r}, {rust!r}')
+        require(src.read_bytes() == before, f'{codec}: input changed')
+        top = dict(boxes(edited.read_bytes()))
+        require(top[b'mdat'] == dict(boxes(before))[b'mdat'] and b'geo1' in top[b'ftyp'],
+                f'{codec}: edited brands or media')
+        for lib in libraries:
+            require(run(args.work/'profiles', lib, edited) ==
+                    run(args.work/'profiles', lib, folder / f'original-late.{codec}'),
+                    f'{codec}: edited display properties')
     save(args, 'display', DISPLAY, result)
 
 
