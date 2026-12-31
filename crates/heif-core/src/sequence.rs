@@ -160,6 +160,9 @@ trait SampleEntry<'a>: Sized {
     fn av1_420(&self) -> bool {
         false
     }
+    fn avc(&self) -> Option<&crate::AvcEntry<'a>> {
+        None
+    }
     fn hevc(&self) -> Option<&HevcEntry<'a>> {
         None
     }

@@ -43,6 +43,9 @@ impl<'a> SampleEntry<'a> for AvcEntry<'a> {
         }
         Ok(entry)
     }
+    fn avc(&self) -> Option<&AvcEntry<'a>> {
+        Some(self)
+    }
     fn monochrome(&self) -> bool {
         self.chroma() == 0
     }

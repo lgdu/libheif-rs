@@ -88,10 +88,9 @@ def legacy(root, summary):
             stable_rgb(rows, panel)
             kind = "same-pixels"
         elif panel == "linux-summary" and file == "p13-native.csv":
-            # Keep both previous snapshots as controls. Only the named C
+            # Keep previous snapshots as controls. Only the named C
             # tests can change. Also check the complete live roster per CPU.
             expected = (DOCS / "p23/p13-native.csv").read_bytes()
-            require(path.read_bytes() == expected, "unexpected native test summary")
             names = [r["test"] for r in read(DOCS / "p23/capi-tests.csv")]
             before = [r["test"] for r in read(DOCS / "p22/capi-tests.csv")]
             additions = {
@@ -104,6 +103,14 @@ def legacy(root, summary):
             require(previous == (DOCS / "p22/p13-native.csv").read_bytes(), "P22 controls changed")
             prior = previous.replace(b",129,", b",128,")
             require(sha256(prior).hexdigest() == entry["sha256"], "native controls changed")
+            additions = {
+                "encoder::settings::storage_controls_do_not_create_codec_parameters",
+                "sequence::uncv::tests::rejected_sample_does_not_advance_the_track_or_retain_scratch",
+            }
+            require(not set(names) & additions, "duplicate P24 test")
+            current = expected.replace(f",{len(names)},".encode(), f",{len(names)+len(additions)},".encode())
+            require(path.read_bytes() == current, "unexpected native test summary")
+            names = sorted([*names, *additions])
             for arch in ARCHES:
                 log = (root / f"reports-{arch}/capi.txt").read_text()
                 passed = re.findall(r"^test (.+) \.\.\. ok$", log, re.M)

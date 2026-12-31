@@ -22,6 +22,7 @@ else
     # First run all default-only probes. Switch to the opt-in writer last.
     rustc --edition=2024 "${args[@]}" "$p24_dir/joint.rs" -o "$run/joint-rs"
     python3 "$p24_dir/joint.py"
+    python3 "$p24_dir/open_gop.py"
     rustc --edition=2024 "${args[@]}" "$p24_dir/planes.rs" -o "$run/planes-rs"
     python3 "$p24_dir/planes.py"
     rustc --edition=2024 "${args[@]}" "$p24_dir/lossless.rs" -o "$run/lossless"

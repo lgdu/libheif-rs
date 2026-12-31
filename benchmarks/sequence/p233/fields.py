@@ -180,7 +180,7 @@ def original(name, expected, base, *opts):
         n += 1
 
 
-def stream(row, path):
+def stream(row, path, switches=None):
     w, h, chunks, bframes, pps, inline = prepare(path, int(row["frames"]))
     stride = w * h * 3 // 2
     raw = decode(path, True)
@@ -217,6 +217,19 @@ def stream(row, path):
         pictures, exact, whole, state = original(name, expected, full, "native")
         default = original(name, expected, full)
         print(path.name, mode, pairs, n, player, pictures, exact, whole, state, upstream, flush=True)
+        if mode == "split" and switches is not None:
+            n_pairs, fields, seeks_at_change = map(int, run("./make", "fields", "switch").stdout.split())
+            check(n_pairs == pairs and fields == n and seeks_at_change == 28)
+            for storage in ("flat", "fragments"):
+                target = f"fields-{storage}.mp4"
+                decoded = decode(target, False)
+                check(decoded == raw * 2, path.name, storage)
+                count, same, woven, status = original(target, expected * 2, full * 2, "native")
+                switches.append(dict(file=path.name, storage=storage, entry="avc3" if inline else "avc1",
+                                     samples=2*n, seeks=seeks_at_change//2, fields=pairs,
+                                     rejected=2*pairs if storage == "flat" else 0,
+                                     ffmpeg_frames=len(full)*2, libheif=count, timed=same,
+                                     woven=woven, status=status, sha256=sha256(decoded).hexdigest()))
         yield dict(
             file=path.name,
             storage=mode,
@@ -244,14 +257,14 @@ def stream(row, path):
         )
 
 
-def rows(root, fetch):
+def rows(root, fetch, switches=None):
     with (HERE / "fields.csv").open() as f:
         cases = list(csv.DictReader(f))
     check(len(cases) == len({c["sha256"] for c in cases}) == 17)
     root.mkdir(exist_ok=True, parents=True)
     for row in cases:
         try:
-            yield from stream(row, source(row, root, fetch))
+            yield from stream(row, source(row, root, fetch), switches)
         except (ValueError, subprocess.TimeoutExpired) as e:
             raise ValueError(row["case"], e) from e
 
@@ -261,5 +274,14 @@ if __name__ == "__main__":
     p.add_argument("input", type=Path)
     p.add_argument("out", type=Path)
     p.add_argument("--fetch", action="store_true")
+    p.add_argument("--switches", type=Path)
     args = p.parse_args()
-    write(args.out, "fields", rows(args.input, args.fetch))
+    changes = [] if args.switches else None
+    write(args.out, "fields", rows(args.input, args.fetch, changes))
+    if changes is not None:
+        check(len(changes) == 34)
+        args.switches.mkdir(exist_ok=True, parents=True)
+        with (args.switches / "p24-fields.csv").open("w", newline="") as out:
+            writer = csv.DictWriter(out, fieldnames=list(changes[0]), lineterminator="\n")
+            writer.writeheader()
+            writer.writerows(changes)

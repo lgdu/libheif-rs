@@ -373,12 +373,18 @@ fn select_source<'a, E: SampleEntry<'a>>(
             if previous != current {
                 // Never feed references from a previous configuration to the
                 // new decoder, even if stsd itself still names the same entry.
+                // An AVC description may start in decode order with an IDR
+                // that has a later presentation time than its own leading
+                // pictures. Check the bitstream before trusting the sync flag.
+                let entry = &desc[current].entry;
                 if !next.is_sync
                     || composition.input_end(i - 1) != i
-                    || (matches!(
-                        &t.descriptions()[next.description_index as usize - 1].kind,
-                        b"hvc1" | b"hev1" | b"avc1" | b"avc3"
-                    ) && composition.rank(i) != i)
+                    || (composition.rank(i) != i
+                        && (entry.hevc().is_some()
+                            || match entry.avc() {
+                                Some(avc) => !avc.picture(next.bytes)?.can_restart(true),
+                                None => false,
+                            }))
                 {
                     return Err(Error::Invalid("dependent sample description switch"));
                 }

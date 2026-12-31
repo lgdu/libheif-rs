@@ -64,7 +64,13 @@ fn packets(t: &HeicTrack<'_>, path: &str) -> Result<Vec<u8>> {
     Ok(order)
 }
 
+#[path = "../p24/open_gop.rs"]
+mod open_gop;
+
 fn main() -> Result<()> {
+    if std::env::args().nth(1).as_deref() == Some("--open") {
+        return open_gop::run();
+    }
     for flip in [false, true] {
         for cfr in [false, true] {
             let key = format!("joint-{}-{}", u8::from(flip), u8::from(cfr));

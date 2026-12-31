@@ -25,7 +25,7 @@ static int matches(const heif_image *img, unsigned i, int alpha) {
     return 1;
 }
 int main(int argc, char **argv) {
-    assert(argc == 4);
+    assert(argc == 4 || (argc == 5 && !strcmp(argv[4], "unpaired")));
     init(argv[1]);
     int cfr = atoi(argv[3]);
     heif_context *ctx = heif_context_alloc();
@@ -36,7 +36,7 @@ int main(int argc, char **argv) {
     if (!e.code) {
         track = heif_context_get_track(ctx, 0);
         bound = track ? (heif_track_has_alpha_channel(track) ? 2 : 1) : 0;
-        if (bound == 2) {
+        if (bound == 2 || (bound == 1 && argc == 5)) {
             for (; count < 30; count++) {
                 heif_image *im = NULL;
                 e = heif_track_decode_next_image(track, &im, heif_colorspace_undefined,

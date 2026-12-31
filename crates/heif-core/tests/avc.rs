@@ -409,3 +409,49 @@ fn top_left_odd_aperture_requires_explicit_crop() {
     assert!(image().mux_avc_cropped(65, 47, COLOR).is_err());
     assert!(image().mux_avc(63, 47, COLOR).is_err());
 }
+
+#[test]
+fn initial_idr_leading_pictures_are_local_to_the_description() {
+    let config = configuration(SPS, PPS, 4).unwrap();
+    let key = pack(&[IDR], 4).unwrap();
+    let dependent = pack(&[DELTA], 4).unwrap();
+    let make = |indices: &[u32], order: [usize; 4]| {
+        let mut w = writer();
+        for (i, rank) in order.into_iter().enumerate() {
+            let idr = i % 2 == 0;
+            w.push_sample_at(if idr { &key } else { &dependent }, 10, idr, rank)
+                .unwrap();
+        }
+        w.finish_with_descriptions(
+            SequenceDescriptions {
+                configs: &[SequenceConfig::Avc(&config); 2],
+                indices,
+            },
+            None,
+            None,
+        )
+    };
+    let switches = &[1, 1, 2, 2];
+    let data = make(switches, [1, 0, 3, 2]).unwrap();
+    let track = AvcTrack::parse(&data).unwrap();
+    assert_eq!(track.idr_restart(3), Ok(2));
+    assert_eq!(track.output_index(2), Some(3));
+    assert_eq!(track.output_index(3), Some(2));
+    let DecoderRun::Avc(run) = MixedTrack::parse(&data).unwrap().decoder_run(3).unwrap() else {
+        panic!()
+    };
+    assert_eq!(run.idr_restart(1), Ok(0));
+    let offset = track.samples()[2].bytes.as_ptr().addr() - data.as_ptr().addr();
+    let mut wrong = data.clone();
+    wrong[offset + 4] = 0x41;
+    assert!(AvcTrack::parse(&wrong).is_err());
+    assert!(MixedTrack::parse(&wrong).is_err());
+    for invalid in [make(switches, [0, 2, 3, 1]), make(&[1; 4], [0, 1, 3, 2])] {
+        assert!(matches!(
+            invalid,
+            Err(ItemError::Invalid(
+                "reordering across AVC/VVC random access point"
+            ))
+        ));
+    }
+}

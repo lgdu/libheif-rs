@@ -96,6 +96,7 @@ impl<'a> SequenceDescriptions<'a> {
                 if let Some(entry) = &entries[n - 1] {
                     let start = chunk.start as usize;
                     let packet = &data[start..start + chunk.len as usize];
+                    let initial = i == 0 || self.indices.get(i - 1) != self.indices.get(i);
                     let sync = match entry {
                         Entry::Avc(e) => {
                             let picture = e.picture(packet)?;
@@ -110,7 +111,6 @@ impl<'a> SequenceDescriptions<'a> {
                             } else if picture.field().is_some() {
                                 field = Some((n, picture, display));
                             }
-                            let initial = i == 0 || self.indices.get(i - 1) != self.indices.get(i);
                             if chunk.sync && !picture.can_restart(initial) {
                                 return Err(Error::Invalid("incomplete AVC sync sample"));
                             }
@@ -118,11 +118,12 @@ impl<'a> SequenceDescriptions<'a> {
                         }
                         Entry::Vvc(e) => e.is_irap(packet)?,
                     };
-                    // VVC IRAP and the first AVC IDR can precede their own
-                    // leading pictures. Never overlap a previous reorder group.
+                    // As in checked_restart, the first IDR of each fresh AVC
+                    // description can precede its own leading pictures. Never
+                    // overlap a previous reorder group, even at a switch.
                     if sync
                         && (end > i
-                            || (i != 0
+                            || (!initial
                                 && matches!(entry, Entry::Avc(_))
                                 && chunk.display as usize != i))
                     {

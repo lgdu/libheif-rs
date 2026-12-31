@@ -11,6 +11,9 @@ use std::{
     io::Write,
 };
 
+#[path = "field_switch.rs"]
+mod field_switch;
+
 struct Coded {
     bytes: Vec<u8>,
     rank: usize,
@@ -94,7 +97,7 @@ pub fn run(mode: &str) -> Result<()> {
             write("start.raw", p.bytes)?;
         }
         pair_count += usize::from(count == 2);
-        let split = mode == "split";
+        let split = matches!(mode, "split" | "switch");
         if !split {
             samples = vec![pair];
         }
@@ -116,6 +119,9 @@ pub fn run(mode: &str) -> Result<()> {
                 sync: info.is_idr(),
             });
         }
+    }
+    if mode == "switch" {
+        return field_switch::run(&packets, &config, inline, w as u16, h as u16);
     }
     let n = packets.len();
     let mut display = vec![0; n];

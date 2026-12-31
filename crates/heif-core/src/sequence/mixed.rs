@@ -190,6 +190,13 @@ impl<'a> SampleEntry<'a> for VisualEntry<'a> {
         }
     }
 
+    fn avc(&self) -> Option<&crate::AvcEntry<'a>> {
+        match self {
+            Self::Avc(e) => Some(e),
+            _ => None,
+        }
+    }
+
     fn hevc(&self) -> Option<&HevcEntry<'a>> {
         if let Self::Hevc(e) = self {
             Some(e)
