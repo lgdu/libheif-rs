@@ -175,6 +175,7 @@ struct Addition {
 }
 
 mod directory;
+mod exif;
 mod import;
 mod tiles;
 use import::Imported;

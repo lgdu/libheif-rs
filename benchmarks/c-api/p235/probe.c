@@ -3,6 +3,7 @@
 #include "../author.h"
 #include <libheif/heif_entity_groups.h>
 #include <libheif/heif_sequences.h>
+#include <libheif/heif_regions.h>
 #include <inttypes.h>
 
 enum { bound = 256 };
@@ -327,6 +328,98 @@ static void relations(heif_context *c, unsigned id, int filter) {
     heif_image_handle_release(parent);
 }
 
+static void masks(heif_context *c, unsigned id) {
+    heif_item_id list[bound];
+    heif_image_handle *parent=NULL;
+    OK(heif_context_get_primary_image_handle(c,&parent));
+    int count=heif_image_handle_get_list_of_region_item_ids(parent,list,bound);
+    ids(count,list);
+    heif_image_handle_release(parent);
+    heif_region_item *item=NULL;
+    putchar(',');
+    heif_error e=heif_context_get_region_item(c,id,&item);
+    status(e);
+    if(e.code)return;
+    heif_region *regions[bound];
+    int n=heif_region_item_get_list_of_regions(item,regions,bound);
+    assert(n>=0&&n<=bound);
+    heif_region_item_release(item);
+    for(int k=0;k<n;++k){
+        heif_region *r=regions[k];
+        int32_t x=0,y=0;
+        uint32_t w=0,h=0;
+        heif_item_id mask=0;
+        if(heif_region_get_type(r)==heif_region_type_inline_mask) {
+            uint8_t bits[1024];
+            size_t len=heif_region_get_inline_mask_data_len(r);
+            assert(len<=sizeof bits);
+            OK(heif_region_get_inline_mask_data(r,&x,&y,&w,&h,bits));
+            printf(",inline.%zu.%016" PRIx64,len,hash(base,bits,len));
+        }else{
+            OK(heif_region_get_referenced_mask_ID(r,&x,&y,&w,&h,&mask));
+            printf(",ref.%u",mask);
+        }
+        printf(".%d.%d.%u.%u,",x,y,w,h);
+        heif_image *img=NULL;
+        e=heif_region_get_mask_image(r,&x,&y,&w,&h,&img);
+        status(e);
+        if(!e.code) {
+            size_t stride=0;
+            const uint8_t *p=heif_image_get_plane_readonly2(img,heif_channel_Y,&stride);
+            int cols=heif_image_get_width(img,heif_channel_Y);
+            int rows=heif_image_get_height(img,heif_channel_Y);
+            assert(p&&cols>0&&rows>0&&stride>=(size_t)cols);
+            uint64_t sum=base;
+            for (int j=0;j<rows;++j)sum=hash(sum,p+stride*j,cols);
+            printf(".%d.%d.%016" PRIx64,cols,rows,sum);
+            heif_image_release(img);
+        }
+        heif_region_release(r);
+    }
+}
+
+static void descriptions(heif_context *c, unsigned id) {
+    heif_property_id list[bound];
+    int n = heif_item_get_properties_of_type(c, id, heif_item_property_type_user_description, list, bound);
+    assert(n >= 0 && n <= bound);
+    char *lang = NULL;
+    OK(heif_item_get_property_extended_language(c, id, &lang));
+    printf("%s,%d", lang, n);
+    heif_string_release(lang);
+    for (int k = 0; k < n; ++k) {
+        heif_property_user_description *d = NULL;
+        OK(heif_item_get_property_user_description(c, id, list[k], &d));
+        assert(d && d->version == 1);
+        printf(",%s|%s|%s|%s", d->lang, d->name, d->description, d->tags);
+        heif_property_user_description_release(d);
+    }
+}
+
+static void attachment(heif_context *c, unsigned id, unsigned limit) {
+    heif_image_handle *h = NULL;
+    OK(heif_context_get_primary_image_handle(c, &h));
+    heif_item_id list[bound];
+    int n = heif_image_handle_get_list_of_metadata_block_IDs(h, NULL, list, bound);
+    assert(n == heif_image_handle_get_number_of_metadata_blocks(h, NULL));
+    ids(n, list);
+    const char *type = heif_image_handle_get_metadata_type(h, id);
+    const char *mime = heif_image_handle_get_metadata_content_type(h, id);
+    const char *uri_type = heif_image_handle_get_metadata_item_uri_type(h, id);
+    printf(",%s,%s,%s,", type ? type : "-", mime ? mime : "-", uri_type ? uri_type : "-");
+    heif_context_get_security_limits(c)->max_memory_block_size = limit;
+    uint8_t data[16385];
+    memset(data, 0x75, sizeof data);
+    size_t size = heif_image_handle_get_metadata_size(h, id);
+    assert(size < sizeof data);
+    printf("%zu,", size);
+    heif_error err = heif_image_handle_get_metadata(h, id, data);
+    status(err);
+    assert(data[size] == 0x75);
+    if (!err.code)
+        printf(",%016" PRIx64, hash(base, data, size));
+    heif_image_handle_release(h);
+}
+
 static void modify(heif_context *c, unsigned id, const char *op, const char *path) {
     if (!strcmp(op, "property")) {
         const uint8_t ratio[] = {0, 0, 0, 4, 0, 0, 0, 3};
@@ -363,7 +456,13 @@ int main(int argc, char **argv) {
     status(e);
     putchar(',');
     if (!e.code) {
-        if (!strcmp(op, "info"))
+        if (!strcmp(op, "masks")) masks(c,id);
+        else if (!strcmp(op, "attachment")) {
+            assert(argc >= 6);
+            attachment(c, id, atoi(argv[5]));
+        } else if (!strcmp(op, "descriptions"))
+            descriptions(c, id);
+        else if (!strcmp(op, "info"))
             info(c);
         else if (!strcmp(op, "item")) {
             assert(argc >= 7);

@@ -69,3 +69,25 @@ fn upstream_metadata_expansion_limited_on_read() {
         40 * MIB
     );
 }
+
+#[test]
+fn only_wrapped_1237_xmp_can_retry_the_raw_deflate_label() {
+    let payload = b"caption";
+    let mut bytes = [
+        120, 156, 75, 78, 44, 40, 201, 204, 207, 3, 0, 11, 137, 2, 239,
+    ];
+    let coding = Coding::new(Names {
+        mime: b"application/rdf+xml",
+        encoding: b"deflate",
+        ..Default::default()
+    });
+    assert_eq!(coding.decode(&bytes, 7).ok().unwrap(), payload);
+    assert_eq!(coding.decode(&bytes, 6).unwrap_err().subcode, 1000);
+    let generic = Coding {
+        xmp: false,
+        ..coding
+    };
+    assert_eq!(generic.decode(&bytes, 7).unwrap_err().subcode, 150);
+    bytes[14] ^= 1;
+    assert_eq!(coding.decode(&bytes, 7).unwrap_err().subcode, 150);
+}

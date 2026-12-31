@@ -18,12 +18,12 @@ source_dir="$PWD/target/libheif-bench/libheif-1.23.7"
 if [[ -z ${P235_X:-} ]]; then
     cmake -S "$source_dir" -B "$run/extra" -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_FLAGS=-ffp-contract=off \
         -DBUILD_SHARED_LIBS=ON -DENABLE_EXPERIMENTAL_FEATURES=ON -DENABLE_PLUGIN_LOADING=OFF \
-        -DWITH_EXAMPLES=OFF -DBUILD_TESTING=OFF -DWITH_GDK_PIXBUF=OFF -DWITH_LIBSHARPYUV=OFF \
+        -DWITH_HEADER_COMPRESSION=ON -DWITH_EXAMPLES=OFF -DBUILD_TESTING=OFF -DWITH_GDK_PIXBUF=OFF -DWITH_LIBSHARPYUV=OFF \
         -DWITH_LIBDE265=ON -DWITH_X265=ON -DWITH_AOM_ENCODER=ON -DWITH_AOM_DECODER=OFF -DWITH_DAV1D=ON
     cmake --build "$run/extra" --target heif --parallel "${JOBS:-4}"
     export P235_X="$run/extra/libheif"
 fi
-cargo build --locked -p heif-core -p heif-pixels -p heif-avif -p heif-heic -p heif-capi --features heif-capi/experimental-images --target-dir "$run/exp-build"
+cargo build --locked -p heif-core -p heif-pixels -p heif-avif -p heif-heic -p heif-capi --features heif-capi/experimental-images,heif-capi/header-compression --target-dir "$run/exp-build"
 lib="$run/exp-build/debug"
 args=(-L "dependency=$lib" -L "dependency=$lib/deps")
 for path in "$lib"/build/*/*/out; do
@@ -31,6 +31,7 @@ for path in "$lib"/build/*/*/out; do
 done
 for i in core pixels avif heic; do args+=(--extern "heif_$i=$lib/libheif_$i.rlib"); done
 rustc --edition=2024 "${args[@]}" "$src/make.rs" -o "$run/make"
+rustc --edition=2024 "${args[@]}" "$src/exif.rs" -o "$run/exif"
 (cd "$run" && ./make)
 mkdir "$run/exp"
 ln -s "$run/exp-build/debug/libheif.so" "$run/exp/libheif.so.1"
@@ -40,3 +41,4 @@ cc -std=c11 -DHEIF_ENABLE_EXPERIMENTAL_FEATURES=1 -O2 -Wall -Wextra -Werror -Wno
     -L"$P235_X" -Wl,-rpath-link,"$LD_LIBRARY_PATH" -lheif -ldl -o "$run/layers"
 python3 "$src/layers.py"
 python3 "$src/volume.py"
+python3 "$src/attachments.py"

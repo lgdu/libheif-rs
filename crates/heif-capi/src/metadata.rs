@@ -223,25 +223,68 @@ pub(crate) fn method(id: u32) -> Option<(heif_core::TextCompression, &'static [u
     }
 }
 
-fn unpack(
+#[derive(Clone, Copy)]
+struct Coding {
     id: u32,
+    xmp: bool,
+}
+
+impl Coding {
+    fn new(fields: Names<'_>) -> Self {
+        Self {
+            id: compression_name(fields.encoding),
+            xmp: fields.mime == b"application/rdf+xml",
+        }
+    }
+
+    fn decode(self, data: &[u8], limit: usize) -> Result<Vec<u8>, Error> {
+        use heif_core::{ItemError, TextCompression};
+        let (codec, _) = method(self.id).ok_or(COMPRESSION)?;
+        let decoded = codec.unpack(data, limit);
+        // HeifContext::add_XMP_metadata in 1.23.7 writes zlib-wrapped
+        // default-level data under a raw deflate label. Keep raw Deflate
+        // authoritative, including its limit failures. Require the precise
+        // zlib header, a valid checksum and a complete stream on recovery.
+        let decoded = if self.xmp
+            && codec == TextCompression::Deflate
+            && data.starts_with(&[0x78, 0x9c])
+            && matches!(decoded, Err(ItemError::Invalid(_)))
+        {
+            TextCompression::Zlib.unpack(data, limit)
+        } else {
+            decoded
+        };
+        decoded.map_err(|e| match e {
+            ItemError::Invalid(_) | ItemError::Truncated => {
+                error(2, 150, c"Invalid compressed metadata")
+            }
+            e => Failure::from(e).into(),
+        })
+    }
+}
+
+fn unpack(
+    coding: Coding,
     data: Vec<u8>,
-    budget: &crate::limits::Budget,
+    budget: &std::sync::Arc<crate::limits::Budget>,
     settings: &crate::container::Settings,
 ) -> Result<Vec<u8>, Error> {
     use std::sync::atomic::Ordering;
-    if id == 0 {
+    if coding.id == 0 {
         return Ok(data);
     }
-    let (codec, _) = method(id).ok_or(COMPRESSION)?;
+    // Input and output are separate blocks. Both remain live during
+    // decompression and count against the context-wide total.
+    let _compressed = budget.retain(data.len())?;
     let total = budget.snapshot().max_total_memory;
     let work = &settings.metadata_work;
-    let mut limit = budget.input_limit().saturating_sub(data.len());
+    let mut limit = budget.input_limit();
     if total != 0 {
         let left = total.saturating_sub(work.load(Ordering::Relaxed));
         limit = limit.min(usize::try_from(left).unwrap_or(usize::MAX));
     }
-    let out = codec.unpack(&data, limit).map_err(Failure::from)?;
+    let out = coding.decode(&data, limit)?;
+    let _expanded = budget.retain(out.len())?;
     if total != 0 {
         let mut n = work.load(Ordering::Relaxed);
         loop {
@@ -258,15 +301,16 @@ fn unpack(
     Ok(out)
 }
 
-fn compression(data: &[u8], item: &ItemInfo) -> Result<u32, Error> {
+fn compression(data: &[u8], item: &ItemInfo) -> Result<Coding, Error> {
     if item.protected {
         return Err(crate::UNSUPPORTED);
     }
     if &item.kind != b"mime" {
-        return Ok(0);
+        return Ok(Coding { id: 0, xmp: false });
     }
-    let names = Names::read(data, item).ok_or(Failure::Invalid)?;
-    Ok(compression_name(names.encoding))
+    Ok(Coding::new(
+        Names::read(data, item).ok_or(Failure::Invalid)?,
+    ))
 }
 
 fn compression_name(name: &[u8]) -> u32 {

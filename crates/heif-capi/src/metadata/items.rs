@@ -202,12 +202,13 @@ pub(super) unsafe extern "C" fn heif_item_get_item_data(
             }
         }
         let ctx = ctx.ok_or(NULL)?;
-        let encoding = if let Some(e) = ctx.early_items() {
-            compression_name(staged_names(e, id).ok_or(Failure::NoItem)?.encoding)
+        let coding = if let Some(e) = ctx.early_items() {
+            Coding::new(staged_names(e, id).ok_or(Failure::NoItem)?)
         } else {
             let i = item(ctx, id).ok_or(Failure::NoItem)?;
             compression(ctx.bytes(), &i)?
         };
+        let encoding = coding.id;
         if method.is_null() && encoding != 0 && super::method(encoding).is_none() {
             return Err(COMPRESSION);
         }
@@ -220,7 +221,7 @@ pub(super) unsafe extern "C" fn heif_item_get_item_data(
         }
         let data = ctx.item_data(id)?;
         let data = if method.is_null() {
-            unpack(encoding, data, &ctx.limits, &ctx.settings)?
+            unpack(coding, data, &ctx.limits, &ctx.settings)?
         } else {
             data
         };

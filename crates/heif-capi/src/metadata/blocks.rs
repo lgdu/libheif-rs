@@ -119,7 +119,7 @@ extern "C" fn heif_image_handle_get_metadata_item_uri_type(
 fn load(image: &Handle, id: u32) -> Result<Vec<u8>, Error> {
     let i = block(image, id).ok_or(Failure::NoItem)?;
     let encoding = compression(image.bytes(), &i)?;
-    match encoding {
+    match encoding.id {
         0 => (),
         id if method(id).is_some() => (),
         2 => return Err(error(4, 3000, c"Unsupported codec")),
