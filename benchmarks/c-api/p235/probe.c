@@ -55,14 +55,15 @@ static void timeline(heif_context *c, unsigned id) {
     heif_track_release(t);
 }
 
-static void icc_field(heif_context *c,unsigned id) {
-    heif_image_handle *h=NULL;
-    OK(heif_context_get_image_handle(c,id,&h));
-    size_t n=heif_image_handle_get_raw_color_profile_size(h);
+static void icc_field(heif_context *c, unsigned id) {
+    heif_image_handle *h = NULL;
+    OK(heif_context_get_image_handle(c, id, &h));
+    size_t n = heif_image_handle_get_raw_color_profile_size(h);
     uint8_t profile[16384];
-    assert(n<sizeof profile);
-    if(n) OK(heif_image_handle_get_raw_color_profile(h,profile));
-    printf("%zu,%016" PRIx64,n,hash(base,profile,n));
+    assert(n < sizeof profile);
+    if (n)
+        OK(heif_image_handle_get_raw_color_profile(h, profile));
+    printf("%zu,%016" PRIx64, n, hash(base, profile, n));
     heif_image_handle_release(h);
 }
 
@@ -376,7 +377,8 @@ int main(int argc, char **argv) {
             props(c, id);
         else if (!strcmp(op, "groups"))
             groups(c, id, argv[5]);
-        else if (!strcmp(op, "icc")) icc_field(c,id);
+        else if (!strcmp(op, "icc"))
+            icc_field(c, id);
         else if (!strcmp(op, "timeline"))
             timeline(c, id);
         else if (!strcmp(op, "light"))

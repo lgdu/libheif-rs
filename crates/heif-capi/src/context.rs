@@ -495,11 +495,18 @@ impl Context {
                 c"Invalid input: Unspecified: File size too small.",
             ));
         }
-        let tables = self.limits.check_input(input.bytes())?;
+        let mut tables = self.limits.check_input(input.bytes())?;
         let input = if input.bytes().get(8..12) == Some(b"mif3")
-            && input.bytes().get(20..24) == Some(b"mini")
+            && heif_core::Boxes::new(input.bytes())
+                .nth(1)
+                .and_then(Result::ok)
+                .is_some_and(|b| b.kind == *b"mini")
         {
-            Input::Owned(crate::auxiliary::expand(input.bytes())?)
+            Input::Owned(crate::auxiliary::expand(
+                input.bytes(),
+                &self.limits,
+                &mut tables,
+            )?)
         } else {
             input
         };

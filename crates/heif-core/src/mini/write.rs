@@ -82,19 +82,14 @@ impl<'a> MiniImage<'a> {
         self.premultiplied = premultiplied;
     }
 
-    /// Serialize a version-zero integer image. Use the smallest field widths
-    /// that can hold all declared lengths, including the non-biased Alpha size.
-    pub fn encode(&self) -> Result<Vec<u8>> {
+    pub(super) fn checked_sizes(&self) -> Result<(u32, usize, usize, usize)> {
         let alpha = self.alpha.is_some();
         let aux = self.alpha.unwrap_or(Picture {
             config: &[],
             packet: &[],
         });
-        let (icc, exif, xmp) = (
-            !self.icc.is_empty(),
-            !self.exif.is_empty(),
-            !self.xmp.is_empty(),
-        );
+        let exif = !self.exif.is_empty();
+        let xmp = !self.xmp.is_empty();
         let dimension = self.width.max(self.height);
         if self.width == 0
             || self.height == 0
@@ -118,6 +113,23 @@ impl<'a> MiniImage<'a> {
         if metadata > 1 << 20 || config >= 1 << 12 || data >= 1 << 28 {
             return Err(Error::Limit);
         }
+        Ok((dimension, metadata, config, data))
+    }
+
+    /// Serialize a version-zero integer image. Use the smallest field widths
+    /// that can hold all declared lengths, including the non-biased Alpha size.
+    pub fn encode(&self) -> Result<Vec<u8>> {
+        let alpha = self.alpha.is_some();
+        let aux = self.alpha.unwrap_or(Picture {
+            config: &[],
+            packet: &[],
+        });
+        let (icc, exif, xmp) = (
+            !self.icc.is_empty(),
+            !self.exif.is_empty(),
+            !self.xmp.is_empty(),
+        );
+        let (dimension, metadata, config, data) = self.checked_sizes()?;
         let color = self.color;
         let values = [color.primaries, color.transfer, color.matrix];
         let cicp = self.explicit_cicp

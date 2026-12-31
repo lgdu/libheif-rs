@@ -192,6 +192,24 @@ impl<'a> Names<'a> {
     }
 }
 
+/// Minimized metadata has no slot for a name or arbitrary MIME encoding.
+/// Return true only for a representable compressed XMP item.
+pub(crate) fn mini_fields(data: &[u8], item: &ItemInfo) -> Option<bool> {
+    let fields = Names::read(data, item)?;
+    if !fields.name.is_empty() {
+        return None;
+    }
+    match &item.kind {
+        b"av01" | b"hvc1" | b"Exif" => Some(false),
+        b"mime" if fields.mime == b"application/rdf+xml" => match fields.encoding {
+            b"" => Some(false),
+            b"deflate" => Some(true),
+            _ => None,
+        },
+        _ => None,
+    }
+}
+
 pub(crate) fn method(id: u32) -> Option<(heif_core::TextCompression, &'static [u8])> {
     use heif_core::TextCompression as Method;
     if !cfg!(feature = "header-compression") {

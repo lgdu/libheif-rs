@@ -2,6 +2,7 @@
 //! ISO/IEC 23008-12 Annex O minimized still images. This view is restricted
 //! to version 0, implicit AV1 / HEVC codecs and integer SDR samples. It is
 //! suitable for metadata inspection, packet remux and native plane extraction.
+mod expand;
 mod write;
 pub use write::orientation;
 #[cfg(test)]

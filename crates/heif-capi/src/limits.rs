@@ -16,7 +16,7 @@ use std::{
 
 mod tables;
 
-const EXCEEDED: Error = error(6, 1000, c"Security limit exceeded");
+pub(super) const EXCEEDED: Error = error(6, 1000, c"Security limit exceeded");
 const INVALID: Error = error(2, 1000, c"Security limit exceeded");
 
 #[repr(C)]
@@ -329,6 +329,16 @@ pub(super) struct Reservation {
 impl Reservation {
     pub(super) fn belongs_to(&self, budget: &Arc<Budget>) -> bool {
         Arc::ptr_eq(&self.account, budget)
+    }
+
+    /// Keep an expanded Exif packet charged alongside its original mini box.
+    pub(super) fn add_persistent(&mut self, bytes: usize) -> Result<(), Error> {
+        let total = self.account.snapshot().max_total_memory;
+        let mut additional = self.account.reserve(bytes as u64, 0, total)?;
+        self.held += additional.held;
+        self.output += additional.output;
+        additional.held = 0;
+        Ok(())
     }
 
     pub(super) fn into_image(mut self) -> Self {

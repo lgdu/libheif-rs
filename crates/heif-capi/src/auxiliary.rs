@@ -291,83 +291,200 @@ set!(heif_context_set_write_mini_format, Context, i32, |c, v| c
     .mini =
     v != 0);
 
-/// Only minimize losslessly representable single-item SDR files. As in
-/// libheif, a request falls back to the regular container if ineligible.
+/// Only single SDR images with lossless Annex O representations are eligible.
+/// In particular a second attachment, a named item, a group, an unrelated
+/// reference, or a profile on the coverage image must survive in a regular file.
 pub(crate) fn minimize(data: &[u8]) -> Option<Vec<u8>> {
     let index = ImageIndex::parse(data).ok()?;
-    if index.items().len() != 1 || Boxes::new(data).flatten().any(|b| &b.kind == b"moov") {
+    if index.items().len() > 4 {
         return None;
     }
-    let item = index.resolve(index.primary_id()).ok()?;
+    for entry in Boxes::new(data) {
+        let b = entry.ok()?;
+        match &b.kind {
+            b"ftyp" | b"mdat" | b"free" => (),
+            b"meta" => {
+                for child in Boxes::new(b.payload.get(4..)?) {
+                    if !matches!(
+                        &child.ok()?.kind,
+                        b"hdlr"
+                            | b"pitm"
+                            | b"iinf"
+                            | b"iloc"
+                            | b"iprp"
+                            | b"iref"
+                            | b"idat"
+                            | b"free"
+                    ) {
+                        return None;
+                    }
+                }
+            }
+            _ => return None,
+        }
+    }
+    let item = index.primary().ok()?;
     let (brand, cfg) = match &item.kind {
         b"av01" => (b"avif", item.av1_config?),
         b"hvc1" => (b"heic", item.hevc_config?),
         _ => return None,
     };
-    let (w, h) = (item.width, item.height);
-    if w == 0
-        || h == 0
-        || w.max(h) > 32768
-        || cfg.len() > 4095
-        || item.data.is_empty()
-        || item.data.len() > 1 << 28
-    {
-        return None;
-    }
-    for b in index.associated_properties(item.id).ok()? {
-        match &b.kind {
-            b"ispe" | b"pixi" | b"hvcC" | b"av1C" => {}
-            b"colr" if b.payload.starts_with(b"nclx") => {}
+    let alpha = index.alpha_image_id(item.id).ok()?;
+    let mut exif = None;
+    let mut xmp = None;
+    let mut compressed = false;
+    for entry in index.items() {
+        if entry.protected {
+            return None;
+        }
+        let deflate = crate::metadata::mini_fields(data, entry)?;
+        if entry.id == item.id || Some(entry.id) == alpha {
+            continue;
+        }
+        if !index.associated_properties(entry.id).ok()?.is_empty() {
+            return None;
+        }
+        let raw = index.raw_item_data(entry.id, 1 << 20).ok()?;
+        if raw.is_empty() {
+            return None;
+        }
+        match &entry.kind {
+            b"Exif" if exif.is_none() => exif = Some((entry.id, raw)),
+            b"mime" if xmp.is_none() => {
+                compressed = deflate;
+                xmp = Some((entry.id, raw))
+            }
             _ => return None,
         }
     }
+    // A single compression flag covers both metadata streams. Keep prem
+    // references in a regular document too, since v1.23.7 ignores the mini bit.
+    if compressed && exif.is_some() {
+        return None;
+    }
+    let mut expected = Vec::new();
+    if let Some(id) = alpha {
+        expected.push((*b"auxl", id));
+    }
+    if let Some((id, _)) = &exif {
+        expected.push((*b"cdsc", *id));
+    }
+    if let Some((id, _)) = &xmp {
+        expected.push((*b"cdsc", *id));
+    }
+    for r in index.references() {
+        if r.to != item.id {
+            return None;
+        }
+        let i = expected.iter().position(|k| *k == (r.kind, r.from))?;
+        expected.swap_remove(i);
+    }
+    if !expected.is_empty() {
+        return None;
+    }
+
     let info = crate::decode::inspect_id(data, item.id).ok()?;
-    let color = item.color.unwrap_or(heif_core::Nclx {
-        primaries: 1,
-        transfer: 13,
-        matrix: 6,
-        full_range: true,
-    });
     let chroma = if info.preferred.0 == 2 {
         0
     } else {
-        info.preferred.1
+        u8::try_from(info.preferred.1).ok()?
     };
-    if !matches!(info.luma, 8 | 10 | 12)
-        || !(0..=3).contains(&chroma)
-        || !matches!(color.transfer, 1 | 2 | 6 | 13)
-    {
+    let props = index.associated_properties(item.id).ok()?;
+    let orientation =
+        heif_core::mini::orientation(props.iter().map(|b| (b.kind, b.payload))).ok()?;
+    let mut icc = None;
+    let mut nclx = false;
+    for b in props {
+        match &b.kind {
+            b"ispe" | b"pixi" | b"hvcC" | b"av1C" | b"irot" | b"imir" => {}
+            b"colr" if !nclx && b.payload.starts_with(b"nclx") && b.payload.len() == 11 => {
+                nclx = true
+            }
+            b"colr" if icc.is_none() && b.payload.starts_with(b"prof") && b.payload.len() > 4 => {
+                icc = Some(&b.payload[4..])
+            }
+            b"free" if b.payload.is_empty() => (),
+            _ => return None,
+        }
+    }
+    let color = item.color.unwrap_or(heif_core::Nclx {
+        primaries: if icc.is_some() { 2 } else { 1 },
+        transfer: if icc.is_some() { 2 } else { 13 },
+        matrix: if chroma == 0 { 2 } else { 6 },
+        full_range: true,
+    });
+    if !matches!(color.transfer, 1 | 2 | 6 | 13) {
         return None;
     }
     let mut mini = MiniImage::new(
         *brand,
-        (w, h),
-        chroma as u8,
-        info.luma as u8,
+        (item.width, item.height),
+        chroma,
+        u8::try_from(info.luma).ok()?,
         cfg,
         item.data.as_ref(),
     )
     .ok()?;
-    mini.explicit_cicp = true;
+    mini.orientation = orientation;
+    mini.explicit_cicp = nclx || icc.is_none();
     mini.color = color;
+    mini.icc = icc.unwrap_or_default();
+    mini.exif = exif.as_ref().map_or(&[], |(_, bytes)| bytes.as_ref());
+    mini.xmp = xmp.as_ref().map_or(&[], |(_, bytes)| bytes.as_ref());
+    mini.compressed_metadata = compressed;
+    let coverage;
+    if let Some(id) = alpha {
+        coverage = index.resolve(id).ok()?;
+        let aux = crate::decode::inspect_id(data, id).ok()?;
+        let props = index.associated_properties(id).ok()?;
+        if (coverage.kind, coverage.width, coverage.height) != (item.kind, item.width, item.height)
+            || aux.luma != info.luma
+            || aux.preferred.0 != 2
+            || heif_core::mini::orientation(props.iter().map(|b| (b.kind, b.payload))).ok()?
+                != orientation
+        {
+            return None;
+        }
+        for b in props {
+            match &b.kind {
+                b"ispe" | b"pixi" | b"hvcC" | b"av1C" | b"irot" | b"imir" => (),
+                b"auxC" if b.payload.len() == coverage.auxiliary_type?.len() + 5 => (),
+                b"free" if b.payload.is_empty() => (),
+                _ => return None,
+            }
+        }
+        mini.set_alpha(
+            coverage.av1_config.or(coverage.hevc_config)?,
+            &coverage.data,
+            false,
+        );
+    }
     mini.encode().ok()
 }
-pub(crate) fn expand(data: &[u8]) -> Result<Vec<u8>, Error> {
+
+pub(crate) fn expand(
+    data: &[u8],
+    budget: &crate::limits::Budget,
+    tables: &mut Option<crate::limits::Reservation>,
+) -> Result<Vec<u8>, Error> {
     let mini = MiniImage::parse(data).map_err(Failure::from)?;
-    let mut file = mini.planar_decode_input().map_err(Failure::from)?;
-    let idx = ImageIndex::parse(&file).map_err(Failure::from)?;
-    let props = idx
-        .associated_properties(idx.primary_id())
+    let inflate = mini.compressed_metadata && !mini.exif.is_empty();
+    let file = mini
+        .expand(if inflate {
+            budget.input_limit()
+        } else {
+            mini.exif.len()
+        })
         .map_err(Failure::from)?;
-    if let Some(p) = props
-        .iter()
-        .find(|p| p.payload.starts_with(b"nclx") && p.payload.len() == 11)
-    {
-        let k = p.payload.as_ptr() as usize - file.as_ptr() as usize + 4;
-        file[k..k + 2].copy_from_slice(&mini.color.primaries.to_be_bytes());
-        file[k + 2..k + 4].copy_from_slice(&mini.color.transfer.to_be_bytes());
-        file[k + 4..k + 6].copy_from_slice(&mini.color.matrix.to_be_bytes());
-        file[k + 6] = u8::from(mini.color.full_range) << 7;
+    if inflate {
+        let count = ImageIndex::parse(&file)
+            .and_then(|idx| idx.raw_item_data(6, 1 << 28))
+            .map_err(Failure::from)?
+            .len();
+        tables
+            .as_mut()
+            .ok_or(crate::limits::EXCEEDED)?
+            .add_persistent(count)?;
     }
     Ok(file)
 }
