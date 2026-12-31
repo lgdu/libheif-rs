@@ -16,3 +16,4 @@ c++ -std=c++17 -Wall -Wextra -Werror -O2 "$src/levels.cc" $(pkg-config --cflags 
 (cd "$work" && python3 "$src/levels.py" "$out")
 (cd "$work" && python3 "$src/fields.py" "$avc" "$out" "$@")
 (cd "$work" && python3 "$src/palette.py" "$out" && python3 "$src/measure.py" "$input" "$out" "$@")
+(cd "$work" && python3 "$src/coverage.py" "$input" "$out" "$@")

@@ -1,0 +1,3 @@
+case,sha256,url
+tiff_strip_cmyk_jpeg,a5fd8b842c1b6b4811fae7a67b96e62ba72dba269e837754540ba8aa7a33a3c3,https://raw.githubusercontent.com/python-pillow/Pillow/b9a0a0e88e20f894431b57faea5a694895b65d95/Tests/images/tiff_strip_cmyk_jpeg.tif
+tiff_tiled_cmyk_jpeg,07d4fa00a0db0fd7a8dc5fc17fd97e3055e308f7f1c4683a3d4652410dd85de2,https://raw.githubusercontent.com/python-pillow/Pillow/b9a0a0e88e20f894431b57faea5a694895b65d95/Tests/images/tiff_tiled_cmyk_jpeg.tif

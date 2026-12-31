@@ -25,9 +25,9 @@ def write(folder, name, rows):
         w.writerows(rows)
 
 
-def get(root, row, fetch):
+def get(root, row, fetch, suffix=".jpg"):
     root.mkdir(exist_ok=True, parents=True)
-    path = root / (row["case"] + ".jpg")
+    path = root / (row["case"] + suffix)
     if not path.exists() and fetch:
         content = run(
             "curl",

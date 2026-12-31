@@ -8,7 +8,7 @@ use std::fs::{read, write};
 
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 
-fn ink(name: &str) -> Result<()> {
+fn ink(name: &str, coverage: bool) -> Result<()> {
     let bytes = read(format!("{name}.jpg"))?;
     let (header, model) = heif_jpeg::inspect_color(&bytes)?;
     let (width, height) = (header.width, header.height);
@@ -19,10 +19,38 @@ fn ink(name: &str) -> Result<()> {
     }
     .mux_jpeg(width, height, false, heif_pixels::ENCODE_COLOR)?;
     write(format!("{name}.heif"), &file)?;
-    let polarity = CmykPolarity::RequireAdobe;
+    let polarity = if coverage {
+        assert_eq!(model, ColorModel::Cmyk { adobe: false });
+        assert!(matches!(
+            heif_jpeg::decode_cmyk(&file, CmykPolarity::default()),
+            Err(heif_jpeg::Error::Unsupported("unspecified CMYK polarity"))
+        ));
+        CmykPolarity::Coverage
+    } else {
+        CmykPolarity::RequireAdobe
+    };
     let raster = heif_jpeg::decode_cmyk(&file, polarity)?;
     let direct = heif_jpeg::decode_cmyk_packet(&[], &bytes, (width, height), polarity)?;
     assert!(raster.inks == direct.inks && raster.icc_profile == direct.icc_profile);
+    if coverage {
+        let opposite = heif_jpeg::decode_cmyk_packet(
+            &bytes[..split],
+            &bytes[split..],
+            (width, height),
+            CmykPolarity::Inverted,
+        )?;
+        assert!(
+            raster
+                .inks
+                .iter()
+                .zip(&opposite.inks)
+                .all(|(a, b)| *a == !*b)
+        );
+        if raster.icc_profile.is_none() {
+            write("inks.raw", &raster.inks)?;
+            return Ok(());
+        }
+    }
     let profile = raster.icc_profile.as_deref().ok_or("missing ICC")?;
     write("input.icc", profile)?;
     write("inks.raw", &raster.inks)?;
@@ -88,7 +116,8 @@ fn main() -> Result<()> {
         "fields" => fields::run(&args[2]),
         "palette" => palette::run(),
         "levels" => levels::run(),
-        "ink" => ink(&args[2]),
+        "ink" => ink(&args[2], false),
+        "coverage" => ink(&args[2], true),
         _ => Err("unknown probe".into()),
     }
 }
