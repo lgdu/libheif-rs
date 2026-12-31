@@ -13,6 +13,13 @@ pub(crate) struct Parameter {
     pub(crate) name: *const c_char,
     pub(crate) kind: i32,
     data: Data,
+}
+
+// Public plugin tables may end at the v1 prefix. Only descriptors which
+// advertise version 2 or later provide a has_default field.
+#[repr(C)]
+struct Record {
+    prefix: Parameter,
     has_default: i32,
 }
 
@@ -70,13 +77,15 @@ static PRESETS: Strings<11> = strings!(
 static X265_TUNES: Strings<5> = strings!(c"psnr", c"ssim", c"grain", c"fastdecode");
 static AOM_TUNES: Strings<5> = strings!(c"auto", c"psnr", c"ssim", c"iq");
 
-impl Parameter {
+impl Record {
     fn new(name: &'static CStr, kind: i32, data: Data) -> Self {
         Self {
-            version: 2,
-            name: name.as_ptr(),
-            kind,
-            data,
+            prefix: Parameter {
+                version: 2,
+                name: name.as_ptr(),
+                kind,
+                data,
+            },
             has_default: 1,
         }
     }
@@ -85,13 +94,35 @@ impl Parameter {
         self.has_default = 0;
         self
     }
+}
 
+impl Parameter {
     fn integer(&self) -> Result<&Integer, Error> {
         if self.kind != INTEGER {
             return Err(UNKNOWN);
         }
         // SAFETY: the parameter type discriminates the heif_plugin.h union.
         Ok(unsafe { &self.data.integer })
+    }
+
+    fn validate_integer(&self, value: i32) -> Result<(), Error> {
+        let limits = self.integer()?;
+        if limits.have_minimum_maximum != 0 && !(limits.minimum..=limits.maximum).contains(&value) {
+            return Err(INVALID);
+        }
+        if limits.num_valid_values > 0 {
+            let count = limits.num_valid_values as usize;
+            if limits.valid_values.is_null() || count > isize::MAX as usize / size_of::<i32>() {
+                return Err(INVALID);
+            }
+            // SAFETY: the plugin provides count readable integers for the
+            // lifetime of this immutable parameter descriptor.
+            let choices = unsafe { std::slice::from_raw_parts(limits.valid_values, count) };
+            if !choices.contains(&value) {
+                return Err(INVALID);
+            }
+        }
+        Ok(())
     }
 
     pub(super) fn range(&self) -> Result<(i32, i32), Error> {
@@ -125,8 +156,8 @@ impl Parameter {
     }
 }
 
-fn integer(name: &'static CStr, default_value: i32, minimum: i32, maximum: i32) -> Parameter {
-    Parameter::new(
+fn integer(name: &'static CStr, default_value: i32, minimum: i32, maximum: i32) -> Record {
+    Record::new(
         name,
         INTEGER,
         Data {
@@ -142,8 +173,8 @@ fn integer(name: &'static CStr, default_value: i32, minimum: i32, maximum: i32) 
     )
 }
 
-fn boolean(name: &'static CStr, default: bool) -> Parameter {
-    Parameter::new(
+fn boolean(name: &'static CStr, default: bool) -> Record {
+    Record::new(
         name,
         BOOLEAN,
         Data {
@@ -158,8 +189,8 @@ fn string<const N: usize>(
     name: &'static CStr,
     default: &'static CStr,
     choices: &'static Strings<N>,
-) -> Parameter {
-    Parameter::new(
+) -> Record {
+    Record::new(
         name,
         STRING,
         Data {
@@ -172,7 +203,7 @@ fn string<const N: usize>(
 }
 
 pub(super) struct Table {
-    records: Box<[Parameter]>,
+    records: Box<[Record]>,
     ptrs: Box<[*const Parameter]>,
 }
 // SAFETY: every pointer refers to a boxed record (stable across moves), or
@@ -182,18 +213,18 @@ unsafe impl Send for Table {}
 unsafe impl Sync for Table {}
 
 impl Table {
-    fn new<const N: usize>(items: [Parameter; N]) -> Self {
-        let records: Box<[Parameter]> = Box::new(items);
+    fn new<const N: usize>(items: [Record; N]) -> Self {
+        let records: Box<[Record]> = Box::new(items);
         let ptrs = records
             .iter()
-            .map(ptr::from_ref)
+            .map(|r| ptr::from_ref(r).cast::<Parameter>())
             .chain([ptr::null()])
             .collect();
         Self { records, ptrs }
     }
 
     pub(super) fn find(&'static self, name: &str) -> Option<&'static Parameter> {
-        self.records.iter().find(|p| {
+        self.records.iter().map(|r| &r.prefix).find(|p| {
             // SAFETY: every name is an immutable static C string.
             unsafe { CStr::from_ptr(p.name) }.to_bytes() == name.as_bytes()
         })
@@ -274,25 +305,41 @@ extern "C" fn heif_encoder_parameter_get_type(p: Option<&Parameter>) -> i32 {
 }
 
 impl Encoder {
-    pub(super) fn parameter(&self, name: &str) -> Option<&Parameter> {
-        let Some(session) = &self.session else {
-            return self.table().find(name);
-        };
-        let mut list = session.list().cast::<*const Parameter>();
-        if list.is_null() {
-            return None;
-        }
-        // SAFETY: the plugin owns a null-terminated list of descriptors and
-        // names. A borrow of this encoder keeps its session and module live.
-        unsafe {
-            loop {
-                let p = (*list).as_ref()?;
-                if !p.name.is_null() && CStr::from_ptr(p.name).to_bytes() == name.as_bytes() {
-                    return Some(p);
-                }
-                list = list.add(1);
+    fn matching<'a>(&'a self, name: &'a str) -> impl Iterator<Item = *const Parameter> + 'a {
+        let mut list = heif_encoder_list_parameters(Some(self));
+        std::iter::from_fn(move || {
+            if list.is_null() {
+                return None;
             }
+            // SAFETY: the plugin supplies a null-terminated array of
+            // descriptors and names kept alive by the encoder session.
+            unsafe {
+                loop {
+                    let raw = *list;
+                    let p = raw.as_ref()?;
+                    list = list.add(1);
+                    if !p.name.is_null() && CStr::from_ptr(p.name).to_bytes() == name.as_bytes() {
+                        return Some(raw);
+                    }
+                }
+            }
+        })
+    }
+
+    pub(super) fn parameter(&self, name: &str) -> Option<&Parameter> {
+        let raw = self.matching(name).next()?;
+        // SAFETY: descriptors are borrowed for at most this session.
+        unsafe { raw.as_ref() }
+    }
+
+    pub(super) fn check_integer(&self, name: &str, value: i32) -> Result<(), Error> {
+        // Unlisted private keys still go to the plugin. Each matching
+        // declaration constrains the value, even if names are repeated.
+        for raw in self.matching(name) {
+            // SAFETY: matching yields live descriptors through their v1 prefix.
+            unsafe { &*raw }.validate_integer(value)?;
         }
+        Ok(())
     }
 }
 
@@ -304,7 +351,21 @@ unsafe fn lookup(e: Option<&Encoder>, name: *const c_char) -> Option<&Parameter>
 #[unsafe(no_mangle)]
 unsafe extern "C" fn heif_encoder_has_default(e: Option<&Encoder>, name: *const c_char) -> i32 {
     // SAFETY: incoming name is a C string or null.
-    unsafe { lookup(e, name) }.map_or(0, |p| p.has_default)
+    let (Some(enc), Ok(key)) = (e, unsafe { text(name) }) else {
+        return 0;
+    };
+    let Some(raw) = enc.matching(key).next() else {
+        return 0;
+    };
+    // SAFETY: keep the original table pointer. A v1 record ends after
+    // the union. Its default is always present.
+    unsafe {
+        if (*raw).version < 2 {
+            1
+        } else {
+            (*raw.cast::<Record>()).has_default
+        }
+    }
 }
 
 #[unsafe(no_mangle)]
@@ -438,8 +499,8 @@ fn public_parameter_layout() {
     use std::mem::{align_of, offset_of, size_of};
     check(
         "heif_encoder_parameter",
-        size_of::<Parameter>(),
-        align_of::<Parameter>(),
+        size_of::<Record>(),
+        align_of::<Record>(),
         None,
     );
     macro_rules! field {
@@ -448,14 +509,19 @@ fn public_parameter_layout() {
                 concat!("heif_encoder_parameter.", $name),
                 size_of::<$ty>(),
                 align_of::<$ty>(),
-                Some(offset_of!(Parameter, $($path)+)),
+                Some(offset_of!(Record, prefix.$($path)+)),
             );
         };
     }
     field!("version", i32, version);
     field!("name", *const c_char, name);
     field!("type", i32, kind);
-    field!("has_default", i32, has_default);
+    check(
+        "heif_encoder_parameter.has_default",
+        size_of::<i32>(),
+        align_of::<i32>(),
+        Some(offset_of!(Record, has_default)),
+    );
     field!("integer", Integer, data.integer);
     field!("integer.default_value", i32, data.integer.default_value);
     field!(

@@ -49,6 +49,7 @@ common=(-O2 -Wall -Wextra -Werror -isystem "$headers")
 export P235_REF="$work/upstream" P235_WORK="$work" P235_REPORT="${P235_REPORT:-$report}"
 mkdir -p "$P235_REPORT"
 "${CXX:-c++}" -std=c++17 -pthread "${common[@]}" "$src/p235/owners.cc" "$ref" "${link[@]}" -o "$work/owners"
+"${CC:-cc}" -std=c11 "${common[@]}" "$src/p235/private.c" "$ref" "${link[@]}" -o "$work/private"
 python3 "$src/p235/owners.py" --prepare
 inputs=("$source_tree"/tests/data/clap_cropped.{heic,avif})
 for side in upstream rust; do
@@ -64,7 +65,13 @@ for side in upstream rust; do
         "$work/handles" "${inputs[@]}" >"$dir/header.txt"
         "$work/handles" --late "${inputs[@]}" >"$dir/media.txt"
         "$work/owners" "$work"/progress.{heic,avif} >"$dir/owners.txt"
+        for fmt in 1 4; do
+            for first in 0 1; do
+                "$work/private" "$fmt" "$first"
+            done
+        done >"$dir/private.txt"
     )
 done
 python3 "$src/p222_native.py" "$work" "$report"
 python3 "$src/p235/owners.py"
+python3 "$src/p235/private.py"

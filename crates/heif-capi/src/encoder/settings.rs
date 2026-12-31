@@ -25,6 +25,7 @@ impl Encoder {
             return Err(UNKNOWN);
         }
         if let Some(s) = &self.session {
+            self.check_integer(name, value)?;
             return s.set_number(name, value, false);
         }
         let (min, max) = self.table().find(name).ok_or(UNKNOWN)?.range()?;
