@@ -144,6 +144,13 @@ fn main() {
             .parse::<u32>()
             .unwrap()
             >= 3;
+        assert_eq!(
+            av::Av1EncoderParameters::new(A::Svt)
+                .unwrap()
+                .supports_lossless(),
+            modern,
+            "mismatched SVT headers and runtime {svt}"
+        );
         for f in FORMATS {
             for m in MASKS {
                 check(

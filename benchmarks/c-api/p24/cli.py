@@ -174,8 +174,20 @@ def expected(tool, case, words):
     return 0, int("out." in words)
 
 
-def file_hash(files):
-    parts = [f"{k} {digest(data)}\n" for k, data in sorted(files.items())]
+def stable_output(data, case):
+    if case != "uncompressed":
+        return data
+    # --component-content-ids generates a distinct random UUID for each RGB
+    # component. Verify their number, uniqueness, version and variant first.
+    pattern = rb"urn:uuid:[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?=\0)"
+    ids = re.findall(pattern, data)
+    check(data.count(b"urn:uuid:") == len(ids) == len(set(ids)) == 3, case, "invalid component ids")
+    numbers = iter(range(1, 4))
+    return re.sub(pattern, lambda _: f"urn:uuid:00000000-0000-4000-8000-{next(numbers):012x}".encode(), data)
+
+
+def file_hash(files, case=None):
+    parts = [f"{k} {digest(stable_output(data, case))}\n" for k, data in sorted(files.items())]
     return digest("".join(parts).encode()) if parts else "-"
 
 
@@ -229,7 +241,7 @@ def run_command(args, envs, root, source, tool, case, words):
         allowed = case in ("projection", "compact", "clock", "video", "metadata", "uncompressed", "raw")
         check(frames and (tool == "heif-gen-bayer" or allowed), context, list(a), file_hash(a), file_hash(b))
     return (tool, case, words, code, digest(streams(out, path, case)), digest(streams(err, path, case)),
-            len(a), sum(map(len, a.values())), sum(map(len, b.values())), file_hash(a), file_hash(b),
+            len(a), sum(map(len, a.values())), sum(map(len, b.values())), file_hash(a, case), file_hash(b, case),
             len(frames), digest(frames[0]) if frames else "-", "exact" if a == b else "container")
 
 
