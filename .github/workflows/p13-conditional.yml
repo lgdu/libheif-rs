@@ -141,7 +141,7 @@ jobs:
             export CMAKE_PREFIX_PATH="$dir${CMAKE_PREFIX_PATH:+:$CMAKE_PREFIX_PATH}"
             export LIBRARY_PATH="$dir/lib${LIBRARY_PATH:+:$LIBRARY_PATH}"
           done
-          bash benchmarks/c-api/p24/cli_plugins.sh
+          VVC_PREVIEW="$PWD/target/conditional-deps/preview" bash benchmarks/c-api/p24/cli_plugins.sh
       - name: Check the lossless SVT 4.3 build against the same native samples
         run: |
           export PKG_CONFIG_PATH="$PWD/target/c-api/de265/lib/pkgconfig"

@@ -28,5 +28,14 @@ ln -s "$(realpath "${CARGO_TARGET_DIR:-target}/debug/libheif.so")" "$run/rust/li
 cc -std=c11 -O2 -Wall -Wextra -Werror -Wno-unused-function -Wno-deprecated-declarations \
     -I"$prefix/include" "$src/reopen.c" -L"$build/libheif" \
     -Wl,-rpath-link,"$build/libheif:${LD_LIBRARY_PATH:-}" -lheif -ldl -o "$run/reopen"
+cc -std=c11 -O2 -Wall -Wextra -Werror benchmarks/sequence/p233/openjpeg.c \
+    $(pkg-config --libs --cflags libopenjp2) -o "$run/openjpeg"
+controls=()
+if [[ -n ${VVC_PREVIEW:-} ]]; then
+    alternate=$(realpath "$VVC_PREVIEW/deps/aliasing/3.3.0/lib")
+    test -f "$alternate/libvvdec.so.3"
+    controls=(--control "$alternate")
+fi
 python3 "$src/cli_plugins.py" --original "$build/libheif" --plugins "$build/libheif/plugins" \
-    --encoder "$build/examples/heif-enc" --rust "$run/rust" --reopen "$run/reopen"
+    --encoder "$build/examples/heif-enc" --rust "$run/rust" --reopen "$run/reopen" \
+    --openjpeg "$run/openjpeg" "${controls[@]}"

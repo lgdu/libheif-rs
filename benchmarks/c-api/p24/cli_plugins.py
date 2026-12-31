@@ -35,6 +35,49 @@ def jpeg_control(root, env, packet, width, height):
     return digest(raw)
 
 
+def components(raw, width, height):
+    rest = raw.removeprefix(f"projection 255\nimage {width} {height} 0\n".encode())
+    planes = []
+    for channel in range(1, 4):
+        line, sep, rest = rest.partition(b"\n")
+        check(sep and line.startswith(f"component {channel} ".encode()), "component header", line[:40])
+        w, h, depth = map(int, line.split()[2:])
+        check(w > 0 and h > 0 and depth == 8 and len(rest) >= w*h, line)
+        planes.append(rest[:w*h])
+        rest = rest[w*h:]
+    check(not rest, "trailing component data")
+    return b"".join(planes)
+
+
+def compare_decoders(root, args, providers, codec, width, height, target, packet, native):
+    if codec not in ("vvc", "htj2k"):
+        return ("-", "-", "-", "-")
+    control = []
+    for lib, env in providers:
+        status, decoded, errors = execute(root, env, args.reopen, lib / "libheif.so.1",
+                                          target, "passthrough", "ffmpeg")
+        check(status == 0, codec, status, errors[-240:])
+        control.append(decoded)
+    check(control[0] == control[1], "FFmpeg provider drift", codec, width)
+    values = components(native, width, height)
+    other = components(control[0], width, height)
+    direct = "-"
+    if codec == "htj2k":
+        path = root / "payload.j2k"
+        path.write_bytes(packet)
+        status, raw, errors = execute(root, providers[0][1], args.openjpeg, "layers", path, "0", "0")
+        check(not status and raw == values, codec, "OpenJPEG", width, errors[-240:])
+        direct = digest(raw)
+    elif args.control:
+        for lib, env in providers:
+            alt = dict(env, LD_LIBRARY_PATH=str(args.control) + ":" + env["LD_LIBRARY_PATH"])
+            status, raw, errors = execute(root, alt, args.reopen, lib / "libheif.so.1", target, "passthrough")
+            check(not status and raw == control[0], codec, "VVdeC control", width, errors[-240:])
+            direct = digest(components(raw, width, height))
+    delta = [abs(a - b) for a, b in zip(values, other, strict=True)]
+    return digest(values), digest(other), direct, sum(x != 0 for x in delta)
+
+
 def probe(root, args, providers, codec, width, height, quality):
     (root / "input.png").write_bytes(chart(width, height, False))
     words = ("--" + codec, "-q", str(quality), "-o", "out.heif", "input.png")
@@ -76,14 +119,16 @@ def probe(root, args, providers, codec, width, height, quality):
               codec, width, list(map(digest, group)))
     check((outputs[0][0] != outputs[1][0]) == (codec == "jpeg"), codec, "unexpected color conversion")
     ffmpeg = jpeg_control(root, providers[0][1], encoded[0], width, height) if codec == "jpeg" else "-"
+    controls = compare_decoders(root, args, providers, codec, width, height, target, encoded[0], outputs[1][0])
     return (codec, width, height, quality, *sizes, len(encoded[0]), digest(encoded[0]),
-            upstream, sum(map(len, outputs)), digest(outputs[0][0]), digest(outputs[1][0]), ffmpeg)
+            upstream, sum(map(len, outputs)), digest(outputs[0][0]), digest(outputs[1][0]), ffmpeg, *controls)
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    for key in ("encoder", "original", "rust", "reopen", "plugins"):
+    for key in ("encoder", "original", "rust", "reopen", "plugins", "openjpeg"):
         parser.add_argument("--" + key, type=lambda s: Path(s).resolve(), required=True)
+    parser.add_argument("--control", type=Path, help="directory of the ARM64 VVdeC no-alias build")
     args = parser.parse_args()
     libs = [(lib, dict(env_for(lib), LIBHEIF_PLUGIN_PATH=str(args.plugins))) for lib in (args.original, args.rust)]
     with TemporaryDirectory() as work:
@@ -91,4 +136,5 @@ if __name__ == "__main__":
                 for w, h, q in ((128, 128, 50), (127, 95, 85), (66, 64, 95), (64, 48, 20))
                 for codec in ("vvc", "avc", "jpeg", "jpeg2000", "htj2k")]
     save("cli-plugins", "codec width height quality original_bytes rust_bytes payload_bytes payload_sha256 "
-         "original_read successful_reads default_sha256 passthrough_sha256 ffmpeg_jpeg_sha256", rows)
+         "original_read successful_reads default_sha256 passthrough_sha256 ffmpeg_jpeg_sha256 "
+         "samples_sha256 ffmpeg_samples_sha256 control_samples_sha256 different_from_ffmpeg", rows)
