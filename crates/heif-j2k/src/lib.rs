@@ -4,7 +4,8 @@
 //! The container, marker checks and encoder policies are in Rust.
 //! Native codecs only see a single, bounded codestream or planar buffer.
 mod grid;
-pub use grid::{GridComponents, decode_resolution};
+pub use grid::{GridComponents, decode_resolution, decode_resolution_layers};
+mod layers;
 pub use heif_core::jpeg2000::{ComponentRect, ReferenceGrid};
 mod native;
 mod parameters;
@@ -70,6 +71,7 @@ struct Layout {
     tx: u32,
     ty: u32,
     discard: u32,
+    layers: u32,
 }
 impl Layout {
     fn new(w: u32, h: u32, format: Format) -> Result<Self> {
@@ -86,6 +88,7 @@ impl Layout {
             tx: 0,
             ty: 0,
             discard: 0,
+            layers: 0,
             planes: format.plane_count() as u32,
             dx: format.chroma_divisor() as u32,
             dy: format.chroma_divisor_y() as u32,

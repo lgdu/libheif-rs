@@ -22,7 +22,7 @@ extern "C" {
 namespace {
 struct Layout {
   uint32_t w, h, depth, planes, dx, dy, signed_index;
-  uint32_t ox, oy, tx, ty, discard;
+  uint32_t ox, oy, tx, ty, discard, layers;
   uint32_t sx(uint32_t i) const { return i ? dx : 1; }
   uint32_t sy(uint32_t i) const { return i ? dy : 1; }
   uint32_t samples(uint32_t start, uint32_t length, uint32_t separation) const {
@@ -115,6 +115,7 @@ bool decode_opj(const Layout& l, Buffer& b, uint8_t* dst, bool verify = false) {
   opj_dparameters_t p;
   opj_set_default_decoder_parameters(&p);
   p.cp_reduce = l.discard;
+  p.cp_layer = l.layers;
   if (!codec || !s || !opj_setup_decoder(codec.get(), &p) ||
       !opj_decoder_set_strict_mode(codec.get(), OPJ_TRUE))
     return false;

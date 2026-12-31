@@ -98,6 +98,8 @@ pub struct Codestream {
     pub high_throughput: bool,
     pub reversible: bool,
     pub levels: u8,
+    /// Number of quality layers declared by the main COD marker.
+    pub quality_layers: u16,
     pub progression: u8,
     pub block_size: (u16, u16),
 }
@@ -171,7 +173,7 @@ impl Codestream {
                 if cap.unwrap_or(false) != high_throughput {
                     return Err(Error::Invalid("JPEG 2000 HT capability"));
                 }
-                let (reversible, levels, progression, block_size) =
+                let (reversible, levels, quality_layers, progression, block_size) =
                     cod.ok_or(Error::Missing("JPEG 2000 COD"))?;
                 return Ok((
                     Self {
@@ -184,6 +186,7 @@ impl Codestream {
                         high_throughput,
                         reversible,
                         levels,
+                        quality_layers,
                         progression,
                         block_size,
                     },
@@ -198,7 +201,8 @@ impl Codestream {
                 0xff52 if cod.is_none() => {
                     let flags = s.uint(1)?;
                     let order = s.uint(1)?;
-                    if order > 4 || s.uint(2)? == 0 || s.uint(1)? != 0 {
+                    let layers = s.uint(2)?;
+                    if order > 4 || layers == 0 || s.uint(1)? != 0 {
                         return Err(Error::Unsupported(
                             "JPEG 2000 progression, layers or transform",
                         ));
@@ -217,7 +221,13 @@ impl Codestream {
                     {
                         return Err(Error::Invalid("JPEG 2000 coding style"));
                     }
-                    cod = Some((transform == 1, levels as u8, order as u8, (4 << x, 4 << y)));
+                    cod = Some((
+                        transform == 1,
+                        levels as u8,
+                        layers as u16,
+                        order as u8,
+                        (4 << x, 4 << y),
+                    ));
                 }
                 // TLM, PLM, QCD, QCC, RGN, POC, PPM, CRG and COM.
                 0xff55 | 0xff57 | 0xff5c..=0xff60 | 0xff63 | 0xff64 => {}

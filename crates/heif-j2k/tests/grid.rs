@@ -101,3 +101,132 @@ fn validate_phased_input_before_encoding() {
     p.bytes.pop();
     assert!(p.encode_ht(settings()).is_err());
 }
+
+#[test]
+fn quality_prefix_and_resolution_are_independent() {
+    let settings = HtOptions {
+        progression: Progression::Rlcp,
+        tile_parts: TileParts::Resolution,
+        tlm: true,
+        ..settings()
+    };
+    for f in [I400, I400p12, I420, I420p10, I420p12, I422p10, I444p12] {
+        for (image, tile) in [((0, 0), (0, 0)), ((16, 12), (4, 3)), ((13, 9), (4, 3))] {
+            let p = pixels(f, image, tile);
+            let file = p.encode_ht_layers(settings, &[0, 0, 1, 2]).unwrap();
+            let info =
+                Codestream::parse(&heif_core::PrimaryItem::parse(&file).unwrap().data).unwrap();
+            assert_eq!((info.quality_layers, info.levels), (3, 3));
+            let limits = DecodeLimits::default();
+            for d in 0..=3 {
+                let all = decode_resolution(&file, d, limits).unwrap();
+                if d == 0 {
+                    assert_eq!(all.bytes, p.bytes)
+                }
+                for n in 1..=3 {
+                    let preview = decode_resolution_layers(&file, d, n, limits).unwrap();
+                    assert_eq!((preview.width, preview.height), (all.width, all.height));
+                    assert_eq!(
+                        preview.bytes == all.bytes,
+                        n + u16::from(d) >= 3,
+                        "{f:?} {image:?} L{n} R{d}"
+                    );
+                }
+            }
+            assert!(
+                decode_resolution_layers(
+                    &file,
+                    3,
+                    1,
+                    DecodeLimits {
+                        max_tiles: 8,
+                        ..limits
+                    }
+                )
+                .is_err()
+            );
+        }
+    }
+}
+
+#[test]
+fn empty_packets_and_nonstandard_code_blocks() {
+    let mut p = pixels(I420p10, (13, 9), (4, 3));
+    let mut config = HtOptions {
+        progression: Progression::Rlcp,
+        tile_parts: TileParts::Resolution,
+        block: (16, 8),
+        ..settings()
+    };
+    for lossless in [false, true] {
+        config.lossless = lossless;
+        let original = p.encode_ht(config).unwrap();
+        let layers = p.encode_ht_layers(config, &[0, 1, 2, 3]).unwrap();
+        for d in 0..=3 {
+            let full = decode_resolution(&original, d, DecodeLimits::default()).unwrap();
+            let limited =
+                decode_resolution_layers(&layers, d, 4 - d as u16, DecodeLimits::default())
+                    .unwrap();
+            assert!(limited.bytes == full.bytes);
+        }
+    }
+    assert_eq!(
+        p.encode_ht_layers_packet(config, &[0, 0, 0, 0]).unwrap(),
+        p.encode_ht_packet(config).unwrap()
+    );
+    for bad in [
+        &[][..],
+        &[0, 0],
+        &[1, 1, 1, 1],
+        &[0, 0, 2, 2],
+        &[0, 1, 0, 1],
+    ] {
+        assert!(p.encode_ht_layers_packet(config, bad).is_err());
+    }
+    assert!(
+        p.encode_ht_layers_packet(settings(), &[0, 0, 1, 2])
+            .is_err()
+    );
+    p.bytes
+        .chunks_exact_mut(2)
+        .for_each(|v| v.copy_from_slice(&512u16.to_le_bytes()));
+    let file = p.encode_ht_layers(config, &[0, 1, 1, 1]).unwrap();
+    assert_eq!(
+        decode_resolution_layers(&file, 0, 1, DecodeLimits::default())
+            .unwrap()
+            .bytes,
+        p.bytes
+    );
+}
+
+#[test]
+fn short_final_tile_reaches_each_resolution_boundary() {
+    let options = HtOptions {
+        progression: Progression::Rlcp,
+        tile_parts: TileParts::Resolution,
+        comment: Some("separate quality prefixes"),
+        ..settings()
+    };
+    for f in [I400, I420, I422p10, I444p12] {
+        let mut p = pixels(f, (13, 9), (4, 3));
+        for (w, h) in [(184, 139), (185, 140), (189, 144)] {
+            p.width = w;
+            p.height = h;
+            p.bytes.resize(p.required_bytes().unwrap(), 0);
+            let file = p.encode_ht_layers(options, &[0, 1, 1, 2]).unwrap();
+            for d in 0..=3 {
+                let expected =
+                    decode_resolution(&p.encode_ht(options).unwrap(), d, DecodeLimits::default())
+                        .unwrap();
+                let actual = decode_resolution_layers(
+                    &file,
+                    d,
+                    [3, 2, 2, 1][d as usize],
+                    DecodeLimits::default(),
+                )
+                .unwrap();
+                assert!(actual.bytes == expected.bytes, "{f:?} {w}x{h}, {d}");
+            }
+        }
+    }
+}

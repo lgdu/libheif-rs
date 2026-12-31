@@ -29,7 +29,7 @@ pub(super) fn run() -> Result<()> {
                     (k * 41 + k / 31 * 23 + k / 57 * 29 + 13) as u16 & ((1 << f.bit_depth()) - 1);
                 data.bytes.extend_from_slice(&s.to_le_bytes()[..unit]);
             }
-            let file = data.encode_ht(HtOptions {
+            let options = HtOptions {
                 lossless: true,
                 decompositions: 3,
                 progression: Progression::Rlcp,
@@ -37,7 +37,13 @@ pub(super) fn run() -> Result<()> {
                 tlm: true,
                 tile_parts: TileParts::Resolution,
                 ..Default::default()
-            })?;
+            };
+            let file = data.encode_ht(options)?;
+            let layered = data.encode_ht_layers(options, &[0, 0, 1, 2])?;
+            let stream = PrimaryItem::parse(&layered)?;
+            assert_eq!(Codestream::parse(&stream.data)?.quality_layers, 3);
+            write(format!("{name}-layers.j2k"), &stream.data)?;
+            write(format!("{name}-layers.heif"), &layered)?;
             let item = PrimaryItem::parse(&file)?;
             write(format!("{name}.j2k"), &item.data)?;
             write(format!("{name}.heif"), &file)?;
@@ -64,6 +70,16 @@ pub(super) fn run() -> Result<()> {
                 }
                 if discard == 0 {
                     assert!(decoded.bytes == data.bytes);
+                }
+                for n in 1..=3 {
+                    let preview =
+                        decode_resolution_layers(&layered, discard, n, DecodeLimits::default())?;
+                    assert_eq!(
+                        (preview.width, preview.height, preview.grid),
+                        (decoded.width, decoded.height, decoded.grid)
+                    );
+                    assert_eq!(preview.bytes == decoded.bytes, n + u16::from(discard) >= 3);
+                    write(format!("{name}-{discard}-{n}.partial"), preview.bytes)?;
                 }
                 write(format!("{name}-{discard}.planes"), decoded.bytes)?;
                 println!("{name} {discard} {}", planes.join(","));

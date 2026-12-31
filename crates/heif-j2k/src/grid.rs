@@ -116,11 +116,14 @@ impl GridComponents {
     }
 
     pub fn encode_ht(&self, options: HtOptions<'_>) -> Result<Vec<u8>> {
-        let packet = self.encode_ht_packet(options)?;
+        self.mux(&self.encode_ht_packet(options)?)
+    }
+
+    pub(super) fn mux(&self, packet: &[u8]) -> Result<Vec<u8>> {
         let header = jpeg2000::header(self.format.plane_count() == 1);
         Ok(SingleImage::Jpeg2000 {
             header: &header,
-            packet: &packet,
+            packet,
         }
         .mux_jpeg2000(self.source_color)?)
     }
@@ -129,6 +132,18 @@ impl GridComponents {
 /// Decode a direct unsigned primary item using OpenJPEG at a native wavelet
 /// resolution. Zero keeps all levels. Limits apply to the original tile grid.
 pub fn decode_resolution(file: &[u8], discard: u8, limits: DecodeLimits) -> Result<GridComponents> {
+    decode_resolution_layers(file, discard, 0, limits)
+}
+
+/// Decode at most `layers` quality layers, independently of the number of
+/// discarded spatial resolutions. Zero uses all layers. The full tile and
+/// input budgets still apply to a preview.
+pub fn decode_resolution_layers(
+    file: &[u8],
+    discard: u8,
+    layers: u16,
+    limits: DecodeLimits,
+) -> Result<GridComponents> {
     let backend = DecoderBackend::OpenJpeg;
     let (item, info, palette) = primary(file, backend, limits)?;
     if palette.is_some() {
@@ -141,6 +156,7 @@ pub fn decode_resolution(file: &[u8], discard: u8, limits: DecodeLimits) -> Resu
     let format = planar_format(info.chroma, info.depth)?;
     let mut l = Layout::new(info.width, info.height, format)?.with_grid(grid);
     l.discard = discard.into();
+    l.layers = layers.into();
     let rect = l.rect(0)?;
     let len = l.byte_len()?;
     let bytes = decode_bytes(info, &item.data, l, len, backend)?;

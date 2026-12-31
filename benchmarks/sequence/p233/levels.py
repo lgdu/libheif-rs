@@ -66,6 +66,57 @@ def compare():
         )
 
 
+def layers(rows):
+    for row in rows:
+        name, d = row["case"], row["discard"]
+        stem = name + "-layers"
+        item = Path(stem + ".j2k").read_bytes()
+        cod = item.index(b"\xff\x52")
+        check(item[cod + 4 : cod + 8] == bytes([0, 1, 0, 3]), name, "COD progression and layers")
+        pos = item.index(b"\xff\x55")
+        size = int.from_bytes(item[pos + 2 : pos + 4], "big")
+        check(size == 4 + 36 * 6 and item[pos + 4 : pos + 6] == b"\0\x60", name, "TLM header")
+        start = pos + 2 + size
+        for i in range(36):
+            entry = item[pos + 6 + 6 * i : pos + 12 + 6 * i]
+            tile, n = int.from_bytes(entry[:2], "big"), int.from_bytes(entry[2:], "big")
+            check(tile == i // 4 and n >= 14 and item[start : start + 2] == b"\xff\x90")
+            check(
+                item[start + 4 : start + 10] == entry
+                and item[start + 10 : start + 12] == bytes([i % 4, 4])
+            )
+            start += n
+        check(item[start:] == b"\xff\xd9")
+        for count in (1, 2, 3):
+            data = Path(f"{name}-{d}-{count}.partial").read_bytes()
+            ref = run("./openjpeg", "layers", stem + ".j2k", str(count), d)
+            check(data == ref.stdout and len(data) == row["bytes"], name, d, count)
+            same = sha256(data).hexdigest() == row["sha256"]
+            check(same == (count + int(d) >= 3), name, d, count, "unexpected progressive change")
+            status = ""
+            if count == 3 and d == "0":
+                p = reference(stem, "J2K", "openjpeg", "raw")
+                status = (
+                    p.stderr.decode().strip()
+                    if p.returncode
+                    else "exact"
+                    if p.stdout == data
+                    else "different"
+                )
+                check(status == row["libheif"], name, "layered HEIF", status)
+            yield dict(
+                case=name,
+                discard=d,
+                layers_read=count,
+                tlm_entries=36,
+                bytes=len(data),
+                sha256=sha256(data).hexdigest(),
+                openjpeg="exact",
+                single_layer="exact" if same else "preview",
+                libheif=status,
+            )
+
+
 if __name__ == "__main__":
     rows = list(compare())
     check(len(rows) == 84)
@@ -76,4 +127,5 @@ if __name__ == "__main__":
             expected = "decode 7/0" if row["case"] in {f"wave{i}-2" for i in (2, 3, 4, 5)} else "exact"
         check(row["libheif"] == expected, row)
     write(Path(sys.argv[1]), "levels", rows)
+    write(Path(sys.argv[1]), "layers", layers(rows))
     print("HTJ2K", len(rows), Counter(r["libheif"] for r in rows if r["libheif"]))
