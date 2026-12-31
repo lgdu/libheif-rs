@@ -105,6 +105,7 @@ def legacy(root, summary):
             require(sha256(prior).hexdigest() == entry["sha256"], "native controls changed")
             additions = {
                 "encoder::settings::storage_controls_do_not_create_codec_parameters",
+                "plugins::decoder::packet::tests::jpeg_still_checks_negotiated_layout_at_the_marker_boundary",
                 "sequence::uncv::tests::rejected_sample_does_not_advance_the_track_or_retain_scratch",
             }
             require(not set(names) & additions, "duplicate P24 test")

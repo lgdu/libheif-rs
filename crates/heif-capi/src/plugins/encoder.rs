@@ -377,6 +377,91 @@ impl Session {
         img.extra.duration = source.extra.duration;
         Ok(img)
     }
+    pub(crate) fn encode_avc(&self, image: &Image, save_profile: bool) -> Result<Vec<u8>, Error> {
+        let depth = image.plane(0).ok_or(BAD)?.2;
+        if self.table().format != 2
+            || self.query(image.colorspace, image.chroma)? != (image.colorspace, image.chroma)
+            || !matches!(depth, 8 | 10)
+        {
+            return Err(Failure::Conversion.into());
+        }
+        let parts = self.encode_parts(image, 1)?;
+        let (mut sps, mut pps) = (None, None);
+        let mut picture = Vec::new();
+        for unit in &parts {
+            // x264 supplies one bare NAL per callback. avc1 parameter
+            // sets belong only in avcC. Preserve picture-local SEI order.
+            let slot = match unit.first().ok_or(BAD)? & 31 {
+                7 => &mut sps,
+                8 => &mut pps,
+                _ => {
+                    picture.push(unit.as_slice());
+                    continue;
+                }
+            };
+            if slot
+                .replace(unit.as_slice())
+                .is_some_and(|old| old != unit.as_slice())
+            {
+                return Err(BAD);
+            }
+        }
+        let config = heif_core::avc::configuration(sps.ok_or(BAD)?, pps.ok_or(BAD)?, 4)
+            .map_err(Failure::from)?;
+        let packet = heif_core::avc::pack(&picture, 4).map_err(Failure::from)?;
+        let entry = heif_core::AvcEntry::parse(&config).map_err(Failure::from)?;
+        if i32::from(entry.chroma()) != image.chroma || i32::from(entry.bit_depth()) != depth {
+            return Err(BAD);
+        }
+        // The writer checks the IDR, SPS dimensions and aperture bounds.
+        heif_core::SingleImage::Avc {
+            config: &config,
+            packet: &packet,
+        }
+        .mux_avc_with_profile(
+            image.width,
+            image.height,
+            image.profiles.nclx.filter(|_| save_profile),
+        )
+        .map_err(|e| Failure::from(e).into())
+    }
+
+    fn codestream(&self, image: &Image) -> Result<Vec<u8>, Error> {
+        let mut parts = self.encode_parts(image, 1)?;
+        if parts.len() == 1 {
+            parts.pop().ok_or(BAD)
+        } else {
+            Ok(parts.concat())
+        }
+    }
+
+    pub(crate) fn encode_jpeg(&self, image: &Image, save_profile: bool) -> Result<Vec<u8>, Error> {
+        if self.table().format != 3
+            || self.query(image.colorspace, image.chroma)? != (image.colorspace, image.chroma)
+            || !matches!(image.chroma, 0 | 1)
+            || image.plane(0).ok_or(BAD)?.2 != 8
+        {
+            return Err(Failure::Conversion.into());
+        }
+        let packet = self.codestream(image)?;
+        super::decoder::packet::check_jpeg_still(
+            &packet,
+            (image.width, image.height),
+            image.chroma,
+        )?;
+        heif_core::SingleImage::Jpeg {
+            prefix: &[],
+            packet: &packet,
+        }
+        .mux_jpeg_with_profile(
+            image.width,
+            image.height,
+            image.chroma == 0,
+            image.profiles.nclx.filter(|_| save_profile),
+        )
+        .map_err(|e| Failure::from(e).into())
+    }
+
     pub(crate) fn encode_vvc(&self, image: &Image, save_profile: bool) -> Result<Vec<u8>, Error> {
         if self.table().format != 5
             || self.query(image.colorspace, image.chroma)? != (image.colorspace, image.chroma)
@@ -432,12 +517,7 @@ impl Session {
         }
         // JPEG 2000 and HTJ2K share a j2k1 item. Verify the plugin's
         // actual SIZ, COD and CAP rather than trusting its descriptor.
-        let mut parts = self.encode_parts(image, 1)?;
-        let packet = if parts.len() == 1 {
-            parts.pop().ok_or(BAD)?
-        } else {
-            parts.concat()
-        };
+        let packet = self.codestream(image)?;
         let stream = heif_core::jpeg2000::Codestream::parse(&packet).map_err(Failure::from)?;
         if (stream.width, stream.height) != (image.width, image.height)
             || i32::from(stream.depth) != depth

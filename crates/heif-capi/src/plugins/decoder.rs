@@ -495,6 +495,9 @@ pub(crate) fn render_frame(
         .unwrap_or(heif_pixels::ENCODE_COLOR);
     if !options.convert_hdr_to_8bit
         && options.profile.is_none()
+        // Unchanged YUV layout may still require a conversion to the
+        // default output profile, e.g. a JPEG item tagged BT.601.
+        && (img.colorspace != 0 || options.passthrough || color == heif_pixels::ENCODE_COLOR)
         && [99, img.colorspace].contains(&space)
         && [99, img.chroma].contains(&chroma)
     {
@@ -510,11 +513,7 @@ pub(crate) fn render_frame(
         let Some(coverage) = &mut mask else {
             return Ok(img);
         };
-        if options.background.is_none()
-            && (img.colorspace == 2
-                || (img.colorspace == 0
-                    && (options.passthrough || color == heif_pixels::ENCODE_COLOR)))
-        {
+        if options.background.is_none() && matches!(img.colorspace, 0 | 2) {
             borrow_rows(coverage, true)?;
             if img.take_coverage(coverage, budget)? {
                 img.premultiplied = prem;

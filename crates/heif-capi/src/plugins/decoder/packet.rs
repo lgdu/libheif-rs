@@ -93,14 +93,31 @@ fn jpeg_sof(data: &[u8]) -> Result<&[u8], Error> {
     }
 }
 
-pub(crate) fn jpeg_area(data: &[u8]) -> Result<u64, Error> {
-    let header = jpeg_sof(data)?.first_chunk::<7>().ok_or(BAD)?;
+fn jpeg_dimensions(header: &[u8]) -> Result<(u32, u32), Error> {
+    let header = header.first_chunk::<7>().ok_or(BAD)?;
     let height = u16::from_be_bytes([header[3], header[4]]);
     let width = u16::from_be_bytes([header[5], header[6]]);
     if width == 0 || height == 0 {
         return Err(Failure::Invalid.into());
     }
+    Ok((u32::from(width), u32::from(height)))
+}
+
+pub(crate) fn jpeg_area(data: &[u8]) -> Result<u64, Error> {
+    let (width, height) = jpeg_dimensions(jpeg_sof(data)?)?;
     Ok(u64::from(width) * u64::from(height))
+}
+
+/// An encoder must return a complete image in the negotiated layout.
+pub(crate) fn check_jpeg_still(data: &[u8], size: (u32, u32), chroma: i32) -> Result<(), Error> {
+    let header = jpeg_sof(data)?;
+    if !data.ends_with(&[0xff, 0xd9])
+        || jpeg_dimensions(header)? != size
+        || jpeg_layout(header) != Some((8, chroma))
+    {
+        return Err(BAD);
+    }
+    Ok(())
 }
 
 /// Metadata-only path. If jpgC ends in the middle of a marker, leave
@@ -109,6 +126,10 @@ pub(crate) fn jpeg_format(item: &heif_core::PrimaryItem<'_>) -> Option<(i32, i32
     let header = jpeg_sof(item.jpeg_config.unwrap_or_default())
         .or_else(|_| jpeg_sof(&item.data))
         .ok()?;
+    jpeg_layout(header)
+}
+
+fn jpeg_layout(header: &[u8]) -> Option<(i32, i32)> {
     let components = usize::from(*header.get(7)?);
     if header.len() != 8 + 3 * components {
         return None;
@@ -261,6 +282,29 @@ fn check_j2k(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn jpeg_still_checks_negotiated_layout_at_the_marker_boundary() {
+        // A quantization value may be FF followed by a byte in C0..CF.
+        // Do not interpret it as a SOF marker inside the DQT segment.
+        let mut jpeg = vec![0xff, 0xd8, 0xff, 0xdb, 0, 67, 0];
+        jpeg.extend([1; 62]);
+        jpeg.extend([0xff, 0xcb]);
+        jpeg.extend([
+            0xff, 0xc0, 0, 17, 8, 0, 48, 0, 64, 3, 1, 0x22, 0, 2, 0x11, 0, 3, 0x11, 0,
+        ]);
+        jpeg.extend([
+            0xff, 0xda, 0, 12, 3, 1, 0, 2, 0, 3, 0, 0, 63, 0, 0, 0xff, 0xd9,
+        ]);
+        assert!(check_jpeg_still(&jpeg, (64, 48), 1).is_ok());
+        assert!(check_jpeg_still(&jpeg, (48, 64), 1).is_err());
+        assert!(check_jpeg_still(&jpeg, (64, 48), 3).is_err());
+        for end in 0..jpeg.len() {
+            assert!(check_jpeg_still(&jpeg[..end], (64, 48), 1).is_err());
+        }
+        jpeg[75] = 12;
+        assert!(check_jpeg_still(&jpeg, (64, 48), 1).is_err());
+    }
 
     #[test]
     fn short_prefixes_include_config_and_charge_expansion() {

@@ -297,7 +297,7 @@ unsafe fn encode(
             }
             return Ok(());
         }
-        if matches!(encoder.format, 5 | 7 | 10) {
+        if matches!(encoder.format, 2 | 3 | 5 | 7 | 10) {
             if thumbnail.is_some() {
                 return Err(UNSUPPORTED);
             }
@@ -463,7 +463,7 @@ pub(crate) fn check_hevc_input(image: &Image, encoder: &Encoder) -> Result<(), E
     Ok(())
 }
 
-/// VVC and JPEG 2000 have their own configuration and framing. Reject
+/// Additional plugin formats use their own configuration and framing. Reject
 /// properties that cannot yet be preserved on this single-item path.
 fn encode_plugin_still(
     ctx: &mut Context,
@@ -486,6 +486,18 @@ fn encode_plugin_still(
         return Err(UNSUPPORTED);
     }
     ctx.limits.check_pixels(image.width, image.height)?;
+    // Encoder_JPEG::get_forced_output_nclx takes priority over the
+    // caller's target, both when converting pixels and signalling colr.
+    let profile = if encoder.format == 3 {
+        Some(Nclx {
+            primaries: 6,
+            transfer: 6,
+            matrix: 6,
+            full_range: true,
+        })
+    } else {
+        profile
+    };
     let prepared;
     let input = if image.plane(0).is_some_and(|p| p.2 == 16) {
         if profile.is_some_and(|p| Some(p) != image.profiles.nclx)
@@ -506,10 +518,12 @@ fn encode_plugin_still(
         &prepared
     };
     let save = options.no_nclx == 0;
-    let data = if encoder.format == 5 {
-        session.encode_vvc(input, save)?
-    } else {
-        session.encode_jpeg2000(input, save)?
+    let data = match encoder.format {
+        2 => session.encode_avc(input, save)?,
+        3 => session.encode_jpeg(input, save)?,
+        5 => session.encode_vvc(input, save)?,
+        7 | 10 => session.encode_jpeg2000(input, save)?,
+        _ => return Err(UNSUPPORTED),
     };
     ctx.install_single(data)
 }

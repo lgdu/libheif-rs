@@ -102,7 +102,7 @@ static void frame(heif_image *img, int timed) {
 }
 
 int main(int argc, char **argv) {
-    assert(argc == 3);
+    assert(argc == 3 || (argc == 4 && !strcmp(argv[3], "passthrough")));
     init(argv[1]);
     heif_context *ctx = heif_context_alloc();
     assert(ctx);
@@ -133,7 +133,14 @@ int main(int argc, char **argv) {
         heif_context_free(ctx);
         printf("projection %d\n",heif_image_handle_get_omaf_image_projection(h));
         heif_image *img = NULL;
-        OK(heif_decode_image(h,&img,heif_colorspace_undefined,heif_chroma_undefined,NULL));
+        heif_decoding_options *opts = NULL;
+        if (argc == 4) {
+            opts = heif_decoding_options_alloc();
+            assert(opts);
+            opts->output_image_nclx_profile_passthrough = 1;
+        }
+        OK(heif_decode_image(h,&img,heif_colorspace_undefined,heif_chroma_undefined,opts));
+        if (opts) heif_decoding_options_free(opts);
         heif_image_handle_release(h);
         frame(img,0);
     }

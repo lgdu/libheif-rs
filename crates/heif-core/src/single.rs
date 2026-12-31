@@ -138,6 +138,16 @@ impl<'a> SingleImage<'a> {
         height: u32,
         color: Nclx,
     ) -> Result<Vec<u8>, ItemError> {
+        self.mux_avc_with_profile(width, height, Some(color))
+    }
+
+    /// As [Self::mux_avc_cropped], optionally omitting the NCLX property.
+    pub fn mux_avc_with_profile(
+        self,
+        width: u32,
+        height: u32,
+        color: Option<Nclx>,
+    ) -> Result<Vec<u8>, ItemError> {
         let Self::Avc { config, .. } = self else {
             return Err(ItemError::Invalid("AVC item"));
         };
@@ -145,13 +155,7 @@ impl<'a> SingleImage<'a> {
         let (stored_w, stored_h) = entry.dimensions();
         let mut writer = self.with_pixel_aspect_ratio(1, 1);
         writer.aperture = Some((width, height));
-        writer.write(
-            stored_w,
-            stored_h,
-            entry.bit_depth(),
-            entry.chroma(),
-            Some(color),
-        )
+        writer.write(stored_w, stored_h, entry.bit_depth(), entry.chroma(), color)
     }
 
     /// Take dimensions, precision and sampling directly from SIZ.
@@ -177,16 +181,24 @@ impl<'a> SingleImage<'a> {
         mono: bool,
         color: Nclx,
     ) -> Result<Vec<u8>, ItemError> {
-        if !matches!(self, Self::Jpeg { .. }) || !color.full_range || !mono && color.matrix != 6 {
+        self.mux_jpeg_with_profile(width, height, mono, Some(color))
+    }
+
+    /// As [Self::mux_jpeg], optionally omitting the NCLX property.
+    pub fn mux_jpeg_with_profile(
+        self,
+        width: u32,
+        height: u32,
+        mono: bool,
+        color: Option<Nclx>,
+    ) -> Result<Vec<u8>, ItemError> {
+        if !matches!(self, Self::Jpeg { .. })
+            || color.is_some_and(|c| !c.full_range || !mono && c.matrix != 6)
+        {
             return Err(ItemError::Invalid("JPEG profile"));
         }
-        self.with_pixel_aspect_ratio(1, 1).write(
-            width,
-            height,
-            8,
-            if mono { 0 } else { 1 },
-            Some(color),
-        )
+        self.with_pixel_aspect_ratio(1, 1)
+            .write(width, height, 8, if mono { 0 } else { 1 }, color)
     }
 
     /// Write a complete file, cropping right and bottom padding if needed.

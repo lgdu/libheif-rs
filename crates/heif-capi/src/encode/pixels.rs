@@ -181,7 +181,9 @@ pub(crate) fn prepare(
         }
         (1, 10 | 11)
             if target == 1
-                && dst == ENCODE_COLOR
+                // JPEG forces BT.601 primaries and transfer. Its full-range
+                // matrix uses the same packed integer averages as 1/13/6.
+                && (dst == ENCODE_COLOR || (encoder.format == 3 && dst.matrix == 6 && dst.full_range))
                 && (options.color_conversion_options.only_preferred == 0
                     || options.color_conversion_options.down == 2) =>
         {
