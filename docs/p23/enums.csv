@@ -1,0 +1,153 @@
+path,v020,p214,candidate,non_exhaustive,patterns
+heif_avc::DecoderBackend,compiled,compiled,compiled,0,Auto | Dav1d | Libde265 | LibjpegTurbo | OpenJpeg | OpenH264 | Vvdec | Libaom | Ffmpeg
+heif_avc::Error,compiled,compiled,compiled,0,Container(_) | Pixels(_) | Unsupported(_) | Invalid(_) | BackendUnavailable(_) | Decode(_) | NoOutput | UnverifiedReconstruction | Encode
+heif_avc::Field,absent,absent,compiled,0,Top | Bottom
+heif_avc::FieldOrder,absent,absent,compiled,1,Progressive | TopFirst | BottomFirst
+heif_avc::Format,compiled,compiled,compiled,0,I400 | I400p10 | I400p12 | I420 | I420p10 | I420p12 | I422 | I422p10 | I422p12 | I444 | I444p10 | I444p12
+heif_avc::SequencePlays,compiled,compiled,compiled,0,Finite(_) | Infinite
+heif_avif::AlphaMode,compiled,compiled,compiled,0,Straight | Premultiplied
+heif_avif::AlphaPrecision,compiled,compiled,compiled,0,Preserve | Libheif
+heif_avif::Av1ParameterError,compiled,compiled,compiled,0,Unsupported | Invalid
+heif_avif::AvifTileTransforms,compiled,compiled,compiled,0,Apply | Stored
+heif_avif::Background,compiled,compiled,compiled,0,"Solid(_) | Checkerboard { primary: _, secondary: _, square_size: _ }"
+heif_avif::ChromaDownsampling,compiled,compiled,compiled,0,Nearest | Average | SharpYuv
+heif_avif::ChromaFilter,compiled,compiled,compiled,0,Nearest | Bilinear | Average
+heif_avif::ChromaUpsampling,compiled,compiled,compiled,0,Nearest | Bilinear
+heif_avif::CompositeImage,compiled,compiled,compiled,0,Rgb8(_) | Wide(_)
+heif_avif::CompositeMode,compiled,compiled,compiled,0,SourceOver | Libheif
+heif_avif::DecodeError,compiled,compiled,compiled,0,BackendUnavailable(_) | Backend(_) | Container(_) | Unsupported(_) | Invalid(_) | OutputTooSmall { required: _ } | Limit | Codec
+heif_avif::DecoderBackend,compiled,compiled,compiled,0,Auto | Dav1d | Libde265 | LibjpegTurbo | OpenJpeg | OpenH264 | Vvdec | Libaom | Ffmpeg
+heif_avif::DepthType,compiled,compiled,compiled,0,UniformInverseZ | UniformDisparity | UniformZ | NonuniformDisparity
+heif_avif::EncodeError,compiled,compiled,compiled,0,Invalid(_) | Limit | Codec | Packet | BackendUnavailable(_) | BackendFailed(_)
+heif_avif::EncodeMode,compiled,compiled,compiled,0,Lossy(_) | Lossless
+heif_avif::EncoderBackend,compiled,compiled,compiled,0,Aom | Rav1e | Svt
+heif_avif::Format,compiled,compiled,compiled,0,I400 | I400p10 | I400p12 | I420 | I420p10 | I420p12 | I422 | I422p10 | I422p12 | I444 | I444p10 | I444p12
+heif_avif::FragmentStatus,compiled,compiled,compiled,0,NeedMore | Ready | Finished
+heif_avif::GridTransform,compiled,compiled,compiled,0,"Rotate(_) | Mirror(_) | Crop { height: _, left: _, top: _, width: _ } | CleanAperture(_)"
+heif_avif::HdrPrimaries,compiled,compiled,compiled,0,Srgb | DisplayP3 | Bt2020
+heif_avif::HdrTransfer,compiled,compiled,compiled,0,Pq | Hlg
+heif_avif::IccIntent,absent,E0004,compiled,0,Perceptual | RelativeColorimetric | Saturation | AbsoluteColorimetric
+heif_avif::IsoBase,compiled,compiled,compiled,0,"Sdr { height: _, rgb: _, width: _ } | Hdr { image: _, source: _, transfer: _ }"
+heif_avif::IsoRendition,compiled,compiled,compiled,0,Base | Alternate
+heif_avif::IsoRgbaRendition,compiled,compiled,compiled,0,"Base { image: _, premultiplied: _ } | Alternate(_)"
+heif_avif::OmafProjection,compiled,compiled,compiled,0,Flat | Equirectangular | Cubemap | Reserved(_)
+heif_avif::PixelError,compiled,compiled,compiled,0,Limit | UnsupportedMatrix | Layout | OutputTooSmall { required: _ }
+heif_avif::PlayerTranscodeError,compiled,compiled,compiled,0,Container(_) | Decode(_) | Encode(_)
+heif_avif::SdrToneMap,compiled,compiled,compiled,0,Clip | Reinhard
+heif_avif::SequenceContentKind,compiled,compiled,compiled,0,Auto | ImageSequence | Video
+heif_avif::SequenceGop,compiled,compiled,compiled,0,IntraOnly | LowDelay | Unrestricted
+heif_avif::SequencePlays,compiled,compiled,compiled,0,Finite(_) | Infinite
+heif_avif::VisualHandler,compiled,compiled,compiled,0,Picture | Video
+heif_avif::WideFormat,compiled,compiled,compiled,0,RgbLe | RgbBe | RgbaLe | RgbaBe
+heif_core::AvifTrackKind,compiled,compiled,compiled,0,Picture | Alpha { master: _ } | Depth { master: _ }
+heif_core::ChromaLocation,absent,absent,compiled,0,Left | Center | TopLeft | Top | BottomLeft | Bottom
+heif_core::CttsVersion,compiled,compiled,compiled,0,V0 | V1
+heif_core::DecoderBackend,compiled,compiled,compiled,0,Auto | Dav1d | Libde265 | LibjpegTurbo | OpenJpeg | OpenH264 | Vvdec | Libaom | Ffmpeg
+heif_core::DecoderRun,compiled,compiled,compiled,0,Av1(_) | Vvc(_) | Avc(_) | Hevc(_) | Jpeg2000(_) | Jpeg(_) | Uncompressed(_)
+heif_core::DepthType,compiled,compiled,compiled,0,UniformInverseZ | UniformDisparity | UniformZ | NonuniformDisparity
+heif_core::DerivedItem,compiled,compiled,compiled,0,"Coded(_) | Identity { input: _, transforms: _ } | Grid { inputs: _, size: _, transforms: _ }"
+heif_core::FragmentStatus,compiled,compiled,compiled,0,NeedMore | Ready | Finished
+heif_core::GridTransform,compiled,compiled,compiled,0,"Rotate(_) | Mirror(_) | Crop { height: _, left: _, top: _, width: _ } | CleanAperture(_)"
+heif_core::IsoRendition,compiled,compiled,compiled,0,Base | Alternate
+heif_core::ItemError,compiled,compiled,compiled,0,Truncated | Invalid(_) | Missing(_) | Unsupported(_) | Limit
+heif_core::MaskCompression,compiled,compiled,compiled,0,None | Deflate
+heif_core::OmafProjection,compiled,compiled,compiled,0,Flat | Equirectangular | Cubemap | Reserved(_)
+heif_core::Orientation,compiled,compiled,compiled,0,Rotate(_) | Mirror(_)
+heif_core::OverlayItem,compiled,compiled,compiled,0,"Coded(_) | Derived(_) | Canvas { background: _, layers: _, size: _, transforms: _ }"
+heif_core::ParseError,compiled,compiled,compiled,0,Truncated | ExpectedFileType | InvalidSize | TooManyBrands
+heif_core::PrimaryImage,compiled,compiled,compiled,0,Coded(_) | Grid(_)
+heif_core::Region,compiled,compiled,compiled,0,"Point(_) | Rectangle { origin: _, size: _ } | Ellipse { center: _, radii: _ } | Polygon(_) | Polyline(_) | InlineMask { data: _, origin: _, size: _ } | ReferencedMask { item_id: _, origin: _, size: _ }"
+heif_core::SequenceCodec,compiled,compiled,compiled,0,Av1 | Hevc | Jpeg | Jpeg2000 | Avc | Vvc
+heif_core::SequenceConfig,compiled,compiled,compiled,0,"Uncompressed(_) | UncompressedSized(_, _, _) | Jpeg2000(_) | Jpeg2000Sized(_, _, _) | Jpeg(_) | JpegSized(_, _, _) | Avif(_) | Vvc(_) | VvcSized(_, _, _) | Avc(_) | AvcSized(_, _, _) | Heic(_) | AvifSized(_, _, _) | HeicSized(_, _, _)"
+heif_core::SequencePlays,compiled,compiled,compiled,0,Finite(_) | Infinite
+heif_core::SequenceTrackKind,compiled,compiled,compiled,0,Picture | Alpha { master: _ } | Depth { master: _ }
+heif_core::SingleImage,compiled,compiled,compiled,0,"Vvc { config: _, packet: _ } | Avc { config: _, packet: _ } | Jpeg2000 { header: _, packet: _ } | Jpeg { packet: _, prefix: _ } | Avif { config: _, packet: _ } | Heic { config: _, nals: _, padded_size: _, parameters: _ }"
+heif_core::TextCompression,compiled,compiled,compiled,0,None | Deflate | Zlib | Brotli
+heif_core::VisualEntry,compiled,compiled,compiled,0,Av1(_) | Vvc(_) | Avc(_) | Hevc(_) | Jpeg2000(_) | Jpeg(_) | Uncompressed(_)
+heif_core::VisualHandler,compiled,compiled,compiled,0,Picture | Video
+heif_core::VividLayout,compiled,compiled,compiled,0,MetadataOnly | MatchingCurve
+heif_core::avc::Field,absent,absent,compiled,0,Top | Bottom
+heif_core::jpeg2000::Property,compiled,compiled,compiled,0,"Channels(_) | Mapping(_) | Layers(_) | Palette { depths: _, entries: _ }"
+heif_core::uncompressed::ChromaEdge,compiled,compiled,compiled,0,Complete | FloorRows
+heif_core::uncompressed::Compression,compiled,compiled,compiled,0,Deflate | Zlib | Brotli
+heif_core::uncompressed::Interleave,compiled,compiled,compiled,0,Component | Pixel | Mixed | Row | TileComponent
+heif_core::uncompressed::SampleFormat,compiled,compiled,compiled,0,Unsigned | Float | Complex | Signed
+heif_core::uncompressed::Sampling,compiled,compiled,compiled,0,Full | Yuv422 | Yuv420 | Yuv411
+heif_core::uncompressed::Units,compiled,compiled,compiled,0,Image | Tile | Row | Pixel
+heif_core::uncompressed::boxes::BoxError,compiled,compiled,compiled,0,"UnsupportedVersion { kind: _, version: _ } | UnsupportedParameter(_) | InvalidParameter(_) | Item(_)"
+heif_core::uncompressed::boxes::Property,compiled,compiled,compiled,0,"Definitions(_) | Configuration(_) | ShortProfile(_) | Compression { codec: _, unit_type: _ } | Units(_) | ChromaLocation(_) | Polarization { angles: _, height: _, ids: _, width: _ } | BadPixels { applied: _, columns: _, ids: _, pixels: _, rows: _ } | NonUniformity { applied: _, gains: _, height: _, ids: _, offsets: _, width: _ }"
+heif_core::uncompressed::components::Channel,compiled,compiled,compiled,0,Plane(_) | Interleaved | Reference
+heif_heic::AlphaMode,compiled,compiled,compiled,0,Straight | Premultiplied
+heif_heic::AlphaPrecision,compiled,compiled,compiled,0,Preserve | Libheif
+heif_heic::Background,compiled,compiled,compiled,0,"Solid(_) | Checkerboard { primary: _, secondary: _, square_size: _ }"
+heif_heic::ChromaDownsampling,compiled,compiled,compiled,0,Nearest | Average | SharpYuv
+heif_heic::ChromaFilter,compiled,compiled,compiled,0,Nearest | Bilinear | Average
+heif_heic::ChromaUpsampling,compiled,compiled,compiled,0,Nearest | Bilinear
+heif_heic::CompositeImage,compiled,compiled,compiled,0,Rgb8(_) | Wide(_)
+heif_heic::CompositeMode,compiled,compiled,compiled,0,SourceOver | Libheif
+heif_heic::CttsVersion,compiled,compiled,compiled,0,V0 | V1
+heif_heic::DecodeError,compiled,compiled,compiled,0,BackendUnavailable(_) | Backend(_) | Container(_) | Unsupported(_) | Invalid(_) | OutputTooSmall { required: _ } | Limit | Codec
+heif_heic::DecoderBackend,compiled,compiled,compiled,0,Auto | Dav1d | Libde265 | LibjpegTurbo | OpenJpeg | OpenH264 | Vvdec | Libaom | Ffmpeg
+heif_heic::DepthType,compiled,compiled,compiled,0,UniformInverseZ | UniformDisparity | UniformZ | NonuniformDisparity
+heif_heic::EncodeError,compiled,compiled,compiled,0,Invalid(_) | UnsupportedBitDepth(_) | Limit | Codec | Packet | BackendUnavailable(_) | BackendFailed(_)
+heif_heic::EncodeMode,compiled,compiled,compiled,0,Lossy(_) | Lossless
+heif_heic::EncoderBackend,compiled,compiled,compiled,0,X265 | Kvazaar
+heif_heic::Format,compiled,compiled,compiled,0,I400 | I400p10 | I400p12 | I420 | I420p10 | I420p12 | I422 | I422p10 | I422p12 | I444 | I444p10 | I444p12
+heif_heic::FragmentStatus,compiled,compiled,compiled,0,NeedMore | Ready | Finished
+heif_heic::GridTransform,compiled,compiled,compiled,0,"Rotate(_) | Mirror(_) | Crop { height: _, left: _, top: _, width: _ } | CleanAperture(_)"
+heif_heic::HdrPrimaries,compiled,compiled,compiled,0,Srgb | DisplayP3 | Bt2020
+heif_heic::HdrTransfer,compiled,compiled,compiled,0,Pq | Hlg
+heif_heic::IccIntent,absent,E0004,compiled,0,Perceptual | RelativeColorimetric | Saturation | AbsoluteColorimetric
+heif_heic::IsoBase,compiled,compiled,compiled,0,"Sdr { height: _, rgb: _, width: _ } | Hdr { image: _, source: _, transfer: _ }"
+heif_heic::IsoRendition,compiled,compiled,compiled,0,Base | Alternate
+heif_heic::IsoRgbaRendition,compiled,compiled,compiled,0,"Base { image: _, premultiplied: _ } | Alternate(_)"
+heif_heic::OmafProjection,compiled,compiled,compiled,0,Flat | Equirectangular | Cubemap | Reserved(_)
+heif_heic::PixelError,compiled,compiled,compiled,0,Limit | UnsupportedMatrix | Layout | OutputTooSmall { required: _ }
+heif_heic::PlayerTranscodeError,compiled,compiled,compiled,0,Container(_) | Decode(_) | Encode(_)
+heif_heic::SdrToneMap,compiled,compiled,compiled,0,Clip | Reinhard
+heif_heic::SequenceContentKind,compiled,compiled,compiled,0,Auto | ImageSequence | Video
+heif_heic::SequenceGop,compiled,compiled,compiled,0,IntraOnly | LowDelay | Unrestricted
+heif_heic::SequencePlays,compiled,compiled,compiled,0,Finite(_) | Infinite
+heif_heic::VisualHandler,compiled,compiled,compiled,0,Picture | Video
+heif_heic::WideFormat,compiled,compiled,compiled,0,RgbLe | RgbBe | RgbaLe | RgbaBe
+heif_j2k::DecoderBackend,compiled,compiled,compiled,0,Auto | Dav1d | Libde265 | LibjpegTurbo | OpenJpeg | OpenH264 | Vvdec | Libaom | Ffmpeg
+heif_j2k::EncodeMode,compiled,compiled,compiled,0,Lossy(_) | Lossless
+heif_j2k::Encoder,compiled,compiled,compiled,0,OpenJpeg(_) | OpenJph(_)
+heif_j2k::Error,compiled,compiled,compiled,0,Container(_) | Pixels(_) | BackendUnavailable(_) | Decode(_) | UnverifiedReconstruction | Encode
+heif_j2k::Format,compiled,compiled,compiled,0,I400 | I400p10 | I400p12 | I420 | I420p10 | I420p12 | I422 | I422p10 | I422p12 | I444 | I444p10 | I444p12
+heif_j2k::IndexPolicy,absent,absent,compiled,0,Strict | Clamp
+heif_j2k::Progression,compiled,compiled,compiled,0,Lrcp | Rlcp | Rpcl | Pcrl | Cprl
+heif_j2k::SequencePlays,compiled,compiled,compiled,0,Finite(_) | Infinite
+heif_j2k::TileParts,compiled,compiled,compiled,0,None | Resolution | Component | Both
+heif_jpeg::CmykPolarity,absent,absent,compiled,0,RequireAdobe | Inverted | Coverage
+heif_jpeg::ColorModel,absent,absent,compiled,1,Grayscale | YCbCr | Cmyk { adobe: _ } | Ycck
+heif_jpeg::DecoderBackend,compiled,compiled,compiled,0,Auto | Dav1d | Libde265 | LibjpegTurbo | OpenJpeg | OpenH264 | Vvdec | Libaom | Ffmpeg
+heif_jpeg::Error,compiled,compiled,compiled,0,Container(_) | Pixels(_) | Unsupported(_) | Invalid(_) | Limit | BackendUnavailable(_) | Backend(_) | NoOutput
+heif_jpeg::Format,compiled,compiled,compiled,0,I400 | I400p10 | I400p12 | I420 | I420p10 | I420p12 | I422 | I422p10 | I422p12 | I444 | I444p10 | I444p12
+heif_jpeg::InkBlackPoint,absent,absent,compiled,0,Device | Neutral | None
+heif_jpeg::InkIntent,absent,absent,compiled,0,Perceptual | RelativeColorimetric | Saturation | AbsoluteColorimetric
+heif_jpeg::SequencePlays,compiled,compiled,compiled,0,Finite(_) | Infinite
+heif_pixels::AlphaMode,compiled,compiled,compiled,0,Straight | Premultiplied
+heif_pixels::AlphaPrecision,compiled,compiled,compiled,0,Preserve | Libheif
+heif_pixels::Background,compiled,compiled,compiled,0,"Solid(_) | Checkerboard { primary: _, secondary: _, square_size: _ }"
+heif_pixels::ChromaDownsampling,compiled,compiled,compiled,0,Nearest | Average | SharpYuv
+heif_pixels::ChromaFilter,compiled,compiled,compiled,0,Nearest | Bilinear | Average
+heif_pixels::ChromaUpsampling,compiled,compiled,compiled,0,Nearest | Bilinear
+heif_pixels::ColorConversionError,compiled,compiled,compiled,0,Pixels(_) | MonochromeTarget | Upsampling | Downsampling
+heif_pixels::ColorLayout,compiled,compiled,compiled,0,Monochrome | Ycbcr420 | Ycbcr422 | Ycbcr444 | PlanarRgb | RgbLe | RgbBe
+heif_pixels::CompositeImage,compiled,compiled,compiled,0,Rgb8(_) | Wide(_)
+heif_pixels::CompositeMode,compiled,compiled,compiled,0,SourceOver | Libheif
+heif_pixels::EncodeMode,compiled,compiled,compiled,0,Lossy(_) | Lossless
+heif_pixels::Format,compiled,compiled,compiled,0,I400 | I400p10 | I400p12 | I420 | I420p10 | I420p12 | I422 | I422p10 | I422p12 | I444 | I444p10 | I444p12
+heif_pixels::PixelError,compiled,compiled,compiled,0,Limit | UnsupportedMatrix | Layout | OutputTooSmall { required: _ }
+heif_pixels::SequenceContentKind,compiled,compiled,compiled,0,Auto | ImageSequence | Video
+heif_pixels::SequenceGop,compiled,compiled,compiled,0,IntraOnly | LowDelay | Unrestricted
+heif_pixels::WideFormat,compiled,compiled,compiled,0,RgbLe | RgbBe | RgbaLe | RgbaBe
+heif_sequence::DecodeError,compiled,compiled,compiled,0,Invalid(_) | Container(_) | Pixels(_) | Jpeg(_) | JpegDisabled | Avc(_) | AvcDisabled | Vvc(_) | VvcDisabled | Jpeg2000(_) | Jpeg2000Disabled | Av1(_) | Hevc(_)
+heif_vvc::DecoderBackend,compiled,compiled,compiled,0,Auto | Dav1d | Libde265 | LibjpegTurbo | OpenJpeg | OpenH264 | Vvdec | Libaom | Ffmpeg
+heif_vvc::EncoderBackend,compiled,compiled,compiled,0,Vvenc | Uvg266
+heif_vvc::Error,compiled,compiled,compiled,0,Container(_) | Pixels(_) | Unsupported(_) | Invalid(_) | BackendUnavailable(_) | Decode(_) | NoOutput | EncoderUnavailable(_) | EncoderBusy | Encode
+heif_vvc::Format,compiled,compiled,compiled,0,I400 | I400p10 | I400p12 | I420 | I420p10 | I420p12 | I422 | I422p10 | I422p12 | I444 | I444p10 | I444p12
+heif_vvc::Gop,compiled,compiled,compiled,0,Intra | LowDelay | Unrestricted
+heif_vvc::LosslessEffect,compiled,compiled,compiled,0,NotRequested | IgnoredByVvenc | ForwardedToUvg266
+heif_vvc::SequencePlays,compiled,compiled,compiled,0,Finite(_) | Infinite

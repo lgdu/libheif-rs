@@ -15,12 +15,50 @@ def require(value, reason):
         raise ValueError(reason)
 
 
-def enums(root):
+def walk_public(root, kind, register):
     docs = {p.stem: json.loads(p.read_bytes()) for p in (root / "target/doc").glob("heif*.json")}
     require(
         len(docs) == 11 and {doc["format_version"] for doc in docs.values()} == {37},
         "expected all Rust 1.85 rustdoc JSON files",
     )
+
+    def walk(prefix, doc, module):
+        index = doc["index"]
+        for key in module["items"]:
+            item = index[str(key)]
+            if item["visibility"] != "public":
+                continue
+            name = item["name"]
+            glob = False
+            if "use" in item["inner"]:
+                use = item["inner"]["use"]
+                name = use["name"]
+                glob = use["is_glob"]
+                target = str(use["id"])
+                if target not in index:
+                    other = doc["paths"].get(target, {})
+                    if other.get("kind") == kind:
+                        crate, *_, typ = other["path"]
+                        owner = docs[crate]
+                        [original] = [
+                            v
+                            for v in owner["index"].values()
+                            if v["crate_id"] == 0 and v["name"] == typ and kind in v["inner"]
+                        ]
+                        register(prefix + "::" + name, owner, original)
+                    continue
+                item = index[target]
+            path = prefix if glob else prefix + "::" + name
+            if "module" in item["inner"]:
+                walk(path, doc, item["inner"]["module"])
+            elif kind in item["inner"]:
+                register(path, doc, item)
+
+    for name, doc in docs.items():
+        walk(name, doc, doc["index"][str(doc["root"])]["inner"]["module"])
+
+
+def enums(root):
     out = {}
 
     def register(path, doc, item):
@@ -47,44 +85,11 @@ def enums(root):
         require(path not in out and variants, f"ambiguous enum {path}")
         out[path] = (tuple(variants), "#[non_exhaustive]" in item["attrs"])
 
-    def walk(prefix, doc, module):
-        index = doc["index"]
-        for key in module["items"]:
-            item = index[str(key)]
-            if item["visibility"] != "public":
-                continue
-            name = item["name"]
-            glob = False
-            if "use" in item["inner"]:
-                use = item["inner"]["use"]
-                name = use["name"]
-                glob = use["is_glob"]
-                target = str(use["id"])
-                if target not in index:
-                    other = doc["paths"].get(target, {})
-                    if other.get("kind") == "enum":
-                        crate, *_, typ = other["path"]
-                        owner = docs[crate]
-                        [original] = [
-                            v
-                            for v in owner["index"].values()
-                            if v["crate_id"] == 0 and v["name"] == typ and "enum" in v["inner"]
-                        ]
-                        register(prefix + "::" + name, owner, original)
-                    continue
-                item = index[target]
-            path = prefix if glob else prefix + "::" + name
-            if "module" in item["inner"]:
-                walk(path, doc, item["inner"]["module"])
-            elif "enum" in item["inner"]:
-                register(path, doc, item)
-
-    for name, doc in docs.items():
-        walk(name, doc, doc["index"][str(doc["root"])]["inner"]["module"])
+    walk_public(root, "enum", register)
     return out
 
 
-def compile_client(root, source, label, missing=()):
+def compile_errors(root, source, label):
     metadata = [json.loads(line) for line in (root / "metadata.jsonl").read_text().splitlines()]
     args = [
         "rustc",
@@ -105,13 +110,21 @@ def compile_client(root, source, label, missing=()):
             args += ["--extern", name + "=" + file]
     result = subprocess.run(args, input=source, capture_output=True, text=True, timeout=90)
     if result.returncode == 0:
-        require(not missing, "expected a source migration")
-        return
+        return []
     errors = [
         x for x in map(json.loads, result.stderr.splitlines()) if x["level"] == "error" and x.get("code")
     ]
-    if not missing or not errors or any(x["code"]["code"] != "E0004" for x in errors):
-        raise ValueError(result.stderr[:1100])
+    require(errors, result.stderr[:1100])
+    return errors
+
+
+def compile_client(root, source, label, missing=()):
+    errors = compile_errors(root, source, label)
+    if not errors:
+        require(not missing, "expected a source migration")
+        return
+    if not missing or any(x["code"]["code"] != "E0004" for x in errors):
+        raise ValueError(str(errors[0]["message"]))
     found = [s["line_start"] for e in errors for s in e["spans"] if s["is_primary"]]
     require(
         sorted(found) == sorted(missing) and all("AbsoluteColorimetric" in e["message"] for e in errors),
