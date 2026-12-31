@@ -7,7 +7,9 @@ use crate::{
 };
 use std::borrow::Cow;
 mod layers;
+mod temporal;
 pub use layers::{LayerIndex, index_layers};
+pub use temporal::temporal_layers;
 
 const PACKET_LIMIT: usize = 256 << 20;
 
@@ -20,6 +22,7 @@ struct Headers {
     required_layers: u8,
     frame_layers: u8,
     pictures: usize,
+    selected_idc: Option<u16>,
 }
 
 fn dimensions(payload: &[u8], point: u8, headers: &mut Headers) -> Result<Option<(u8, bool)>> {
@@ -54,6 +57,7 @@ fn dimensions(payload: &[u8], point: u8, headers: &mut Headers) -> Result<Option
         for index in 0..points {
             let idc = bits.read(12)?;
             if index == u32::from(point) {
+                headers.selected_idc = Some(idc as u16);
                 // An operating point promises its highest spatial layer.
                 // Lower layers alone cannot stand in for that picture.
                 let mask = (idc >> 8) as u8;

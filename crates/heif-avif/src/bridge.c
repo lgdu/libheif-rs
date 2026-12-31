@@ -367,3 +367,58 @@ int heif_rs_sequence_receive(Dav1dContext *ctx, int64_t index, int restart, int 
     dav1d_picture_unref(&picture);
     return status;
 }
+
+// An explicitly indexed temporal item has exactly one displayed image
+// per admitted temporal unit. Keep reference pictures in dav1d and pass
+// just the requested frame to Rust. Validate and drain the whole packet
+// before publishing success, including pictures after the requested one.
+int heif_rs_temporal_frame(const uint8_t *bytes, size_t size, int threads, unsigned limit,
+                           uint8_t op, const uint8_t *tids, size_t count, size_t target,
+                           void (*visit)(void *, const Frame *), void *state) {
+    Dav1dSequenceHeader seq;
+    if (dav1d_parse_sequence_header(&seq, bytes, size) < 0 ||
+        op >= seq.num_operating_points || target >= count) return 2;
+    Dav1dSettings settings;
+    dav1d_default_settings(&settings);
+    settings.n_threads = threads;
+    settings.max_frame_delay = 1;
+    settings.operating_point = op;
+    settings.all_layers = 0;
+    settings.frame_size_limit = limit;
+    Dav1dContext *ctx = NULL;
+    if (dav1d_open(&ctx, &settings) < 0) return -1;
+    Dav1dData data = {0};
+    int status = dav1d_data_wrap(&data, bytes, size, borrowed, NULL);
+    if (status < 0) goto close;
+    status = dav1d_send_data(ctx, &data);
+    if (status < 0) {
+        dav1d_data_unref(&data);
+        goto close;
+    }
+    for (size_t i = 0; ; ++i) {
+        Dav1dPicture picture = {0};
+        status = receive(ctx, &picture, 1);
+        if (status == DAV1D_ERR(EAGAIN)) {
+            status = i == count ? 0 : 1;
+            break;
+        }
+        if (status < 0) break;
+        const int layout = picture_layout(&picture);
+        const Dav1dFrameHeader *header = picture.frame_hdr;
+        if (i >= count || !layout || header->spatial_id != 0 ||
+            header->temporal_id != tids[i] || !header->show_frame || header->show_existing_frame ||
+            (!i && header->frame_type != DAV1D_FRAME_TYPE_KEY) ||
+            picture.p.w != seq.max_width || picture.p.h != seq.max_height ||
+            op >= picture.seq_hdr->num_operating_points ||
+            picture.seq_hdr->operating_points[op].idc != seq.operating_points[op].idc) {
+            status = 1;
+        } else if (i == target) {
+            visit_picture(&picture, layout, visit, state);
+        }
+        dav1d_picture_unref(&picture);
+        if (status) break;
+    }
+close:
+    dav1d_close(&ctx);
+    return status;
+}

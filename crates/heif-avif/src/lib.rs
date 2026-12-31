@@ -270,6 +270,104 @@ pub fn decode_item_planar_at_operating_point(
     Ok(with_coded(item, threads, None, |picture| picture.render(true))??.into_planar())
 }
 
+/// One presentation selected from an explicitly temporal AV1 item.
+pub struct TemporalFrame {
+    /// Decoded native planes for the requested frame.
+    pub image: PlanarImage,
+    /// Temporal layer in the unfiltered sequence.
+    pub temporal_id: u8,
+    /// Total visible pictures at this operating point.
+    pub frame_count: usize,
+}
+
+/// Read a zero-based displayed frame within an operating point. This explicit
+/// entry point handles one opaque, untransformed AV1 item with one spatial
+/// layer and one visible frame per temporal unit. A movie track should use
+/// the sequence decoder instead. Ordinary still decoders remain strict.
+///
+/// The operating point must agree with any a1op property. 'max_frames'
+/// bounds all coded temporal units, including those skipped by the point.
+/// The decoder checks the entire packet before returning the chosen frame.
+pub fn decode_item_temporal_frame(
+    data: &[u8],
+    id: u32,
+    point: u8,
+    frame: usize,
+    threads: u32,
+    max_frames: usize,
+) -> Result<TemporalFrame, DecodeError> {
+    with_temporal(
+        data,
+        id,
+        Some(point),
+        frame,
+        threads,
+        max_frames,
+        |p, temporal_id, frame_count| {
+            Ok(TemporalFrame {
+                image: p.render(true)?.into_planar(),
+                temporal_id,
+                frame_count,
+            })
+        },
+    )?
+}
+
+/// Synchronous C-compatibility preview. Only accept explicitly signalled
+/// operating points, and validate all later temporal units before success.
+#[doc(hidden)]
+pub fn with_item_temporal_preview<T>(
+    data: &[u8],
+    id: u32,
+    threads: u32,
+    max_frames: usize,
+    consume: impl FnOnce(PlaneView<'_>) -> T,
+) -> Result<T, DecodeError> {
+    with_temporal(data, id, None, 0, threads, max_frames, |p, _, _| {
+        consume(p.view())
+    })
+}
+
+fn with_temporal<T>(
+    data: &[u8],
+    id: u32,
+    point: Option<u8>,
+    frame: usize,
+    threads: u32,
+    max_frames: usize,
+    consume: impl FnOnce(native::Planes<'_>, u8, usize) -> T,
+) -> Result<T, DecodeError> {
+    if point.is_some_and(|p| p > 31) || frame >= max_frames {
+        return Err(DecodeError::Invalid("AV1 temporal selection"));
+    }
+    let rgba::OpaqueImage::Coded(mut item) = rgba::opaque_image(data, Some(id), threads)? else {
+        return Err(DecodeError::Unsupported("derived AV1 temporal item"));
+    };
+    let point = point
+        .or(item.av1_operating_point)
+        .ok_or(DecodeError::Unsupported("AV1 picture layout"))?;
+    if item.av1_operating_point.is_some_and(|op| op != point)
+        || item.av1_spatial_layer.is_some_and(|id| id != 0)
+    {
+        return Err(DecodeError::Invalid("conflicting AV1 layer"));
+    }
+    item.av1_operating_point = Some(point);
+    with_packet(&item, DecoderBackend::Dav1d, |packet, item, expected| {
+        let tids =
+            heif_core::av1::temporal_layers(packet, point, max_frames).map_err(|e| match e {
+                ItemError::Limit => DecodeError::Limit,
+                ItemError::Unsupported(reason) => DecodeError::Unsupported(reason),
+                other => DecodeError::Container(other),
+            })?;
+        let &temporal_id = tids
+            .get(frame)
+            .ok_or(DecodeError::Invalid("AV1 temporal frame"))?;
+        native::decode_temporal(packet, item, expected, threads, &tids, frame, |p| {
+            consume(p, temporal_id, tids.len())
+        })
+    })
+}
+
 /// Decode an individual coded item's indexed AV1 prefix through one spatial
 /// layer. For a grid or transparent image, address each coded tile or alpha
 /// item separately. No alpha composition or canvas transform is applied.

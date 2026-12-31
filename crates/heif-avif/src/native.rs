@@ -33,6 +33,18 @@ struct Frame {
 
 unsafe extern "C" {
     fn heif_rs_still_422p12(bytes: *const u8, size: usize, width: u32, height: u32) -> c_int;
+    fn heif_rs_temporal_frame(
+        bytes: *const u8,
+        size: usize,
+        threads: c_int,
+        limit: u32,
+        op: u8,
+        tids: *const u8,
+        count: usize,
+        target: usize,
+        visit: unsafe extern "C" fn(*mut c_void, *const Frame),
+        state: *mut c_void,
+    ) -> c_int;
     fn heif_rs_frame(
         bytes: *const u8,
         size: usize,
@@ -150,6 +162,51 @@ where
     if profiling {
         crate::stages::codec(stage);
     }
+    finish(state.result, status)
+}
+
+pub(super) fn decode_temporal<F, T>(
+    packet: &[u8],
+    item: &PrimaryItem<'_>,
+    expected: Av1Config,
+    threads: u32,
+    tids: &[u8],
+    target: usize,
+    consume: F,
+) -> Result<T, DecodeError>
+where
+    F: FnOnce(Planes<'_>) -> T,
+{
+    let mut state = Request::<F, T> {
+        width: item.width,
+        height: item.height,
+        color: item.color,
+        expected,
+        consume: Some(consume),
+        result: Ok(Err(DecodeError::Codec)),
+    };
+    let limit = item
+        .width
+        .checked_mul(item.height)
+        .filter(|&n| (1..=MAX_PIXELS).contains(&n))
+        .ok_or(DecodeError::Limit)?;
+    // SAFETY: both slices and the request live through the synchronous
+    // decode and drain. C invokes the callback at most once, then closes
+    // the context and all borrowed packet references before returning.
+    let status = unsafe {
+        heif_rs_temporal_frame(
+            packet.as_ptr(),
+            packet.len(),
+            threads as c_int,
+            limit,
+            item.av1_operating_point.unwrap_or(0),
+            tids.as_ptr(),
+            tids.len(),
+            target,
+            visit::<F, T>,
+            std::ptr::from_mut(&mut state).cast(),
+        )
+    };
     finish(state.result, status)
 }
 

@@ -122,14 +122,34 @@ pub(crate) fn planes(
     };
     match info.codec {
         Codec::Plugin(_) => Err(Failure::UnsupportedFeature),
-        Codec::Av1 => heif_avif::with_item_planes_observed(
+        Codec::Av1 => match heif_avif::with_item_planes_observed(
             data,
             info.id,
             threads,
             options.plane_options(),
             &progress,
             render,
-        )?,
+        ) {
+            // libheif exposes the first presentation for temporal AV1 items.
+            // Never substitute a preview on an invalid point, a codec error
+            // or a missing auxiliary image. Strict stills require one output.
+            Err(heif_avif::DecodeError::Unsupported("AV1 picture layout"))
+                if info.coded && !info.alpha && !options.strict && !options.has_callbacks() =>
+            {
+                let limit = options
+                    .budget
+                    .as_ref()
+                    .map_or(0, |b| b.snapshot().max_sequence_frames);
+                let frames = match limit {
+                    0 => 1_000_000,
+                    n => n.min(1_000_000) as usize,
+                };
+                heif_avif::with_item_temporal_preview(data, info.id, threads, frames, |view| {
+                    render(view, None, false)
+                })?
+            }
+            result => result?,
+        },
         Codec::Hevc => heif_heic::with_item_planes_observed(
             data,
             info.id,

@@ -14,3 +14,7 @@ python3 "$src/edits.py"
 python3 "$src/compact.py"
 python3 "$src/masks.py"
 python3 "$src/diagnostics.py"
+cc -std=c11 -Wall -Wextra -Werror -O2 "$src/temporal.c" \
+    $(pkg-config --cflags --libs aom dav1d) -o "$run/temporal"
+rustc --edition=2024 "${args[@]}" "$src/temporal.rs" -o "$run/temporal-rs"
+python3 "$src/temporal.py"
