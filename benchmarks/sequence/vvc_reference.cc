@@ -5,6 +5,12 @@
 #include <libheif/heif.h>
 #include <libheif/heif_sequences.h>
 
+#ifdef P24_PLUGINS
+#include <cstdlib>
+#include <dlfcn.h>
+#include <filesystem>
+#endif
+
 #include <algorithm>
 #include <array>
 #include <charconv>
@@ -264,6 +270,21 @@ void describe() {
 
 int main(int argc, char** argv) try {
   check(heif_init(nullptr));
+#ifdef P24_PLUGINS
+  Dl_info info{};
+  const auto provider = std::getenv("P24_EXPECT_LIBRARY");
+  if (!provider || !dladdr(reinterpret_cast<void*>(heif_context_alloc), &info) ||
+      !std::filesystem::equivalent(info.dli_fname, provider))
+    throw std::runtime_error("unexpected VVC provider");
+  if (std::getenv("P24_MODULES")) {
+    for (auto file : {"./decoder_vvdec.so", "./decoder_ffmpeg.so",
+                      "./encoder_vvenc.so", "./encoder_uvg266.so"}) {
+      const heif_plugin_info* plugin = nullptr;
+      check(heif_load_plugin(file, &plugin));
+      if (!plugin) throw std::runtime_error(file);
+    }
+  }
+#endif
   auto ctx = hold(heif_context_alloc(), heif_context_free);
   if (argc == 1)
     describe();

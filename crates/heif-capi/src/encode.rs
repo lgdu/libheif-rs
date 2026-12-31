@@ -297,13 +297,13 @@ unsafe fn encode(
             }
             return Ok(());
         }
-        if matches!(encoder.format, 7 | 10) {
+        if matches!(encoder.format, 5 | 7 | 10) {
             if thumbnail.is_some() {
                 return Err(UNSUPPORTED);
             }
             // SAFETY: the profile, when present, is readable during encoding.
             let profile = unsafe { output_profile(&options) };
-            let handle = encode_j2k(ctx, image, encoder, &options, profile)?;
+            let handle = encode_plugin_still(ctx, image, encoder, &options, profile)?;
             if !out.is_null() {
                 // SAFETY: transfer only a complete, validated image.
                 unsafe { out.write(crate::ffi::owned(handle)) }
@@ -463,9 +463,9 @@ pub(crate) fn check_hevc_input(image: &Image, encoder: &Encoder) -> Result<(), E
     Ok(())
 }
 
-/// JPEG 2000 uses a j2kH property instead of the AV1/HEVC collection
-/// layout. Do not silently drop optional properties on this single-item path.
-fn encode_j2k(
+/// VVC and JPEG 2000 have their own configuration and framing. Reject
+/// properties that cannot yet be preserved on this single-item path.
+fn encode_plugin_still(
     ctx: &mut Context,
     image: &Image,
     encoder: &Encoder,
@@ -505,7 +505,13 @@ fn encode_j2k(
         prepared = crate::plugins::Session::prepare_image(color, false, image, profile.is_some())?;
         &prepared
     };
-    ctx.install_single(session.encode_jpeg2000(input, options.no_nclx == 0)?)
+    let save = options.no_nclx == 0;
+    let data = if encoder.format == 5 {
+        session.encode_vvc(input, save)?
+    } else {
+        session.encode_jpeg2000(input, save)?
+    };
+    ctx.install_single(data)
 }
 
 fn packets(

@@ -158,6 +158,28 @@ pub(super) fn still_packet<'a>(
 ) -> Result<Cow<'a, [u8]>, Error> {
     let size = (item.width, item.height);
     match &item.kind {
+        b"vvc1" => {
+            let cfg = heif_core::VvcEntry::parse(item.vvc_config.ok_or(Failure::Invalid)?)
+                .map_err(Failure::from)?;
+            let (w, h) = cfg.coded_dimensions();
+            check_area(u64::from(w) * u64::from(h), size, limits)?;
+            // A single vvc1 item needs one independent access unit. This
+            // also validates every NAL length and forbids parameter set
+            // substitution before handing bytes to either plugin.
+            if cfg.dimensions() != size {
+                return Err(Failure::ImageSize.into());
+            }
+            if !cfg.is_irap(&item.data).map_err(Failure::from)? {
+                return Err(Failure::Invalid.into());
+            }
+            frame_packet(
+                cfg.config_nals(),
+                &[],
+                &item.data,
+                cfg.nal_length_size,
+                limits,
+            )
+        }
         b"avc1" => {
             let (cfg, idr) =
                 heif_core::AvcEntry::parse_picture(item.avc_config.ok_or(BAD)?, &item.data, size)

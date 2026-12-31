@@ -154,6 +154,7 @@ jobs:
             target/conditional/p216/codecs.csv
             target/conditional/p223/*.csv
             target/conditional/p233/*.csv
+            target/conditional/p24/*.csv
       - name: Check every synthetic input against the public plane manifest
         env:
           VVC_VECTOR_DIR: target/conditional/p224/vectors

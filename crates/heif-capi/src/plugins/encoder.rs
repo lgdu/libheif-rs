@@ -377,6 +377,44 @@ impl Session {
         img.extra.duration = source.extra.duration;
         Ok(img)
     }
+    pub(crate) fn encode_vvc(&self, image: &Image, save_profile: bool) -> Result<Vec<u8>, Error> {
+        if self.table().format != 5
+            || self.query(image.colorspace, image.chroma)? != (image.colorspace, image.chroma)
+            || !matches!(image.plane(0).ok_or(BAD)?.2, 8 | 10 | 12)
+        {
+            return Err(Failure::Conversion.into());
+        }
+        let parts = self.encode_parts(image, 1)?;
+        let mut config = Vec::new();
+        let mut picture = Vec::new();
+        for unit in &parts {
+            // VVC stores the type in the high five bits of byte 1. OPI,
+            // DCI, VPS, SPS and PPS go into vvcC. Keep picture-local APS
+            // and SEI in decoding order alongside the slices.
+            if matches!(unit.get(1).ok_or(BAD)? >> 3, 12..=16) {
+                config.push(unit.as_slice());
+            } else {
+                picture.push(unit.as_slice());
+            }
+        }
+        let config = heif_core::vvc::configuration(&config, 4).map_err(Failure::from)?;
+        let packet = heif_core::vvc::pack(&picture, 4).map_err(Failure::from)?;
+        let entry = heif_core::VvcEntry::parse(&config).map_err(Failure::from)?;
+        if i32::from(entry.chroma()) != image.chroma {
+            return Err(Failure::Conversion.into());
+        }
+        heif_core::SingleImage::Vvc {
+            config: &config,
+            packet: &packet,
+        }
+        .mux_vvc_with_profile(
+            image.width,
+            image.height,
+            image.profiles.nclx.filter(|_| save_profile),
+        )
+        .map_err(|e| Failure::from(e).into())
+    }
+
     pub(crate) fn encode_jpeg2000(
         &self,
         image: &Image,

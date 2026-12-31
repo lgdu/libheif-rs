@@ -94,6 +94,17 @@ impl<'a> SingleImage<'a> {
         height: u32,
         color: Nclx,
     ) -> Result<Vec<u8>, ItemError> {
+        self.mux_vvc_with_profile(width, height, Some(color))
+    }
+
+    /// Keep SPS storage geometry, with an optional NCLX property. A
+    /// smaller visible rectangle is represented by a clean aperture.
+    pub fn mux_vvc_with_profile(
+        self,
+        width: u32,
+        height: u32,
+        color: Option<Nclx>,
+    ) -> Result<Vec<u8>, ItemError> {
         let Self::Vvc { config, .. } = self else {
             return Err(ItemError::Invalid("VVC item"));
         };
@@ -101,13 +112,7 @@ impl<'a> SingleImage<'a> {
         let (stored_w, stored_h) = entry.dimensions();
         let mut writer = self.with_pixel_aspect_ratio(1, 1);
         writer.aperture = Some((width, height));
-        writer.write(
-            stored_w,
-            stored_h,
-            entry.bit_depth(),
-            entry.chroma(),
-            Some(color),
-        )
+        writer.write(stored_w, stored_h, entry.bit_depth(), entry.chroma(), color)
     }
 
     /// Write an AVC IDR picture with a matching display size and NCLX profile.

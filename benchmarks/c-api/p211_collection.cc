@@ -51,7 +51,7 @@ void write_pair(const char* path, int primary) {
     ctx.write_to_file(path);
 }
 
-std::vector<heif::ImageHandle> retain(const char* path, int primary) {
+std::vector<heif::ImageHandle> retain(const char* path, int primary, bool can_rewrite) {
     heif::Context ctx;
     ctx.read_from_file(path);
     const auto ids = ctx.get_list_of_top_level_image_IDs();
@@ -70,13 +70,19 @@ std::vector<heif::ImageHandle> retain(const char* path, int primary) {
         ctx.write(reject);
         assert(false && "write error was swallowed");
     } catch (const heif::Error& e) {
-        assert(e.get_code() == heif_error_Unsupported_feature && !reject.calls);
+        if (can_rewrite) {
+            assert(e.get_code() == heif_error_Encoding_error && reject.calls == 1);
+            assert(e.get_message() == "deliberate write error");
+        } else {
+            assert(e.get_code() == heif_error_Unsupported_feature && !reject.calls);
+        }
+        assert(selected.get_width() == (primary ? 96 : 64));
     }
     return handles;
 }
 
-void read_pair(const char* path, int primary) {
-    auto handles = retain(path, primary);
+void read_pair(const char* path, int primary, bool can_rewrite) {
+    auto handles = retain(path, primary, can_rewrite);
     for (int i : {1, 0}) {
         auto& h = handles.at(i);
         assert(h.get_width() == (i ? 96 : 64) && h.get_height() == 64);
@@ -101,7 +107,11 @@ int main(int argc, char** argv) {
     try {
         int primary = std::stoi(argv[4]);
         if (std::string(argv[2]) == "write") write_pair(argv[3], primary);
-        else read_pair(argv[3], primary);
+        else {
+            const std::string mode(argv[2]);
+            assert(mode == "read-upstream" || mode == "read-rust");
+            read_pair(argv[3], primary, mode == "read-rust");
+        }
     } catch (const heif::Error& err) {
         fprintf(stderr, "%d/%d %s\n", err.get_code(), err.get_subcode(), err.get_message().c_str());
         return 2;

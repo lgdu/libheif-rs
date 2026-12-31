@@ -351,7 +351,11 @@ impl<'a> ImageIndex<'a> {
     /// aperture payload and [super::grid_crop] for its pixel rectangle.
     pub fn coded_transforms(&self, id: u32) -> Result<(Vec<Orientation>, usize)> {
         let item = self.item(id).ok_or(Error::Missing("coded image"))?;
-        if item.protected || !matches!(&item.kind, b"hvc1" | b"av01" | b"avc1" | b"jpeg" | b"j2k1")
+        if item.protected
+            || !matches!(
+                &item.kind,
+                b"hvc1" | b"av01" | b"avc1" | b"vvc1" | b"jpeg" | b"j2k1"
+            )
         {
             return Err(Error::Unsupported("coded orientation"));
         }

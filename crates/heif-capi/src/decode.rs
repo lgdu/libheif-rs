@@ -106,6 +106,7 @@ impl Info {
             Codec::Hevc => "libde265",
             Codec::Plugin(2) => "openh264",
             Codec::Plugin(3) => "jpeg",
+            Codec::Plugin(5) => "vvdec",
             Codec::Plugin(_) => "openjpeg",
         }
     }
@@ -247,6 +248,18 @@ fn coded_format(item: &PrimaryItem<'_>) -> Result<(Codec, i32, i32, i32), Failur
     // bitstream sizes to a plugin. Diagnostics for a malformed elementary
     // stream belong to the decode call, even when its depth is unavailable.
     match &item.kind {
+        b"vvc1" => {
+            let cfg = item.vvc_config.ok_or(Failure::Invalid)?;
+            let (bits, chroma) = heif_core::VvcEntry::parse(cfg)
+                .map(|v| (i32::from(v.bit_depth()), i32::from(v.chroma())))
+                .unwrap_or((-1, 99));
+            Ok((
+                Codec::Plugin(5),
+                bits,
+                if chroma == 0 { -1 } else { bits },
+                chroma,
+            ))
+        }
         b"avc1" => {
             let cfg = item.avc_config.ok_or(Failure::Invalid)?;
             let (bits, chroma) = heif_core::AvcEntry::parse(cfg)
@@ -447,7 +460,7 @@ pub(super) fn describe(index: &ImageIndex<'_>, id: u32) -> Result<Info, Failure>
                 alpha_id.is_some(),
             )
         }
-        b"av01" | b"hvc1" | b"avc1" | b"jpeg" | b"j2k1" => {
+        b"av01" | b"hvc1" | b"avc1" | b"vvc1" | b"jpeg" | b"j2k1" => {
             let item = index.resolve(id)?;
             profile = item.color;
             identity = item.color.is_some_and(|c| c.matrix == 0);
@@ -566,7 +579,10 @@ pub(super) fn describe(index: &ImageIndex<'_>, id: u32) -> Result<Info, Failure>
         unci: false,
         composite: false,
         mask: false,
-        coded: matches!(&kind, b"av01" | b"hvc1" | b"avc1" | b"jpeg" | b"j2k1"),
+        coded: matches!(
+            &kind,
+            b"av01" | b"hvc1" | b"avc1" | b"vvc1" | b"jpeg" | b"j2k1"
+        ),
         profile,
         primary,
         codec,

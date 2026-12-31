@@ -101,6 +101,7 @@ impl Limits {
                                 | b"hev1"
                                 | b"avc1"
                                 | b"avc3"
+                                | b"vvc1"
                                 | b"mjpg"
                                 | b"mjp2"
                                 | b"uncv"

@@ -42,7 +42,7 @@ pub(super) fn directory(index: &ImageIndex<'_>, id: u32, err: Failure) -> Result
                 .first()
                 .map_or(-1, |c| c.depth.into())
         }
-        Some(b"j2k1" | b"jpeg" | b"avc1") => {
+        Some(b"j2k1" | b"jpeg" | b"avc1" | b"vvc1") => {
             rgb = true;
             crate::decode::describe(index, child)?.luma
         }
@@ -633,7 +633,7 @@ impl Renderer<'_> {
                     crate::image::unci::format(&image.layout.components, image.layout.sampling);
                 Raster::from_image(crate::image::unci::from_raw(image, cs, ch)?)?
             }
-            b"j2k1" | b"jpeg" | b"avc1" => {
+            b"j2k1" | b"jpeg" | b"avc1" | b"vvc1" => {
                 let handle = self.h.related(id)?;
                 // SAFETY: a null options pointer selects the configured default.
                 let plugin = unsafe { crate::plugins::select(&handle, std::ptr::null()) }

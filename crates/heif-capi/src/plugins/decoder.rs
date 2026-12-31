@@ -287,7 +287,7 @@ impl Selected {
         let budget = h.limits();
         let mut limits = budget.snapshot();
         limits.parent = budget.as_limits();
-        let packet = if matches!(self.format, 2 | 3 | 7) {
+        let packet = if matches!(self.format, 2 | 3 | 5 | 7) {
             packet::still_packet(&item, &limits)?
         } else if self.format == 1 {
             let cfg = HevcEntry::parse(item.hevc_config.ok_or(BAD)?).map_err(Failure::from)?;
