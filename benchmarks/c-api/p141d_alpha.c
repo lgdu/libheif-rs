@@ -17,6 +17,8 @@ typedef struct {
 static lane lanes[N];
 static const char *mode;
 static unsigned created, freed;
+static int layered(void) { return !strncmp(mode, "layered-", 8); }
+static unsigned frames(void) { return layered() ? 14 : 4; }
 static unsigned duration(unsigned nr) { return strstr(mode, "-cfr") ? 40 : 40 + nr % 4; }
 static uint8_t value(int plane, int x, int y, unsigned nr) {
     if (plane == 0) return 18 + (x * 5 + y * 9 + 20 * nr) % 215;
@@ -140,7 +142,14 @@ static heif_error frame(void *p, const heif_image *im, uintptr_t nr) {
 }
 static heif_error end(void *p) {
     lane *x = p;
-    assert(x->started && x->submitted == 4 && ++x->drains <= 8);
+    assert(x->started && x->submitted == frames() && ++x->drains <= (layered() ? frames() + 2 : 8));
+    // The final successful null poll terminates the v4 stream. Simulate
+    // either encoder ending one packet early, after all earlier delays.
+    if (layered() && x->emitted + 1 == x->submitted &&
+        strstr(mode, x == &lanes[COLOR] ? "-short-color" : "-short-alpha")) {
+        x->ready = 0;
+        return heif_error_success;
+    }
     if ((x == &lanes[ALPHA] && !strcmp(mode, "alpha-error")) ||
         (x == &lanes[COLOR] && !strcmp(mode, "color-error")))
         return plugin_failure();
@@ -166,7 +175,14 @@ static heif_error packet(void *p, uint8_t **bytes, int *size, uintptr_t *nr, int
     assert(*size && fread(x->data, 1, (size_t)*size, x->input) == (size_t)*size);
     *bytes = x->data;
     *nr = x->emitted;
-    if (x->reorder && (*nr == 1 || *nr == 2)) *nr = 3 - *nr;
+    if (layered()) {
+        // Payloads carry a separate display index for every NAL in the
+        // access unit. Decode order is intentionally different on each track.
+        int display = fgetc(x->input);
+        assert(display >= 0 && (unsigned)display < x->submitted);
+        *nr = (uintptr_t)display;
+    }
+    else if (x->reorder && (*nr == 1 || *nr == 2)) *nr = 3 - *nr;
     if (x == &lanes[ALPHA] && !strcmp(mode, "alpha-duplicate") && x->emitted == 2) *nr = 0;
     if (key) *key = !x->reorder || x->emitted == 0;
     if (more) *more = x->part > 1;
@@ -205,6 +221,12 @@ static void encode(heif_context *ctx, const char *file, int hevc) {
     lanes[ALPHA].reorder = !strncmp(mode, "alpha-b", 7);
     lanes[COLOR].delay = !strcmp(mode, "alpha-late") ? 0 : 2;
     lanes[ALPHA].delay = !strcmp(mode, "color-late") ? 0 : 3;
+    if (layered()) {
+        int flip = !!strstr(mode, "-flip");
+        lanes[COLOR].reorder = lanes[ALPHA].reorder = 1;
+        lanes[COLOR].delay = flip ? 3 : 7;
+        lanes[ALPHA].delay = flip ? 7 : 3;
+    }
     heif_context_set_sequence_timescale(ctx, 1000);
     heif_context_set_number_of_sequence_repetitions(ctx, 2);
     heif_track_options *o = heif_track_options_alloc();
@@ -228,7 +250,7 @@ static void encode(heif_context *ctx, const char *file, int hevc) {
         }
     }
     heif_error rc = heif_error_success;
-    for (unsigned i = 0; i < 4; ++i) {
+    for (unsigned i = 0; i < frames(); ++i) {
         for (int c = implicit ? 3 : 0; c < 4; ++c) {
             heif_channel ch = c == 3 ? heif_channel_Alpha : (heif_channel)c;
             size_t stride = 0;
@@ -251,15 +273,23 @@ static void encode(heif_context *ctx, const char *file, int hevc) {
             break;
         }
         OK(heif_track_encode_sequence_image(t, im, enc, so));
+        if (layered() && i < 2) assert(!lanes[COLOR].emitted && !lanes[ALPHA].emitted);
     }
     for (int i = 0; !rc.code && i < N; ++i)
-        assert(lanes[i].submitted == 4 && lanes[i].emitted == 4 - lanes[i].delay && !lanes[i].drains);
+        assert(lanes[i].submitted == frames() && lanes[i].emitted == frames() - lanes[i].delay && !lanes[i].drains);
     heif_image_release(im);
     heif_track_options_release(o);
     heif_sequence_encoding_options_release(so);
     if (implicit) heif_encoder_release(enc);
     else if (!rc.code) rc = heif_track_encode_end_of_sequence(t, enc);
-    if (rc.code) assert(heif_context_write_to_file(ctx, file).code);
+    if (layered() && strstr(mode,"-short-")) {
+        heif_error retry = heif_track_encode_end_of_sequence(t, enc);
+        heif_error write = heif_context_write_to_file(ctx, file);
+        printf("%d/%d,%d/%d,", retry.code, retry.subcode, write.code, write.subcode);
+    }
+    else if (rc.code) {
+        assert(heif_context_write_to_file(ctx, file).code);
+    }
     else {
         OK(heif_context_write_to_file(ctx, file));
         if (implicit) OK(heif_context_write_to_file(ctx, file));

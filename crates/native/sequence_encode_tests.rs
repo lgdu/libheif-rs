@@ -1748,3 +1748,93 @@ fn alternative_encoders_reject_mixed_sizes_without_advancing() {
         );
     }
 }
+
+#[test]
+#[cfg(not(heif_av1))]
+fn per_track_gops_drain_even_when_two_consecutive_inputs_return_no_output() {
+    let opts = SequenceEncodingOptions {
+        keyframe_interval: 9,
+        plays: SequencePlays::Finite(2),
+        ..lossless()
+    };
+    let gop = |b_frames, b_pyramid, open_gop, ctts_version| HevcGopOptions {
+        b_frames,
+        b_pyramid,
+        open_gop,
+        ctts_version,
+    };
+    for bad in [
+        gop(2, true, false, CttsVersion::V0),
+        gop(1, true, false, CttsVersion::V1),
+        gop(8, false, true, CttsVersion::V1),
+    ] {
+        assert!(
+            SequenceEncoder::with_track_gops(opts, Default::default(), bad, Default::default())
+                .is_err()
+        );
+        assert!(
+            SequenceEncoder::with_track_gops(opts, Default::default(), Default::default(), bad)
+                .is_err()
+        );
+    }
+    for (version, open, count, reverse) in [
+        (CttsVersion::V1, true, 18u8, false),
+        (CttsVersion::V0, false, 14, true),
+        (CttsVersion::V1, false, 2, true),
+        (CttsVersion::V0, true, 1, false),
+    ] {
+        let mut a = gop(5, true, open, version);
+        let mut b = gop(2, false, !open, version);
+        if reverse {
+            std::mem::swap(&mut a, &mut b);
+        }
+        let mut e =
+            SequenceEncoder::with_track_gops(opts, a, b, gop(0, false, false, version)).unwrap();
+        let main = |i| plane(64, 64, Format::I420, i);
+        let alpha = |i| plane(64, 64, Format::I400, i + 20);
+        let depth = |i| plane(64, 64, Format::I400p10, i + 40);
+        let duration = |i| 10 + u32::from(i) * 3;
+        for i in 0..count {
+            e.push_frame_with_depth(&main(i), Some(&alpha(i)), Some(&depth(i)), duration(i))
+                .unwrap();
+            if i < 2 {
+                let s = e.state.as_ref().unwrap();
+                assert_eq!(
+                    (s.picture.received, s.alpha.as_ref().unwrap().received),
+                    (0, 0)
+                );
+            }
+        }
+        let movie = e.finish().unwrap();
+        let decoder = SequenceDecoder::with_playback(&movie, 1, 2).unwrap();
+        let t = decoder.track();
+        if count > 9 {
+            let order = |t: &heif_core::HeicTrack<'_>| {
+                (0..usize::from(count))
+                    .map(|i| t.frame_timing(i).unwrap().sample_index)
+                    .collect::<Vec<_>>()
+            };
+            let identity = (0..usize::from(count)).collect::<Vec<_>>();
+            let alpha_order = order(t.alpha_track().unwrap());
+            assert_ne!(order(t), alpha_order);
+            assert_ne!(order(t), identity);
+            assert_ne!(alpha_order, identity);
+            assert_eq!(order(t.depth_track().unwrap()), identity);
+        }
+        let mut cursor = decoder.into_cursor();
+        let check = |f: crate::SequenceFrame, i: u8| {
+            assert_eq!(f.duration, duration(i));
+            assert!(f.image.bytes == main(i).bytes);
+            assert!(f.alpha.unwrap().bytes == alpha(i).bytes);
+            assert!(f.depth.unwrap().bytes == depth(i).bytes);
+        };
+        for i in (0..count).cycle().take(usize::from(count) * 2) {
+            check(cursor.next().unwrap().unwrap(), i);
+        }
+        assert!(cursor.next().is_none());
+        assert!(cursor.next().is_none());
+        for i in (0..count * 2).rev() {
+            check(cursor.seek_frame(i.into()).unwrap(), i % count);
+        }
+    }
+}

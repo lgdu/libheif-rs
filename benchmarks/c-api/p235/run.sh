@@ -11,6 +11,8 @@ rustc --edition=2024 "${args[@]}" "$src/make.rs" -o "$run/make"
 (cd "$run" && ./make)
 rustc --edition=2024 "${args[@]}" "$src/links.rs" -o "$run/links"
 python3 "$src/links.py"
+rustc --edition=2024 "${args[@]}" "$src/gops.rs" -o "$run/gops"
+python3 "$src/gops.py"
 python3 "$src/directory.py"
 python3 "$src/edits.py"
 python3 "$src/compact.py"

@@ -77,7 +77,9 @@ pub struct HevcGopOptions {
 /// accepts odd dimensions. Use [Self::set_cover] for a separate primary item.
 pub struct SequenceEncoder {
     options: SequenceEncodingOptions,
-    gop: HevcGopOptions,
+    picture_gop: HevcGopOptions,
+    alpha_gop: HevcGopOptions,
+    depth_gop: HevcGopOptions,
     profile: Option<SequenceProfile>,
     handler: VisualHandler,
     picture_encoder: EncoderSettings,
@@ -119,7 +121,9 @@ impl SequenceEncoder {
         }
         Ok(Self {
             options,
-            gop: HevcGopOptions::default(),
+            picture_gop: HevcGopOptions::default(),
+            alpha_gop: HevcGopOptions::default(),
+            depth_gop: HevcGopOptions::default(),
             profile: None,
             handler: VisualHandler::Picture,
             picture_encoder: EncoderSettings::default(),
@@ -197,7 +201,9 @@ impl SequenceEncoder {
             && p.gop_structure == SequenceGop::Unrestricted
             && (interval == 0 || interval >= 3)
         {
-            e.gop.b_frames = 1;
+            e.picture_gop.b_frames = 1;
+            e.alpha_gop = e.picture_gop;
+            e.depth_gop = e.picture_gop;
         }
         e.handler = handler;
         e.profile = Some(p);
@@ -244,22 +250,43 @@ impl SequenceEncoder {
         options: SequenceEncodingOptions,
         gop: HevcGopOptions,
     ) -> Result<Self, EncodeError> {
+        Self::with_track_gops(options, gop, gop, gop)
+    }
+
+    /// Configure the prediction structure independently for each HEVC track.
+    /// Input remains in presentation order with a common clock, keyframe
+    /// interval and composition offset version. An unused track's options
+    /// are checked too. Each encoder is drained separately at the end.
+    #[cfg(not(heif_av1))]
+    pub fn with_track_gops(
+        options: SequenceEncodingOptions,
+        picture: HevcGopOptions,
+        alpha: HevcGopOptions,
+        depth: HevcGopOptions,
+    ) -> Result<Self, EncodeError> {
         let mut encoder = Self::new(options)?;
-        let count = gop.b_frames;
-        if count > 16 || (count != 0 && u32::from(count) + 2 > options.keyframe_interval) {
-            return Err(EncodeError::Invalid("B-frame count or keyframe interval"));
+        for gop in [picture, alpha, depth] {
+            if gop.ctts_version != picture.ctts_version {
+                return Err(EncodeError::Invalid("mixed composition offset versions"));
+            }
+            let count = gop.b_frames;
+            if count > 16 || (count != 0 && u32::from(count) + 2 > options.keyframe_interval) {
+                return Err(EncodeError::Invalid("B-frame count or keyframe interval"));
+            }
+            if gop.b_pyramid && count < 2 {
+                return Err(EncodeError::Invalid(
+                    "B pyramid needs at least two B frames",
+                ));
+            }
+            if gop.open_gop && options.keyframe_interval == 1 {
+                return Err(EncodeError::Invalid(
+                    "open GOP needs an inter-frame interval",
+                ));
+            }
         }
-        if gop.b_pyramid && count < 2 {
-            return Err(EncodeError::Invalid(
-                "B pyramid needs at least two B frames",
-            ));
-        }
-        if gop.open_gop && options.keyframe_interval == 1 {
-            return Err(EncodeError::Invalid(
-                "open GOP needs an inter-frame interval",
-            ));
-        }
-        encoder.gop = gop;
+        encoder.picture_gop = picture;
+        encoder.alpha_gop = alpha;
+        encoder.depth_gop = depth;
         Ok(encoder)
     }
 
@@ -428,19 +455,20 @@ impl SequenceEncoder {
                 layout.color,
             )
             .map_err(container)?;
-            writer.set_ctts_version(self.gop.ctts_version);
+            writer.set_ctts_version(self.picture_gop.ctts_version);
             writer.set_premultiplied(self.premultiplied);
             let track = |layout, role| {
-                let choice = match role {
-                    Role::Picture => self.picture_encoder,
-                    Role::Alpha | Role::Depth => self.auxiliary_encoder,
+                let (choice, gop) = match role {
+                    Role::Picture => (self.picture_encoder, self.picture_gop),
+                    Role::Alpha => (self.auxiliary_encoder, self.alpha_gop),
+                    Role::Depth => (self.auxiliary_encoder, self.depth_gop),
                 };
                 Track::new(
                     layout,
                     self.options,
                     role,
                     duration,
-                    self.gop,
+                    gop,
                     self.profile,
                     choice,
                 )
