@@ -39,11 +39,19 @@ jobs:
         run: |
           export HOME=/root
           bash bindings/browser/build.sh --check
+      - name: Check the generated offline matrix in both engines
+        run: |
+          export HOME=/root
+          python3 -m pip install --no-deps --require-hashes -r tools/compatibility/requirements.txt
+          python3 tools/compatibility/matrix.py --check --html target/embind/matrix.html \
+              --archive target/embind/archives/libheif-1.23.7.tar.gz
+          python3 tools/compatibility/check_view.py target/embind/matrix.html
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: embind-replay
           path: |
             target/embind/p24-browser.csv
+            target/embind/matrix.html
             target/embind/fast/libheif.js
             target/embind/fast/libheif.wasm
             target/embind/fast/SHA256SUMS

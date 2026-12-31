@@ -9,7 +9,13 @@ from pathlib import Path
 
 from p225_enums import compile_errors, require, walk_public
 
+P24 = {
+    "heif_core::uncompressed::Layout": "multi_y_order",
+    "heif_core::HevcSps": "separate_colour_plane",
+    "heif_avif::TemporalFrame": "spatial_id",
+}
 ADDED = {
+    **P24,
     "heif_core::TiledLayout": "extra_dimensions",
     "heif_core::jpeg2000::Codestream": "quality_layers",
     "heif_j2k::Codestream": "quality_layers",
@@ -99,11 +105,12 @@ def main(work, output):
     current = records(work / "candidate")
     verify(work / "candidate", current, "candidate", set())
     results = {}
-    for old in ("base", "p22"):
+    for old in ("base", "p22", "p23"):
         rows = records(work / old)
         require(rows.keys() <= current.keys(), f"lost public structs: {rows.keys() - current.keys()}")
         changed = {k for k in rows if current[k] != rows[k]}
-        require(changed == ADDED.keys(), f"{old}: review public changes {changed}")
+        expected = P24.keys() if old == "p23" else ADDED.keys() & rows.keys()
+        require(changed == expected, f"{old}: review public changes {changed}")
         for key in changed:
             require(set(current[key].fields) == set(rows[key].fields) | {ADDED[key]}, key)
         verify(work / old, rows, old, set())
@@ -113,7 +120,7 @@ def main(work, output):
         results[old] = {k: "E0027 E0063" if k in changed else "compiled" for k in rows}
     with output.open("w", newline="") as f:
         writer = csv.writer(f, lineterminator="\n")
-        writer.writerow("path v020 p22 probe public_fields added_field candidate".split())
+        writer.writerow("path v020 p22 p23 probe public_fields added_field candidate".split())
         for path, spec in sorted(current.items()):
             writer.writerow(
                 [

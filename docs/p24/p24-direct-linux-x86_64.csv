@@ -1,0 +1,466 @@
+target,symbol,clients,upstream_calls,rust_calls
+linux-x86_64,heif_brand_to_fourcc,brands,154,154
+linux-x86_64,heif_camera_extrinsic_matrix_get_rotation_matrix,annotations,2,2
+linux-x86_64,heif_camera_extrinsic_matrix_release,annotations,2,2
+linux-x86_64,heif_check_filetype,brands,152,152
+linux-x86_64,heif_check_jpeg_filetype,brands,152,152
+linux-x86_64,heif_color_conversion_options_ext_alloc,lifetime,36,36
+linux-x86_64,heif_color_conversion_options_ext_copy,lifetime,18,18
+linux-x86_64,heif_color_conversion_options_ext_free,lifetime,36,36
+linux-x86_64,heif_color_conversion_options_set_defaults,lifetime,18,18
+linux-x86_64,heif_context_add_XMP_metadata,author,2,2
+linux-x86_64,heif_context_add_XMP_metadata2,author,2,2
+linux-x86_64,heif_context_add_compatible_brand,display,4,4
+linux-x86_64,heif_context_add_empty_unci_image,components,1,1
+linux-x86_64,heif_context_add_exif_metadata,author,2,2
+linux-x86_64,heif_context_add_generic_metadata,author,4,4
+linux-x86_64,heif_context_add_generic_uri_metadata,author,2,2
+linux-x86_64,heif_context_add_grid_image,derived,2,2
+linux-x86_64,heif_context_add_image_tile,components derived,12,12
+linux-x86_64,heif_context_add_item,author,8,8
+linux-x86_64,heif_context_add_item_reference,author,12,12
+linux-x86_64,heif_context_add_item_references,author,4,4
+linux-x86_64,heif_context_add_mime_item,author,2,2
+linux-x86_64,heif_context_add_overlay_image,derived,2,2
+linux-x86_64,heif_context_add_precompressed_mime_item,author,2,2
+linux-x86_64,heif_context_add_uri_item,author,2,2
+linux-x86_64,heif_context_add_uri_metadata_sequence_track,sequence,2,2
+linux-x86_64,heif_context_add_visual_sequence_track,sequence,2,2
+linux-x86_64,heif_context_alloc,annotations author components derived display lifetime metadata plugins profiles relations sequence writable,106,106
+linux-x86_64,heif_context_assign_thumbnail,author,2,2
+linux-x86_64,heif_context_debug_dump_boxes_to_file,annotations,10,10
+linux-x86_64,heif_context_encode_grid,derived,2,2
+linux-x86_64,heif_context_encode_image,annotations author derived display lifetime,34,34
+linux-x86_64,heif_context_encode_thumbnail,author,4,4
+linux-x86_64,heif_context_free,annotations author components derived display lifetime metadata plugins profiles relations sequence writable,124,124
+linux-x86_64,heif_context_get_encoder,encoders plugins,8,8
+linux-x86_64,heif_context_get_encoder_descriptors,encoders,4,4
+linux-x86_64,heif_context_get_encoder_for_format,annotations author components derived display encoders lifetime sequence,36,36
+linux-x86_64,heif_context_get_entity_groups,annotations,10,10
+linux-x86_64,heif_context_get_image_handle,display,2,2
+linux-x86_64,heif_context_get_item_references,metadata,204,204
+linux-x86_64,heif_context_get_list_of_item_IDs,metadata,72,72
+linux-x86_64,heif_context_get_list_of_top_level_image_IDs,derived,2,2
+linux-x86_64,heif_context_get_max_decoding_threads,lifetime,18,18
+linux-x86_64,heif_context_get_number_of_items,metadata,24,24
+linux-x86_64,heif_context_get_number_of_top_level_images,derived lifetime,20,20
+linux-x86_64,heif_context_get_primary_image_ID,derived,2,2
+linux-x86_64,heif_context_get_primary_image_handle,annotations components lifetime metadata plugins profiles relations,68,68
+linux-x86_64,heif_context_get_region_item,annotations,4,4
+linux-x86_64,heif_context_get_security_limits,writable,2,2
+linux-x86_64,heif_context_get_sequence_duration,sequence,4,4
+linux-x86_64,heif_context_get_sequence_timescale,sequence,4,4
+linux-x86_64,heif_context_get_text_item,annotations,2,2
+linux-x86_64,heif_context_get_track,sequence,12,12
+linux-x86_64,heif_context_get_track_ids,sequence,4,4
+linux-x86_64,heif_context_has_sequence,sequence,4,4
+linux-x86_64,heif_context_is_top_level_image_ID,derived,2,2
+linux-x86_64,heif_context_number_of_sequence_tracks,sequence,4,4
+linux-x86_64,heif_context_read_from_file,annotations components metadata plugins profiles relations sequence,54,54
+linux-x86_64,heif_context_read_from_memory,lifetime,6,6
+linux-x86_64,heif_context_read_from_memory_without_copy,lifetime,6,6
+linux-x86_64,heif_context_read_from_reader,lifetime,6,6
+linux-x86_64,heif_context_set_major_brand,display,2,2
+linux-x86_64,heif_context_set_max_decoding_threads,lifetime profiles,22,22
+linux-x86_64,heif_context_set_maximum_image_size_limit,lifetime,18,18
+linux-x86_64,heif_context_set_number_of_sequence_repetitions,sequence,2,2
+linux-x86_64,heif_context_set_primary_image,author derived,6,6
+linux-x86_64,heif_context_set_security_limits,lifetime,18,18
+linux-x86_64,heif_context_set_sequence_timescale,sequence,2,2
+linux-x86_64,heif_context_set_unif,display,2,2
+linux-x86_64,heif_context_set_write_mini_format,annotations,5,5
+linux-x86_64,heif_context_write,lifetime,2,2
+linux-x86_64,heif_context_write_to_file,annotations author components derived display sequence,26,26
+linux-x86_64,heif_decode_image,components lifetime plugins profiles relations,50,50
+linux-x86_64,heif_decoder_descriptor_get_id_name,plugins,6,6
+linux-x86_64,heif_decoder_descriptor_get_name,plugins,6,6
+linux-x86_64,heif_decoding_options_alloc,lifetime plugins profiles relations sequence,54,54
+linux-x86_64,heif_decoding_options_copy,lifetime,18,18
+linux-x86_64,heif_decoding_options_free,lifetime plugins profiles relations sequence,54,54
+linux-x86_64,heif_deinit,annotations author components derived display encoders lifetime metadata plugins profiles relations sequence writable,90,90
+linux-x86_64,heif_depth_representation_info_free,relations,8,8
+linux-x86_64,heif_encoder_descriptor_get_compression_format,encoders,4,4
+linux-x86_64,heif_encoder_descriptor_get_id_name,encoders,12,12
+linux-x86_64,heif_encoder_descriptor_get_name,encoders plugins,10,10
+linux-x86_64,heif_encoder_descriptor_supportes_lossless_compression,encoders,4,4
+linux-x86_64,heif_encoder_descriptor_supportes_lossy_compression,encoders,4,4
+linux-x86_64,heif_encoder_descriptor_supports_lossless_compression,encoders,4,4
+linux-x86_64,heif_encoder_descriptor_supports_lossy_compression,encoders,4,4
+linux-x86_64,heif_encoder_get_name,encoders plugins,14,14
+linux-x86_64,heif_encoder_get_parameter,encoders,448,448
+linux-x86_64,heif_encoder_get_parameter_boolean,encoders,224,224
+linux-x86_64,heif_encoder_get_parameter_integer,encoders,224,224
+linux-x86_64,heif_encoder_get_parameter_string,encoders,48,48
+linux-x86_64,heif_encoder_has_default,encoders,48,48
+linux-x86_64,heif_encoder_list_parameters,encoders,4,4
+linux-x86_64,heif_encoder_parameter_get_name,encoders,44,44
+linux-x86_64,heif_encoder_parameter_get_type,encoders,44,44
+linux-x86_64,heif_encoder_parameter_get_valid_integer_range,encoders,24,24
+linux-x86_64,heif_encoder_parameter_get_valid_integer_values,encoders,24,24
+linux-x86_64,heif_encoder_parameter_get_valid_string_values,encoders,10,10
+linux-x86_64,heif_encoder_parameter_integer_valid_range,encoders,26,26
+linux-x86_64,heif_encoder_parameter_integer_valid_values,encoders,22,22
+linux-x86_64,heif_encoder_parameter_string_valid_values,encoders,14,14
+linux-x86_64,heif_encoder_release,annotations author components derived display encoders lifetime plugins sequence,40,40
+linux-x86_64,heif_encoder_set_logging_level,encoders,18,18
+linux-x86_64,heif_encoder_set_lossless,encoders,10,10
+linux-x86_64,heif_encoder_set_lossy_quality,encoders plugins,16,16
+linux-x86_64,heif_encoder_set_parameter,author derived display encoders,113,113
+linux-x86_64,heif_encoder_set_parameter_boolean,encoders,16,16
+linux-x86_64,heif_encoder_set_parameter_integer,encoders,92,92
+linux-x86_64,heif_encoder_set_parameter_string,encoders,52,52
+linux-x86_64,heif_encoding_options_alloc,derived lifetime,6,6
+linux-x86_64,heif_encoding_options_copy,lifetime,2,2
+linux-x86_64,heif_encoding_options_free,derived lifetime,6,6
+linux-x86_64,heif_entity_groups_release,annotations,2,2
+linux-x86_64,heif_fourcc_to_brand,brands,156,156
+linux-x86_64,heif_free_list_of_compatible_brands,brands,152,152
+linux-x86_64,heif_free_plugin_directories,plugins,2,2
+linux-x86_64,heif_get_decoder_descriptors,plugins,4,4
+linux-x86_64,heif_get_disabled_security_limits,lifetime,18,18
+linux-x86_64,heif_get_encoder_descriptors,encoders plugins,24,24
+linux-x86_64,heif_get_file_mime_type,brands,152,152
+linux-x86_64,heif_get_global_security_limits,lifetime,18,18
+linux-x86_64,heif_get_plugin_directories,plugins,2,2
+linux-x86_64,heif_get_version,lifetime,2,2
+linux-x86_64,heif_get_version_number,lifetime,2,2
+linux-x86_64,heif_get_version_number_maintenance,lifetime,2,2
+linux-x86_64,heif_get_version_number_major,lifetime,2,2
+linux-x86_64,heif_get_version_number_minor,lifetime,2,2
+linux-x86_64,heif_has_compatible_brand,brands,304,304
+linux-x86_64,heif_has_compatible_filetype,brands,152,152
+linux-x86_64,heif_have_decoder_for_format,lifetime,4,4
+linux-x86_64,heif_have_encoder_for_format,encoders,6,6
+linux-x86_64,heif_image_add_bayer_component,components,6,6
+linux-x86_64,heif_image_add_component,components,26,26
+linux-x86_64,heif_image_add_decoding_warning,lifetime,18,18
+linux-x86_64,heif_image_add_plane,annotations author components derived display lifetime plugins sequence writable,168,168
+linux-x86_64,heif_image_add_plane_safe,writable,10,10
+linux-x86_64,heif_image_add_polarization_pattern,components,2,2
+linux-x86_64,heif_image_add_sensor_bad_pixels_map,components,2,2
+linux-x86_64,heif_image_add_sensor_nuc,components,2,2
+linux-x86_64,heif_image_create,annotations author components derived display lifetime plugins sequence writable,122,122
+linux-x86_64,heif_image_crop,display,2,2
+linux-x86_64,heif_image_extend_padding_to_size,writable,4,4
+linux-x86_64,heif_image_extend_to_size_fill_with_zero,writable,10,10
+linux-x86_64,heif_image_extract_area,display,2,2
+linux-x86_64,heif_image_get_ambient_viewing_environment,profiles writable,6,6
+linux-x86_64,heif_image_get_bayer_pattern,components,2,2
+linux-x86_64,heif_image_get_bayer_pattern_size,components,2,2
+linux-x86_64,heif_image_get_bits_per_pixel,writable,62,62
+linux-x86_64,heif_image_get_bits_per_pixel_range,sequence writable,134,134
+linux-x86_64,heif_image_get_chroma_format,relations writable,102,102
+linux-x86_64,heif_image_get_chroma_location,writable,48,48
+linux-x86_64,heif_image_get_color_profile_type,profiles writable,8,8
+linux-x86_64,heif_image_get_colorspace,writable,62,62
+linux-x86_64,heif_image_get_component,components,2,2
+linux-x86_64,heif_image_get_component_bits_per_pixel,components,24,24
+linux-x86_64,heif_image_get_component_channel,components,24,24
+linux-x86_64,heif_image_get_component_complex32,components,2,2
+linux-x86_64,heif_image_get_component_complex32_readonly,components,2,2
+linux-x86_64,heif_image_get_component_complex64,components,2,2
+linux-x86_64,heif_image_get_component_complex64_readonly,components,2,2
+linux-x86_64,heif_image_get_component_datatype,components,24,24
+linux-x86_64,heif_image_get_component_float32,components,2,2
+linux-x86_64,heif_image_get_component_float32_readonly,components,2,2
+linux-x86_64,heif_image_get_component_float64,components,2,2
+linux-x86_64,heif_image_get_component_float64_readonly,components,2,2
+linux-x86_64,heif_image_get_component_height,components,24,24
+linux-x86_64,heif_image_get_component_int16,components,2,2
+linux-x86_64,heif_image_get_component_int16_readonly,components,2,2
+linux-x86_64,heif_image_get_component_int32,components,2,2
+linux-x86_64,heif_image_get_component_int32_readonly,components,2,2
+linux-x86_64,heif_image_get_component_int64,components,2,2
+linux-x86_64,heif_image_get_component_int64_readonly,components,2,2
+linux-x86_64,heif_image_get_component_int8,components,2,2
+linux-x86_64,heif_image_get_component_int8_readonly,components,2,2
+linux-x86_64,heif_image_get_component_readonly,components,2,2
+linux-x86_64,heif_image_get_component_type,components,24,24
+linux-x86_64,heif_image_get_component_uint16,components,2,2
+linux-x86_64,heif_image_get_component_uint16_readonly,components,2,2
+linux-x86_64,heif_image_get_component_uint32,components,2,2
+linux-x86_64,heif_image_get_component_uint32_readonly,components,2,2
+linux-x86_64,heif_image_get_component_uint64,components,2,2
+linux-x86_64,heif_image_get_component_uint64_readonly,components,2,2
+linux-x86_64,heif_image_get_component_width,components,24,24
+linux-x86_64,heif_image_get_content_light_level,profiles writable,6,6
+linux-x86_64,heif_image_get_decoding_warnings,lifetime,36,36
+linux-x86_64,heif_image_get_duration,sequence,24,24
+linux-x86_64,heif_image_get_gimi_sample_content_id,sequence,24,24
+linux-x86_64,heif_image_get_height,sequence writable,160,160
+linux-x86_64,heif_image_get_mastering_display_colour_volume,profiles writable,6,6
+linux-x86_64,heif_image_get_nclx_color_profile,profiles writable,10,10
+linux-x86_64,heif_image_get_nominal_diffuse_white_luminance,profiles writable,6,6
+linux-x86_64,heif_image_get_number_of_polarization_patterns,components,2,2
+linux-x86_64,heif_image_get_number_of_sensor_bad_pixels_maps,components,2,2
+linux-x86_64,heif_image_get_number_of_sensor_nucs,components,2,2
+linux-x86_64,heif_image_get_number_of_used_components,components,2,2
+linux-x86_64,heif_image_get_omaf_image_projection,sequence,6,6
+linux-x86_64,heif_image_get_pixel_aspect_ratio,profiles writable,6,6
+linux-x86_64,heif_image_get_plane,annotations components lifetime plugins sequence writable,157,157
+linux-x86_64,heif_image_get_plane2,author derived display writable,192,192
+linux-x86_64,heif_image_get_plane_readonly,annotations components lifetime plugins relations sequence,168,168
+linux-x86_64,heif_image_get_plane_readonly2,writable,62,62
+linux-x86_64,heif_image_get_polarization_pattern_data,components,2,2
+linux-x86_64,heif_image_get_polarization_pattern_index_for_component,components,2,2
+linux-x86_64,heif_image_get_polarization_pattern_info,components,2,2
+linux-x86_64,heif_image_get_primary_height,lifetime relations writable,108,108
+linux-x86_64,heif_image_get_primary_width,lifetime relations writable,116,116
+linux-x86_64,heif_image_get_raw_color_profile,profiles writable,10,10
+linux-x86_64,heif_image_get_raw_color_profile_size,profiles writable,6,6
+linux-x86_64,heif_image_get_sensor_bad_pixels_map_data,components,2,2
+linux-x86_64,heif_image_get_sensor_bad_pixels_map_info,components,2,2
+linux-x86_64,heif_image_get_sensor_nuc_data,components,2,2
+linux-x86_64,heif_image_get_sensor_nuc_info,components,2,2
+linux-x86_64,heif_image_get_tai_timestamp,sequence,24,24
+linux-x86_64,heif_image_get_used_component_ids,components,2,2
+linux-x86_64,heif_image_get_width,components sequence writable,162,162
+linux-x86_64,heif_image_handle_add_region_item,annotations,2,2
+linux-x86_64,heif_image_handle_add_text_item,annotations,1,1
+linux-x86_64,heif_image_handle_decode_image_tile,components relations,26,26
+linux-x86_64,heif_image_handle_free_auxiliary_types,relations,24,24
+linux-x86_64,heif_image_handle_get_ambient_viewing_environment,display profiles,8,8
+linux-x86_64,heif_image_handle_get_auxiliary_image_handle,relations,28,28
+linux-x86_64,heif_image_handle_get_auxiliary_type,relations,56,56
+linux-x86_64,heif_image_handle_get_camera_extrinsic_matrix,annotations,2,2
+linux-x86_64,heif_image_handle_get_camera_intrinsic_matrix,annotations,2,2
+linux-x86_64,heif_image_handle_get_chroma_bits_per_pixel,lifetime,18,18
+linux-x86_64,heif_image_handle_get_cmpd_component_type,components,6,6
+linux-x86_64,heif_image_handle_get_cmpd_component_type_uri,components,6,6
+linux-x86_64,heif_image_handle_get_color_profile_type,profiles,4,4
+linux-x86_64,heif_image_handle_get_component_bits_per_pixel,components,6,6
+linux-x86_64,heif_image_handle_get_component_datatype,components,6,6
+linux-x86_64,heif_image_handle_get_component_type,components,6,6
+linux-x86_64,heif_image_handle_get_content_light_level,display profiles,8,8
+linux-x86_64,heif_image_handle_get_context,lifetime,18,18
+linux-x86_64,heif_image_handle_get_depth_image_handle,relations,20,20
+linux-x86_64,heif_image_handle_get_depth_image_representation_info,relations,12,12
+linux-x86_64,heif_image_handle_get_gimi_component_content_id,components,6,6
+linux-x86_64,heif_image_handle_get_gimi_content_id,annotations,2,2
+linux-x86_64,heif_image_handle_get_grid_image_tile_id,relations,80,80
+linux-x86_64,heif_image_handle_get_height,annotations relations,34,34
+linux-x86_64,heif_image_handle_get_image_tiling,components relations,18,18
+linux-x86_64,heif_image_handle_get_ispe_height,metadata,24,24
+linux-x86_64,heif_image_handle_get_ispe_width,metadata,24,24
+linux-x86_64,heif_image_handle_get_item_id,annotations author derived display relations,76,76
+linux-x86_64,heif_image_handle_get_list_of_auxiliary_image_IDs,relations,64,64
+linux-x86_64,heif_image_handle_get_list_of_depth_image_IDs,relations,16,16
+linux-x86_64,heif_image_handle_get_list_of_metadata_block_IDs,metadata,120,120
+linux-x86_64,heif_image_handle_get_list_of_region_item_ids,annotations,4,4
+linux-x86_64,heif_image_handle_get_list_of_text_item_ids,annotations,2,2
+linux-x86_64,heif_image_handle_get_list_of_thumbnail_IDs,relations,16,16
+linux-x86_64,heif_image_handle_get_luma_bits_per_pixel,lifetime relations,42,42
+linux-x86_64,heif_image_handle_get_mastering_display_colour_volume,display profiles,8,8
+linux-x86_64,heif_image_handle_get_metadata,metadata,48,48
+linux-x86_64,heif_image_handle_get_metadata_content_type,metadata,48,48
+linux-x86_64,heif_image_handle_get_metadata_item_uri_type,metadata,48,48
+linux-x86_64,heif_image_handle_get_metadata_size,metadata,48,48
+linux-x86_64,heif_image_handle_get_metadata_type,metadata,48,48
+linux-x86_64,heif_image_handle_get_nclx_color_profile,profiles,8,8
+linux-x86_64,heif_image_handle_get_nominal_diffuse_white_luminance,display profiles,8,8
+linux-x86_64,heif_image_handle_get_number_of_auxiliary_images,relations,40,40
+linux-x86_64,heif_image_handle_get_number_of_cmpd_components,components,2,2
+linux-x86_64,heif_image_handle_get_number_of_components,components,2,2
+linux-x86_64,heif_image_handle_get_number_of_depth_images,relations,8,8
+linux-x86_64,heif_image_handle_get_number_of_metadata_blocks,metadata,120,120
+linux-x86_64,heif_image_handle_get_number_of_region_items,annotations,10,10
+linux-x86_64,heif_image_handle_get_number_of_text_items,annotations,10,10
+linux-x86_64,heif_image_handle_get_number_of_thumbnails,relations,8,8
+linux-x86_64,heif_image_handle_get_omaf_image_projection,annotations,2,2
+linux-x86_64,heif_image_handle_get_pixel_aspect_ratio,display profiles,8,8
+linux-x86_64,heif_image_handle_get_preferred_decoding_colorspace,lifetime,18,18
+linux-x86_64,heif_image_handle_get_raw_color_profile,profiles,8,8
+linux-x86_64,heif_image_handle_get_raw_color_profile_size,profiles,4,4
+linux-x86_64,heif_image_handle_get_thumbnail,relations,24,24
+linux-x86_64,heif_image_handle_get_used_component_ids,components,2,2
+linux-x86_64,heif_image_handle_get_width,annotations relations,34,34
+linux-x86_64,heif_image_handle_has_alpha_channel,lifetime,18,18
+linux-x86_64,heif_image_handle_has_ambient_viewing_environment,profiles,4,4
+linux-x86_64,heif_image_handle_has_camera_extrinsic_matrix,annotations,2,2
+linux-x86_64,heif_image_handle_has_camera_intrinsic_matrix,annotations,2,2
+linux-x86_64,heif_image_handle_has_content_light_level,profiles,4,4
+linux-x86_64,heif_image_handle_has_depth_image,relations,8,8
+linux-x86_64,heif_image_handle_has_gimi_component_content_ids,components,2,2
+linux-x86_64,heif_image_handle_has_mastering_display_colour_volume,profiles,4,4
+linux-x86_64,heif_image_handle_has_nominal_diffuse_white_luminance,profiles,4,4
+linux-x86_64,heif_image_handle_is_premultiplied_alpha,lifetime,18,18
+linux-x86_64,heif_image_handle_is_primary_image,lifetime,18,18
+linux-x86_64,heif_image_handle_release,annotations author components derived display lifetime metadata plugins profiles relations,137,137
+linux-x86_64,heif_image_handle_release_auxiliary_type,relations,48,48
+linux-x86_64,heif_image_handle_set_ambient_viewing_environment,display,2,2
+linux-x86_64,heif_image_handle_set_content_light_level,display,2,2
+linux-x86_64,heif_image_handle_set_gimi_component_content_id,components,3,3
+linux-x86_64,heif_image_handle_set_gimi_content_id,annotations,1,1
+linux-x86_64,heif_image_handle_set_mastering_display_colour_volume,display,2,2
+linux-x86_64,heif_image_handle_set_nominal_diffuse_white_luminance,display,2,2
+linux-x86_64,heif_image_handle_set_omaf_image_projection,annotations,1,1
+linux-x86_64,heif_image_handle_set_pixel_aspect_ratio,display,2,2
+linux-x86_64,heif_image_has_ambient_viewing_environment,profiles writable,6,6
+linux-x86_64,heif_image_has_channel,sequence writable,140,140
+linux-x86_64,heif_image_has_chroma_location,writable,48,48
+linux-x86_64,heif_image_has_content_light_level,profiles writable,8,8
+linux-x86_64,heif_image_has_mastering_display_colour_volume,profiles writable,6,6
+linux-x86_64,heif_image_has_nominal_diffuse_white_luminance,profiles writable,6,6
+linux-x86_64,heif_image_is_premultiplied_alpha,writable,18,18
+linux-x86_64,heif_image_release,annotations author components derived display lifetime plugins profiles relations sequence writable,216,216
+linux-x86_64,heif_image_scale_image,author,2,2
+linux-x86_64,heif_image_set_ambient_viewing_environment,writable,2,2
+linux-x86_64,heif_image_set_bayer_pattern,components,2,2
+linux-x86_64,heif_image_set_chroma_location,writable,48,48
+linux-x86_64,heif_image_set_content_light_level,writable,4,4
+linux-x86_64,heif_image_set_duration,sequence,6,6
+linux-x86_64,heif_image_set_gimi_component_content_id,components,2,2
+linux-x86_64,heif_image_set_gimi_sample_content_id,sequence,6,6
+linux-x86_64,heif_image_set_mastering_display_colour_volume,writable,2,2
+linux-x86_64,heif_image_set_nclx_color_profile,lifetime writable,4,4
+linux-x86_64,heif_image_set_nominal_diffuse_white_luminance,writable,2,2
+linux-x86_64,heif_image_set_omaf_image_projection,sequence,6,6
+linux-x86_64,heif_image_set_pixel_aspect_ratio,writable,2,2
+linux-x86_64,heif_image_set_premultiplied_alpha,writable,12,12
+linux-x86_64,heif_image_set_raw_color_profile,writable,4,4
+linux-x86_64,heif_image_set_tai_timestamp,sequence,6,6
+linux-x86_64,heif_init,annotations author components derived display encoders lifetime metadata plugins profiles relations sequence writable,90,90
+linux-x86_64,heif_item_add_property_user_description,author,2,2
+linux-x86_64,heif_item_add_raw_property,annotations author,12,12
+linux-x86_64,heif_item_get_item_data,metadata,132,132
+linux-x86_64,heif_item_get_item_name,metadata,108,108
+linux-x86_64,heif_item_get_item_type,metadata,216,216
+linux-x86_64,heif_item_get_mime_item_content_encoding,metadata,108,108
+linux-x86_64,heif_item_get_mime_item_content_type,metadata,108,108
+linux-x86_64,heif_item_get_properties_of_type,display metadata,568,568
+linux-x86_64,heif_item_get_property_extended_language,metadata,108,108
+linux-x86_64,heif_item_get_property_raw_data,metadata,8,8
+linux-x86_64,heif_item_get_property_raw_size,metadata,240,240
+linux-x86_64,heif_item_get_property_tai_clock_info,metadata,108,108
+linux-x86_64,heif_item_get_property_tai_timestamp,metadata,108,108
+linux-x86_64,heif_item_get_property_transform_crop_borders,metadata,20,20
+linux-x86_64,heif_item_get_property_transform_mirror,metadata,2,2
+linux-x86_64,heif_item_get_property_transform_rotation_ccw,metadata,2,2
+linux-x86_64,heif_item_get_property_type,display metadata,488,488
+linux-x86_64,heif_item_get_property_user_description,metadata,4,4
+linux-x86_64,heif_item_get_property_uuid_type,metadata,4,4
+linux-x86_64,heif_item_get_transformation_properties,metadata,216,216
+linux-x86_64,heif_item_get_uri_item_uri_type,metadata,108,108
+linux-x86_64,heif_item_is_item_hidden,metadata,108,108
+linux-x86_64,heif_item_set_item_name,author,4,4
+linux-x86_64,heif_item_set_property_extended_language,author,4,4
+linux-x86_64,heif_item_set_property_tai_clock_info,author,2,2
+linux-x86_64,heif_item_set_property_tai_timestamp,author,2,2
+linux-x86_64,heif_list_compatible_brands,brands,152,152
+linux-x86_64,heif_load_plugin,plugins,2,2
+linux-x86_64,heif_load_plugins,plugins,2,2
+linux-x86_64,heif_main_brand,brands,152,152
+linux-x86_64,heif_mastering_display_colour_volume_decode,profiles,8,8
+linux-x86_64,heif_metadata_compression_method_supported,metadata,144,144
+linux-x86_64,heif_nclx_color_profile_alloc,lifetime profiles writable,8,8
+linux-x86_64,heif_nclx_color_profile_free,lifetime profiles writable,14,14
+linux-x86_64,heif_nclx_color_profile_set_color_primaries,lifetime,2,2
+linux-x86_64,heif_nclx_color_profile_set_matrix_coefficients,lifetime,2,2
+linux-x86_64,heif_nclx_color_profile_set_transfer_characteristics,lifetime,2,2
+linux-x86_64,heif_orientation_concat,lifetime,2,2
+linux-x86_64,heif_polarization_angle_is_no_filter,components,2,2
+linux-x86_64,heif_polarization_angle_no_filter,components,2,2
+linux-x86_64,heif_property_user_description_release,metadata,4,4
+linux-x86_64,heif_raw_sequence_sample_alloc,sequence,6,6
+linux-x86_64,heif_raw_sequence_sample_get_data,sequence,24,24
+linux-x86_64,heif_raw_sequence_sample_get_data_size,sequence,24,24
+linux-x86_64,heif_raw_sequence_sample_get_duration,sequence,24,24
+linux-x86_64,heif_raw_sequence_sample_get_gimi_sample_content_id,sequence,24,24
+linux-x86_64,heif_raw_sequence_sample_get_tai_timestamp,sequence,24,24
+linux-x86_64,heif_raw_sequence_sample_has_tai_timestamp,sequence,24,24
+linux-x86_64,heif_raw_sequence_sample_release,sequence,30,30
+linux-x86_64,heif_raw_sequence_sample_set_data,sequence,6,6
+linux-x86_64,heif_raw_sequence_sample_set_duration,sequence,6,6
+linux-x86_64,heif_raw_sequence_sample_set_gimi_sample_content_id,sequence,6,6
+linux-x86_64,heif_raw_sequence_sample_set_tai_timestamp,sequence,6,6
+linux-x86_64,heif_read_main_brand,brands,152,152
+linux-x86_64,heif_read_minor_version_brand,brands,152,152
+linux-x86_64,heif_region_get_ellipse,annotations,2,2
+linux-x86_64,heif_region_get_ellipse_transformed,annotations,2,2
+linux-x86_64,heif_region_get_inline_mask_data,annotations,4,4
+linux-x86_64,heif_region_get_inline_mask_data_len,annotations,4,4
+linux-x86_64,heif_region_get_mask_image,annotations,4,4
+linux-x86_64,heif_region_get_point,annotations,2,2
+linux-x86_64,heif_region_get_point_transformed,annotations,2,2
+linux-x86_64,heif_region_get_polygon_num_points,annotations,2,2
+linux-x86_64,heif_region_get_polygon_points,annotations,2,2
+linux-x86_64,heif_region_get_polygon_points_transformed,annotations,2,2
+linux-x86_64,heif_region_get_polyline_num_points,annotations,2,2
+linux-x86_64,heif_region_get_polyline_points,annotations,2,2
+linux-x86_64,heif_region_get_polyline_points_transformed,annotations,2,2
+linux-x86_64,heif_region_get_rectangle,annotations,2,2
+linux-x86_64,heif_region_get_rectangle_transformed,annotations,2,2
+linux-x86_64,heif_region_get_referenced_mask_ID,annotations,2,2
+linux-x86_64,heif_region_get_type,annotations,16,16
+linux-x86_64,heif_region_item_add_region_ellipse,annotations,1,1
+linux-x86_64,heif_region_item_add_region_inline_mask,annotations,1,1
+linux-x86_64,heif_region_item_add_region_inline_mask_data,annotations,1,1
+linux-x86_64,heif_region_item_add_region_point,annotations,1,1
+linux-x86_64,heif_region_item_add_region_polygon,annotations,1,1
+linux-x86_64,heif_region_item_add_region_polyline,annotations,1,1
+linux-x86_64,heif_region_item_add_region_rectangle,annotations,1,1
+linux-x86_64,heif_region_item_add_region_referenced_mask,annotations,1,1
+linux-x86_64,heif_region_item_get_id,annotations,4,4
+linux-x86_64,heif_region_item_get_list_of_regions,annotations,4,4
+linux-x86_64,heif_region_item_get_number_of_regions,annotations,4,4
+linux-x86_64,heif_region_item_get_reference_size,annotations,4,4
+linux-x86_64,heif_region_item_release,annotations,6,6
+linux-x86_64,heif_region_release,annotations,1,1
+linux-x86_64,heif_region_release_many,annotations,4,4
+linux-x86_64,heif_register_decoder,plugins,2,2
+linux-x86_64,heif_register_decoder_plugin,plugins,4,4
+linux-x86_64,heif_register_encoder_plugin,plugins,2,2
+linux-x86_64,heif_release_item_data,metadata,108,108
+linux-x86_64,heif_release_item_references,metadata,180,180
+linux-x86_64,heif_sequence_encoding_options_alloc,sequence,4,4
+linux-x86_64,heif_sequence_encoding_options_copy,sequence,2,2
+linux-x86_64,heif_sequence_encoding_options_release,sequence,4,4
+linux-x86_64,heif_string_release,annotations components metadata sequence,80,80
+linux-x86_64,heif_tai_clock_info_alloc,author metadata sequence,52,52
+linux-x86_64,heif_tai_clock_info_copy,metadata,24,24
+linux-x86_64,heif_tai_clock_info_release,author metadata sequence,56,56
+linux-x86_64,heif_tai_timestamp_packet_alloc,author metadata sequence,56,56
+linux-x86_64,heif_tai_timestamp_packet_copy,metadata,24,24
+linux-x86_64,heif_tai_timestamp_packet_release,author metadata sequence,84,84
+linux-x86_64,heif_text_item_get_content,annotations,2,2
+linux-x86_64,heif_text_item_get_id,annotations,2,2
+linux-x86_64,heif_text_item_get_property_extended_language,annotations,2,2
+linux-x86_64,heif_text_item_release,annotations,3,3
+linux-x86_64,heif_text_item_set_extended_language,annotations,1,1
+linux-x86_64,heif_track_add_raw_sequence_sample,sequence,6,6
+linux-x86_64,heif_track_add_reference_to_track,sequence,2,2
+linux-x86_64,heif_track_decode_next_image,sequence,28,28
+linux-x86_64,heif_track_encode_end_of_sequence,sequence,2,2
+linux-x86_64,heif_track_encode_sequence_image,sequence,6,6
+linux-x86_64,heif_track_find_referring_tracks,sequence,8,8
+linux-x86_64,heif_track_get_auxiliary_info_type,sequence,8,8
+linux-x86_64,heif_track_get_auxiliary_info_type_urn,sequence,8,8
+linux-x86_64,heif_track_get_gimi_track_content_id,sequence,8,8
+linux-x86_64,heif_track_get_id,sequence,12,12
+linux-x86_64,heif_track_get_image_resolution,sequence,4,4
+linux-x86_64,heif_track_get_next_raw_sequence_sample,sequence,28,28
+linux-x86_64,heif_track_get_number_of_repetitions,sequence,4,4
+linux-x86_64,heif_track_get_number_of_sample_aux_infos,sequence,8,8
+linux-x86_64,heif_track_get_number_of_track_reference_of_type,sequence,4,4
+linux-x86_64,heif_track_get_number_of_track_reference_types,sequence,8,8
+linux-x86_64,heif_track_get_references_from_track,sequence,4,4
+linux-x86_64,heif_track_get_sample_aux_info_types,sequence,8,8
+linux-x86_64,heif_track_get_sample_entry_type_of_first_cluster,sequence,8,8
+linux-x86_64,heif_track_get_tai_clock_info_of_first_cluster,sequence,8,8
+linux-x86_64,heif_track_get_timescale,sequence,8,8
+linux-x86_64,heif_track_get_track_handler_type,sequence,8,8
+linux-x86_64,heif_track_get_track_reference_types,sequence,4,4
+linux-x86_64,heif_track_get_urim_sample_entry_uri_of_first_cluster,sequence,4,4
+linux-x86_64,heif_track_has_alpha_channel,sequence,8,8
+linux-x86_64,heif_track_options_alloc,sequence,2,2
+linux-x86_64,heif_track_options_enable_sample_gimi_content_ids,sequence,2,2
+linux-x86_64,heif_track_options_enable_sample_tai_timestamps,sequence,2,2
+linux-x86_64,heif_track_options_release,sequence,2,2
+linux-x86_64,heif_track_options_set_gimi_track_id,sequence,4,4
+linux-x86_64,heif_track_options_set_interleaved_sample_aux_infos,sequence,2,2
+linux-x86_64,heif_track_options_set_timescale,sequence,2,2
+linux-x86_64,heif_track_release,sequence,16,16
+linux-x86_64,heif_unci_image_parameters_alloc,components,2,2
+linux-x86_64,heif_unci_image_parameters_copy,components,1,1
+linux-x86_64,heif_unci_image_parameters_release,components,2,2
+linux-x86_64,heif_unload_plugin,plugins,4,4

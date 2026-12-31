@@ -1,0 +1,1107 @@
+code,subcode,upstream_and_builtin,rust_plugin_loading
+0,0,Success,Success
+0,100,Success,Success
+0,101,Success,Success
+0,102,Success,Success
+0,103,Success,Success
+0,104,Success,Success
+0,105,Success,Success
+0,106,Success,Success
+0,107,Success,Success
+0,108,Success,Success
+0,109,Success,Success
+0,110,Success,Success
+0,111,Success,Success
+0,112,Success,Success
+0,113,Success,Success
+0,114,Success,Success
+0,115,Success,Success
+0,116,Success,Success
+0,117,Success,Success
+0,118,Success,Success
+0,119,Success,Success
+0,120,Success,Success
+0,121,Success,Success
+0,122,Success,Success
+0,123,Success,Success
+0,124,Success,Success
+0,125,Success,Success
+0,126,Success,Success
+0,127,Success,Success
+0,128,Success,Success
+0,129,Success,Success
+0,130,Success,Success
+0,131,Success,Success
+0,132,Success,Success
+0,133,Success,Success
+0,134,Success,Success
+0,135,Success,Success
+0,136,Success,Success
+0,137,Success,Success
+0,138,Success,Success
+0,139,Success,Success
+0,140,Success,Success
+0,141,Success,Success
+0,142,Success,Success
+0,143,Success,Success
+0,149,Success,Success
+0,150,Success,Success
+0,151,Success,Success
+0,152,Success,Success
+0,1000,Success,Success
+0,1001,Success,Success
+0,2000,Success,Success
+0,2001,Success,Success
+0,2002,Success,Success
+0,2003,Success,Success
+0,2004,Success,Success
+0,2005,Success,Success
+0,2006,Success,Success
+0,2007,Success,Success
+0,2008,Success,Success
+0,3000,Success,Success
+0,3001,Success,Success
+0,3002,Success,Success
+0,3003,Success,Success
+0,3004,Success,Success
+0,3005,Success,Success
+0,3006,Success,Success
+0,3007,Success,Success
+0,3008,Success,Success
+0,4000,Success,Success
+0,5000,Success,Success
+0,5001,Success,Success
+0,5002,Success,Success
+0,5003,Success,Success
+0,5004,Success,Success
+0,6000,Success,Success
+0,6001,Success,Success
+0,6002,Success,Success
+0,6003,Success,Success
+1,0,Input file does not exist: Unspecified,Input file does not exist: Unspecified
+1,100,Input file does not exist: Unexpected end of file,Input file does not exist: Unexpected end of file
+1,101,Input file does not exist: Invalid box size,Input file does not exist: Invalid box size
+1,102,Input file does not exist: No 'ftyp' box,Input file does not exist: No 'ftyp' box
+1,103,Input file does not exist: No 'idat' box,Input file does not exist: No 'idat' box
+1,104,Input file does not exist: No 'meta' box,Input file does not exist: No 'meta' box
+1,105,Input file does not exist: No 'hdlr' box,Input file does not exist: No 'hdlr' box
+1,106,Input file does not exist: No 'hvcC' box,Input file does not exist: No 'hvcC' box
+1,107,Input file does not exist: No 'pitm' box,Input file does not exist: No 'pitm' box
+1,108,Input file does not exist: No 'ipco' box,Input file does not exist: No 'ipco' box
+1,109,Input file does not exist: No 'ipma' box,Input file does not exist: No 'ipma' box
+1,110,Input file does not exist: No 'iloc' box,Input file does not exist: No 'iloc' box
+1,111,Input file does not exist: No 'iinf' box,Input file does not exist: No 'iinf' box
+1,112,Input file does not exist: No 'iprp' box,Input file does not exist: No 'iprp' box
+1,113,Input file does not exist: No 'iref' box,Input file does not exist: No 'iref' box
+1,114,Input file does not exist: Not a 'pict' handler,Input file does not exist: Not a 'pict' handler
+1,115,Input file does not exist: 'ipma' box references a non-existing property,Input file does not exist: 'ipma' box references a non-existing property
+1,116,Input file does not exist: No properties assigned to item,Input file does not exist: No properties assigned to item
+1,117,Input file does not exist: Item has no data,Input file does not exist: Item has no data
+1,118,Input file does not exist: Invalid grid data,Input file does not exist: Invalid grid data
+1,119,Input file does not exist: Missing grid images,Input file does not exist: Missing grid images
+1,120,Input file does not exist: Invalid clean-aperture specification,Input file does not exist: Invalid clean-aperture specification
+1,121,Input file does not exist: Invalid overlay data,Input file does not exist: Invalid overlay data
+1,122,Input file does not exist: Overlay image outside of canvas area,Input file does not exist: Overlay image outside of canvas area
+1,123,Input file does not exist: Type of auxiliary image unspecified,Input file does not exist: Type of auxiliary image unspecified
+1,124,Input file does not exist: No or invalid primary item,Input file does not exist: No or invalid primary item
+1,125,Input file does not exist: No 'infe' box,Input file does not exist: No 'infe' box
+1,126,Input file does not exist: Unknown color profile type,Input file does not exist: Unknown color profile type
+1,127,Input file does not exist: Wrong tile image chroma format,Input file does not exist: Wrong tile image chroma format
+1,128,Input file does not exist: Invalid fractional number,Input file does not exist: Invalid fractional number
+1,129,Input file does not exist: Invalid image size,Input file does not exist: Invalid image size
+1,130,Input file does not exist: Invalid pixi box,Input file does not exist: Invalid pixi box
+1,131,Input file does not exist: No 'av1C' box,Input file does not exist: No 'av1C' box
+1,132,Input file does not exist: Wrong tile image pixel depth,Input file does not exist: Wrong tile image pixel depth
+1,133,Input file does not exist: Unknown NCLX color primaries,Input file does not exist: Unknown NCLX color primaries
+1,134,Input file does not exist: Unknown NCLX transfer characteristics,Input file does not exist: Unknown NCLX transfer characteristics
+1,135,Input file does not exist: Unknown NCLX matrix coefficients,Input file does not exist: Unknown NCLX matrix coefficients
+1,136,Input file does not exist: Invalid region item data,Input file does not exist: Invalid region item data
+1,137,Input file does not exist: Image has no 'ispe' property,Input file does not exist: Image has no 'ispe' property
+1,138,Input file does not exist: Camera intrinsic matrix undefined,Input file does not exist: Camera intrinsic matrix undefined
+1,139,Input file does not exist: Camera extrinsic matrix undefined,Input file does not exist: Camera extrinsic matrix undefined
+1,140,Input file does not exist: Invalid JPEG 2000 codestream,Input file does not exist: Invalid JPEG 2000 codestream
+1,141,Input file does not exist: No 'vvcC' box,Input file does not exist: No 'vvcC' box
+1,142,Input file does not exist: No 'icbr' box,Input file does not exist: No 'icbr' box
+1,143,Input file does not exist: No 'avcC' box,Input file does not exist: No 'avcC' box
+1,149,Input file does not exist: Unsupported or invalid 'mini' box,Input file does not exist: Unsupported or invalid 'mini' box
+1,150,Input file does not exist: Invalid data in generic compression inflation,Input file does not exist: Invalid data in generic compression inflation
+1,151,Input file does not exist: No 'moov' box,Input file does not exist: No 'moov' box
+1,152,Input file does not exist: colr box and bitstream colour signalling disagree,Input file does not exist: colr box and bitstream colour signalling disagree
+1,1000,Input file does not exist: Security limit exceeded,Input file does not exist: Security limit exceeded
+1,1001,Input file does not exist: Compression initialisation method error,Input file does not exist: Compression initialisation method error
+1,2000,Input file does not exist: Non-existing item ID referenced,Input file does not exist: Non-existing item ID referenced
+1,2001,Input file does not exist: NULL argument received,Input file does not exist: NULL argument received
+1,2002,Input file does not exist: Non-existing image channel referenced,Input file does not exist: Non-existing image channel referenced
+1,2003,Input file does not exist: The version of the passed plugin is not supported,Input file does not exist: The version of the passed plugin is not supported
+1,2004,Input file does not exist: The version of the passed writer is not supported,Input file does not exist: The version of the passed writer is not supported
+1,2005,Input file does not exist: Unsupported parameter,Input file does not exist: Unsupported parameter
+1,2006,Input file does not exist: Invalid parameter value,Input file does not exist: Invalid parameter value
+1,2007,Input file does not exist: Invalid property,Input file does not exist: Invalid property
+1,2008,Input file does not exist: Image reference cycle,Input file does not exist: Image reference cycle
+1,3000,Input file does not exist: Unsupported codec,Input file does not exist: Unsupported codec
+1,3001,Input file does not exist: Unsupported image type,Input file does not exist: Unsupported image type
+1,3002,Input file does not exist: Unsupported data version,Input file does not exist: Unsupported data version
+1,3003,Input file does not exist: Unsupported color conversion,Input file does not exist: Unsupported color conversion
+1,3004,Input file does not exist: Unsupported item construction method,Input file does not exist: Unsupported item construction method
+1,3005,Input file does not exist: Unsupported header compression method,Input file does not exist: Unsupported header compression method
+1,3006,Input file does not exist: Unsupported generic compression method,Input file does not exist: Unsupported generic compression method
+1,3007,Input file does not exist: Unsupported essential item property,Input file does not exist: Unsupported essential item property
+1,3008,Input file does not exist: Unsupported track type,Input file does not exist: Unsupported track type
+1,4000,Input file does not exist: Unsupported bit depth,Input file does not exist: Unsupported bit depth
+1,5000,Input file does not exist: Cannot write output data,Input file does not exist: Cannot write output data
+1,5001,Input file does not exist: Initialization problem,Input file does not exist: Initialization problem
+1,5002,Input file does not exist: Encoding problem,Input file does not exist: Encoding problem
+1,5003,Input file does not exist: Cleanup problem,Input file does not exist: Cleanup problem
+1,5004,Input file does not exist: Too many regions (>255) in an 'rgan' item.,Input file does not exist: Too many regions (>255) in an 'rgan' item.
+1,6000,Input file does not exist: Plugin file cannot be loaded,Input file does not exist: Plugin file cannot be loaded
+1,6001,Input file does not exist: Trying to remove a plugin that is not loaded,Input file does not exist: Trying to remove a plugin that is not loaded
+1,6002,Input file does not exist: Error while scanning the directory for plugins,Input file does not exist: Error while scanning the directory for plugins
+1,6003,Input file does not exist: Support for this compression format has not been built in,Input file does not exist: No decoding plugin installed for this compression format
+2,0,Invalid input: Unspecified,Invalid input: Unspecified
+2,100,Invalid input: Unexpected end of file,Invalid input: Unexpected end of file
+2,101,Invalid input: Invalid box size,Invalid input: Invalid box size
+2,102,Invalid input: No 'ftyp' box,Invalid input: No 'ftyp' box
+2,103,Invalid input: No 'idat' box,Invalid input: No 'idat' box
+2,104,Invalid input: No 'meta' box,Invalid input: No 'meta' box
+2,105,Invalid input: No 'hdlr' box,Invalid input: No 'hdlr' box
+2,106,Invalid input: No 'hvcC' box,Invalid input: No 'hvcC' box
+2,107,Invalid input: No 'pitm' box,Invalid input: No 'pitm' box
+2,108,Invalid input: No 'ipco' box,Invalid input: No 'ipco' box
+2,109,Invalid input: No 'ipma' box,Invalid input: No 'ipma' box
+2,110,Invalid input: No 'iloc' box,Invalid input: No 'iloc' box
+2,111,Invalid input: No 'iinf' box,Invalid input: No 'iinf' box
+2,112,Invalid input: No 'iprp' box,Invalid input: No 'iprp' box
+2,113,Invalid input: No 'iref' box,Invalid input: No 'iref' box
+2,114,Invalid input: Not a 'pict' handler,Invalid input: Not a 'pict' handler
+2,115,Invalid input: 'ipma' box references a non-existing property,Invalid input: 'ipma' box references a non-existing property
+2,116,Invalid input: No properties assigned to item,Invalid input: No properties assigned to item
+2,117,Invalid input: Item has no data,Invalid input: Item has no data
+2,118,Invalid input: Invalid grid data,Invalid input: Invalid grid data
+2,119,Invalid input: Missing grid images,Invalid input: Missing grid images
+2,120,Invalid input: Invalid clean-aperture specification,Invalid input: Invalid clean-aperture specification
+2,121,Invalid input: Invalid overlay data,Invalid input: Invalid overlay data
+2,122,Invalid input: Overlay image outside of canvas area,Invalid input: Overlay image outside of canvas area
+2,123,Invalid input: Type of auxiliary image unspecified,Invalid input: Type of auxiliary image unspecified
+2,124,Invalid input: No or invalid primary item,Invalid input: No or invalid primary item
+2,125,Invalid input: No 'infe' box,Invalid input: No 'infe' box
+2,126,Invalid input: Unknown color profile type,Invalid input: Unknown color profile type
+2,127,Invalid input: Wrong tile image chroma format,Invalid input: Wrong tile image chroma format
+2,128,Invalid input: Invalid fractional number,Invalid input: Invalid fractional number
+2,129,Invalid input: Invalid image size,Invalid input: Invalid image size
+2,130,Invalid input: Invalid pixi box,Invalid input: Invalid pixi box
+2,131,Invalid input: No 'av1C' box,Invalid input: No 'av1C' box
+2,132,Invalid input: Wrong tile image pixel depth,Invalid input: Wrong tile image pixel depth
+2,133,Invalid input: Unknown NCLX color primaries,Invalid input: Unknown NCLX color primaries
+2,134,Invalid input: Unknown NCLX transfer characteristics,Invalid input: Unknown NCLX transfer characteristics
+2,135,Invalid input: Unknown NCLX matrix coefficients,Invalid input: Unknown NCLX matrix coefficients
+2,136,Invalid input: Invalid region item data,Invalid input: Invalid region item data
+2,137,Invalid input: Image has no 'ispe' property,Invalid input: Image has no 'ispe' property
+2,138,Invalid input: Camera intrinsic matrix undefined,Invalid input: Camera intrinsic matrix undefined
+2,139,Invalid input: Camera extrinsic matrix undefined,Invalid input: Camera extrinsic matrix undefined
+2,140,Invalid input: Invalid JPEG 2000 codestream,Invalid input: Invalid JPEG 2000 codestream
+2,141,Invalid input: No 'vvcC' box,Invalid input: No 'vvcC' box
+2,142,Invalid input: No 'icbr' box,Invalid input: No 'icbr' box
+2,143,Invalid input: No 'avcC' box,Invalid input: No 'avcC' box
+2,149,Invalid input: Unsupported or invalid 'mini' box,Invalid input: Unsupported or invalid 'mini' box
+2,150,Invalid input: Invalid data in generic compression inflation,Invalid input: Invalid data in generic compression inflation
+2,151,Invalid input: No 'moov' box,Invalid input: No 'moov' box
+2,152,Invalid input: colr box and bitstream colour signalling disagree,Invalid input: colr box and bitstream colour signalling disagree
+2,1000,Invalid input: Security limit exceeded,Invalid input: Security limit exceeded
+2,1001,Invalid input: Compression initialisation method error,Invalid input: Compression initialisation method error
+2,2000,Invalid input: Non-existing item ID referenced,Invalid input: Non-existing item ID referenced
+2,2001,Invalid input: NULL argument received,Invalid input: NULL argument received
+2,2002,Invalid input: Non-existing image channel referenced,Invalid input: Non-existing image channel referenced
+2,2003,Invalid input: The version of the passed plugin is not supported,Invalid input: The version of the passed plugin is not supported
+2,2004,Invalid input: The version of the passed writer is not supported,Invalid input: The version of the passed writer is not supported
+2,2005,Invalid input: Unsupported parameter,Invalid input: Unsupported parameter
+2,2006,Invalid input: Invalid parameter value,Invalid input: Invalid parameter value
+2,2007,Invalid input: Invalid property,Invalid input: Invalid property
+2,2008,Invalid input: Image reference cycle,Invalid input: Image reference cycle
+2,3000,Invalid input: Unsupported codec,Invalid input: Unsupported codec
+2,3001,Invalid input: Unsupported image type,Invalid input: Unsupported image type
+2,3002,Invalid input: Unsupported data version,Invalid input: Unsupported data version
+2,3003,Invalid input: Unsupported color conversion,Invalid input: Unsupported color conversion
+2,3004,Invalid input: Unsupported item construction method,Invalid input: Unsupported item construction method
+2,3005,Invalid input: Unsupported header compression method,Invalid input: Unsupported header compression method
+2,3006,Invalid input: Unsupported generic compression method,Invalid input: Unsupported generic compression method
+2,3007,Invalid input: Unsupported essential item property,Invalid input: Unsupported essential item property
+2,3008,Invalid input: Unsupported track type,Invalid input: Unsupported track type
+2,4000,Invalid input: Unsupported bit depth,Invalid input: Unsupported bit depth
+2,5000,Invalid input: Cannot write output data,Invalid input: Cannot write output data
+2,5001,Invalid input: Initialization problem,Invalid input: Initialization problem
+2,5002,Invalid input: Encoding problem,Invalid input: Encoding problem
+2,5003,Invalid input: Cleanup problem,Invalid input: Cleanup problem
+2,5004,Invalid input: Too many regions (>255) in an 'rgan' item.,Invalid input: Too many regions (>255) in an 'rgan' item.
+2,6000,Invalid input: Plugin file cannot be loaded,Invalid input: Plugin file cannot be loaded
+2,6001,Invalid input: Trying to remove a plugin that is not loaded,Invalid input: Trying to remove a plugin that is not loaded
+2,6002,Invalid input: Error while scanning the directory for plugins,Invalid input: Error while scanning the directory for plugins
+2,6003,Invalid input: Support for this compression format has not been built in,Invalid input: No decoding plugin installed for this compression format
+3,0,Unsupported file-type: Unspecified,Unsupported file-type: Unspecified
+3,100,Unsupported file-type: Unexpected end of file,Unsupported file-type: Unexpected end of file
+3,101,Unsupported file-type: Invalid box size,Unsupported file-type: Invalid box size
+3,102,Unsupported file-type: No 'ftyp' box,Unsupported file-type: No 'ftyp' box
+3,103,Unsupported file-type: No 'idat' box,Unsupported file-type: No 'idat' box
+3,104,Unsupported file-type: No 'meta' box,Unsupported file-type: No 'meta' box
+3,105,Unsupported file-type: No 'hdlr' box,Unsupported file-type: No 'hdlr' box
+3,106,Unsupported file-type: No 'hvcC' box,Unsupported file-type: No 'hvcC' box
+3,107,Unsupported file-type: No 'pitm' box,Unsupported file-type: No 'pitm' box
+3,108,Unsupported file-type: No 'ipco' box,Unsupported file-type: No 'ipco' box
+3,109,Unsupported file-type: No 'ipma' box,Unsupported file-type: No 'ipma' box
+3,110,Unsupported file-type: No 'iloc' box,Unsupported file-type: No 'iloc' box
+3,111,Unsupported file-type: No 'iinf' box,Unsupported file-type: No 'iinf' box
+3,112,Unsupported file-type: No 'iprp' box,Unsupported file-type: No 'iprp' box
+3,113,Unsupported file-type: No 'iref' box,Unsupported file-type: No 'iref' box
+3,114,Unsupported file-type: Not a 'pict' handler,Unsupported file-type: Not a 'pict' handler
+3,115,Unsupported file-type: 'ipma' box references a non-existing property,Unsupported file-type: 'ipma' box references a non-existing property
+3,116,Unsupported file-type: No properties assigned to item,Unsupported file-type: No properties assigned to item
+3,117,Unsupported file-type: Item has no data,Unsupported file-type: Item has no data
+3,118,Unsupported file-type: Invalid grid data,Unsupported file-type: Invalid grid data
+3,119,Unsupported file-type: Missing grid images,Unsupported file-type: Missing grid images
+3,120,Unsupported file-type: Invalid clean-aperture specification,Unsupported file-type: Invalid clean-aperture specification
+3,121,Unsupported file-type: Invalid overlay data,Unsupported file-type: Invalid overlay data
+3,122,Unsupported file-type: Overlay image outside of canvas area,Unsupported file-type: Overlay image outside of canvas area
+3,123,Unsupported file-type: Type of auxiliary image unspecified,Unsupported file-type: Type of auxiliary image unspecified
+3,124,Unsupported file-type: No or invalid primary item,Unsupported file-type: No or invalid primary item
+3,125,Unsupported file-type: No 'infe' box,Unsupported file-type: No 'infe' box
+3,126,Unsupported file-type: Unknown color profile type,Unsupported file-type: Unknown color profile type
+3,127,Unsupported file-type: Wrong tile image chroma format,Unsupported file-type: Wrong tile image chroma format
+3,128,Unsupported file-type: Invalid fractional number,Unsupported file-type: Invalid fractional number
+3,129,Unsupported file-type: Invalid image size,Unsupported file-type: Invalid image size
+3,130,Unsupported file-type: Invalid pixi box,Unsupported file-type: Invalid pixi box
+3,131,Unsupported file-type: No 'av1C' box,Unsupported file-type: No 'av1C' box
+3,132,Unsupported file-type: Wrong tile image pixel depth,Unsupported file-type: Wrong tile image pixel depth
+3,133,Unsupported file-type: Unknown NCLX color primaries,Unsupported file-type: Unknown NCLX color primaries
+3,134,Unsupported file-type: Unknown NCLX transfer characteristics,Unsupported file-type: Unknown NCLX transfer characteristics
+3,135,Unsupported file-type: Unknown NCLX matrix coefficients,Unsupported file-type: Unknown NCLX matrix coefficients
+3,136,Unsupported file-type: Invalid region item data,Unsupported file-type: Invalid region item data
+3,137,Unsupported file-type: Image has no 'ispe' property,Unsupported file-type: Image has no 'ispe' property
+3,138,Unsupported file-type: Camera intrinsic matrix undefined,Unsupported file-type: Camera intrinsic matrix undefined
+3,139,Unsupported file-type: Camera extrinsic matrix undefined,Unsupported file-type: Camera extrinsic matrix undefined
+3,140,Unsupported file-type: Invalid JPEG 2000 codestream,Unsupported file-type: Invalid JPEG 2000 codestream
+3,141,Unsupported file-type: No 'vvcC' box,Unsupported file-type: No 'vvcC' box
+3,142,Unsupported file-type: No 'icbr' box,Unsupported file-type: No 'icbr' box
+3,143,Unsupported file-type: No 'avcC' box,Unsupported file-type: No 'avcC' box
+3,149,Unsupported file-type: Unsupported or invalid 'mini' box,Unsupported file-type: Unsupported or invalid 'mini' box
+3,150,Unsupported file-type: Invalid data in generic compression inflation,Unsupported file-type: Invalid data in generic compression inflation
+3,151,Unsupported file-type: No 'moov' box,Unsupported file-type: No 'moov' box
+3,152,Unsupported file-type: colr box and bitstream colour signalling disagree,Unsupported file-type: colr box and bitstream colour signalling disagree
+3,1000,Unsupported file-type: Security limit exceeded,Unsupported file-type: Security limit exceeded
+3,1001,Unsupported file-type: Compression initialisation method error,Unsupported file-type: Compression initialisation method error
+3,2000,Unsupported file-type: Non-existing item ID referenced,Unsupported file-type: Non-existing item ID referenced
+3,2001,Unsupported file-type: NULL argument received,Unsupported file-type: NULL argument received
+3,2002,Unsupported file-type: Non-existing image channel referenced,Unsupported file-type: Non-existing image channel referenced
+3,2003,Unsupported file-type: The version of the passed plugin is not supported,Unsupported file-type: The version of the passed plugin is not supported
+3,2004,Unsupported file-type: The version of the passed writer is not supported,Unsupported file-type: The version of the passed writer is not supported
+3,2005,Unsupported file-type: Unsupported parameter,Unsupported file-type: Unsupported parameter
+3,2006,Unsupported file-type: Invalid parameter value,Unsupported file-type: Invalid parameter value
+3,2007,Unsupported file-type: Invalid property,Unsupported file-type: Invalid property
+3,2008,Unsupported file-type: Image reference cycle,Unsupported file-type: Image reference cycle
+3,3000,Unsupported file-type: Unsupported codec,Unsupported file-type: Unsupported codec
+3,3001,Unsupported file-type: Unsupported image type,Unsupported file-type: Unsupported image type
+3,3002,Unsupported file-type: Unsupported data version,Unsupported file-type: Unsupported data version
+3,3003,Unsupported file-type: Unsupported color conversion,Unsupported file-type: Unsupported color conversion
+3,3004,Unsupported file-type: Unsupported item construction method,Unsupported file-type: Unsupported item construction method
+3,3005,Unsupported file-type: Unsupported header compression method,Unsupported file-type: Unsupported header compression method
+3,3006,Unsupported file-type: Unsupported generic compression method,Unsupported file-type: Unsupported generic compression method
+3,3007,Unsupported file-type: Unsupported essential item property,Unsupported file-type: Unsupported essential item property
+3,3008,Unsupported file-type: Unsupported track type,Unsupported file-type: Unsupported track type
+3,4000,Unsupported file-type: Unsupported bit depth,Unsupported file-type: Unsupported bit depth
+3,5000,Unsupported file-type: Cannot write output data,Unsupported file-type: Cannot write output data
+3,5001,Unsupported file-type: Initialization problem,Unsupported file-type: Initialization problem
+3,5002,Unsupported file-type: Encoding problem,Unsupported file-type: Encoding problem
+3,5003,Unsupported file-type: Cleanup problem,Unsupported file-type: Cleanup problem
+3,5004,Unsupported file-type: Too many regions (>255) in an 'rgan' item.,Unsupported file-type: Too many regions (>255) in an 'rgan' item.
+3,6000,Unsupported file-type: Plugin file cannot be loaded,Unsupported file-type: Plugin file cannot be loaded
+3,6001,Unsupported file-type: Trying to remove a plugin that is not loaded,Unsupported file-type: Trying to remove a plugin that is not loaded
+3,6002,Unsupported file-type: Error while scanning the directory for plugins,Unsupported file-type: Error while scanning the directory for plugins
+3,6003,Unsupported file-type: Support for this compression format has not been built in,Unsupported file-type: No decoding plugin installed for this compression format
+4,0,Unsupported feature: Unspecified,Unsupported feature: Unspecified
+4,100,Unsupported feature: Unexpected end of file,Unsupported feature: Unexpected end of file
+4,101,Unsupported feature: Invalid box size,Unsupported feature: Invalid box size
+4,102,Unsupported feature: No 'ftyp' box,Unsupported feature: No 'ftyp' box
+4,103,Unsupported feature: No 'idat' box,Unsupported feature: No 'idat' box
+4,104,Unsupported feature: No 'meta' box,Unsupported feature: No 'meta' box
+4,105,Unsupported feature: No 'hdlr' box,Unsupported feature: No 'hdlr' box
+4,106,Unsupported feature: No 'hvcC' box,Unsupported feature: No 'hvcC' box
+4,107,Unsupported feature: No 'pitm' box,Unsupported feature: No 'pitm' box
+4,108,Unsupported feature: No 'ipco' box,Unsupported feature: No 'ipco' box
+4,109,Unsupported feature: No 'ipma' box,Unsupported feature: No 'ipma' box
+4,110,Unsupported feature: No 'iloc' box,Unsupported feature: No 'iloc' box
+4,111,Unsupported feature: No 'iinf' box,Unsupported feature: No 'iinf' box
+4,112,Unsupported feature: No 'iprp' box,Unsupported feature: No 'iprp' box
+4,113,Unsupported feature: No 'iref' box,Unsupported feature: No 'iref' box
+4,114,Unsupported feature: Not a 'pict' handler,Unsupported feature: Not a 'pict' handler
+4,115,Unsupported feature: 'ipma' box references a non-existing property,Unsupported feature: 'ipma' box references a non-existing property
+4,116,Unsupported feature: No properties assigned to item,Unsupported feature: No properties assigned to item
+4,117,Unsupported feature: Item has no data,Unsupported feature: Item has no data
+4,118,Unsupported feature: Invalid grid data,Unsupported feature: Invalid grid data
+4,119,Unsupported feature: Missing grid images,Unsupported feature: Missing grid images
+4,120,Unsupported feature: Invalid clean-aperture specification,Unsupported feature: Invalid clean-aperture specification
+4,121,Unsupported feature: Invalid overlay data,Unsupported feature: Invalid overlay data
+4,122,Unsupported feature: Overlay image outside of canvas area,Unsupported feature: Overlay image outside of canvas area
+4,123,Unsupported feature: Type of auxiliary image unspecified,Unsupported feature: Type of auxiliary image unspecified
+4,124,Unsupported feature: No or invalid primary item,Unsupported feature: No or invalid primary item
+4,125,Unsupported feature: No 'infe' box,Unsupported feature: No 'infe' box
+4,126,Unsupported feature: Unknown color profile type,Unsupported feature: Unknown color profile type
+4,127,Unsupported feature: Wrong tile image chroma format,Unsupported feature: Wrong tile image chroma format
+4,128,Unsupported feature: Invalid fractional number,Unsupported feature: Invalid fractional number
+4,129,Unsupported feature: Invalid image size,Unsupported feature: Invalid image size
+4,130,Unsupported feature: Invalid pixi box,Unsupported feature: Invalid pixi box
+4,131,Unsupported feature: No 'av1C' box,Unsupported feature: No 'av1C' box
+4,132,Unsupported feature: Wrong tile image pixel depth,Unsupported feature: Wrong tile image pixel depth
+4,133,Unsupported feature: Unknown NCLX color primaries,Unsupported feature: Unknown NCLX color primaries
+4,134,Unsupported feature: Unknown NCLX transfer characteristics,Unsupported feature: Unknown NCLX transfer characteristics
+4,135,Unsupported feature: Unknown NCLX matrix coefficients,Unsupported feature: Unknown NCLX matrix coefficients
+4,136,Unsupported feature: Invalid region item data,Unsupported feature: Invalid region item data
+4,137,Unsupported feature: Image has no 'ispe' property,Unsupported feature: Image has no 'ispe' property
+4,138,Unsupported feature: Camera intrinsic matrix undefined,Unsupported feature: Camera intrinsic matrix undefined
+4,139,Unsupported feature: Camera extrinsic matrix undefined,Unsupported feature: Camera extrinsic matrix undefined
+4,140,Unsupported feature: Invalid JPEG 2000 codestream,Unsupported feature: Invalid JPEG 2000 codestream
+4,141,Unsupported feature: No 'vvcC' box,Unsupported feature: No 'vvcC' box
+4,142,Unsupported feature: No 'icbr' box,Unsupported feature: No 'icbr' box
+4,143,Unsupported feature: No 'avcC' box,Unsupported feature: No 'avcC' box
+4,149,Unsupported feature: Unsupported or invalid 'mini' box,Unsupported feature: Unsupported or invalid 'mini' box
+4,150,Unsupported feature: Invalid data in generic compression inflation,Unsupported feature: Invalid data in generic compression inflation
+4,151,Unsupported feature: No 'moov' box,Unsupported feature: No 'moov' box
+4,152,Unsupported feature: colr box and bitstream colour signalling disagree,Unsupported feature: colr box and bitstream colour signalling disagree
+4,1000,Unsupported feature: Security limit exceeded,Unsupported feature: Security limit exceeded
+4,1001,Unsupported feature: Compression initialisation method error,Unsupported feature: Compression initialisation method error
+4,2000,Unsupported feature: Non-existing item ID referenced,Unsupported feature: Non-existing item ID referenced
+4,2001,Unsupported feature: NULL argument received,Unsupported feature: NULL argument received
+4,2002,Unsupported feature: Non-existing image channel referenced,Unsupported feature: Non-existing image channel referenced
+4,2003,Unsupported feature: The version of the passed plugin is not supported,Unsupported feature: The version of the passed plugin is not supported
+4,2004,Unsupported feature: The version of the passed writer is not supported,Unsupported feature: The version of the passed writer is not supported
+4,2005,Unsupported feature: Unsupported parameter,Unsupported feature: Unsupported parameter
+4,2006,Unsupported feature: Invalid parameter value,Unsupported feature: Invalid parameter value
+4,2007,Unsupported feature: Invalid property,Unsupported feature: Invalid property
+4,2008,Unsupported feature: Image reference cycle,Unsupported feature: Image reference cycle
+4,3000,Unsupported feature: Unsupported codec,Unsupported feature: Unsupported codec
+4,3001,Unsupported feature: Unsupported image type,Unsupported feature: Unsupported image type
+4,3002,Unsupported feature: Unsupported data version,Unsupported feature: Unsupported data version
+4,3003,Unsupported feature: Unsupported color conversion,Unsupported feature: Unsupported color conversion
+4,3004,Unsupported feature: Unsupported item construction method,Unsupported feature: Unsupported item construction method
+4,3005,Unsupported feature: Unsupported header compression method,Unsupported feature: Unsupported header compression method
+4,3006,Unsupported feature: Unsupported generic compression method,Unsupported feature: Unsupported generic compression method
+4,3007,Unsupported feature: Unsupported essential item property,Unsupported feature: Unsupported essential item property
+4,3008,Unsupported feature: Unsupported track type,Unsupported feature: Unsupported track type
+4,4000,Unsupported feature: Unsupported bit depth,Unsupported feature: Unsupported bit depth
+4,5000,Unsupported feature: Cannot write output data,Unsupported feature: Cannot write output data
+4,5001,Unsupported feature: Initialization problem,Unsupported feature: Initialization problem
+4,5002,Unsupported feature: Encoding problem,Unsupported feature: Encoding problem
+4,5003,Unsupported feature: Cleanup problem,Unsupported feature: Cleanup problem
+4,5004,Unsupported feature: Too many regions (>255) in an 'rgan' item.,Unsupported feature: Too many regions (>255) in an 'rgan' item.
+4,6000,Unsupported feature: Plugin file cannot be loaded,Unsupported feature: Plugin file cannot be loaded
+4,6001,Unsupported feature: Trying to remove a plugin that is not loaded,Unsupported feature: Trying to remove a plugin that is not loaded
+4,6002,Unsupported feature: Error while scanning the directory for plugins,Unsupported feature: Error while scanning the directory for plugins
+4,6003,Unsupported feature: Support for this compression format has not been built in,Unsupported feature: No decoding plugin installed for this compression format
+5,0,Usage error: Unspecified,Usage error: Unspecified
+5,100,Usage error: Unexpected end of file,Usage error: Unexpected end of file
+5,101,Usage error: Invalid box size,Usage error: Invalid box size
+5,102,Usage error: No 'ftyp' box,Usage error: No 'ftyp' box
+5,103,Usage error: No 'idat' box,Usage error: No 'idat' box
+5,104,Usage error: No 'meta' box,Usage error: No 'meta' box
+5,105,Usage error: No 'hdlr' box,Usage error: No 'hdlr' box
+5,106,Usage error: No 'hvcC' box,Usage error: No 'hvcC' box
+5,107,Usage error: No 'pitm' box,Usage error: No 'pitm' box
+5,108,Usage error: No 'ipco' box,Usage error: No 'ipco' box
+5,109,Usage error: No 'ipma' box,Usage error: No 'ipma' box
+5,110,Usage error: No 'iloc' box,Usage error: No 'iloc' box
+5,111,Usage error: No 'iinf' box,Usage error: No 'iinf' box
+5,112,Usage error: No 'iprp' box,Usage error: No 'iprp' box
+5,113,Usage error: No 'iref' box,Usage error: No 'iref' box
+5,114,Usage error: Not a 'pict' handler,Usage error: Not a 'pict' handler
+5,115,Usage error: 'ipma' box references a non-existing property,Usage error: 'ipma' box references a non-existing property
+5,116,Usage error: No properties assigned to item,Usage error: No properties assigned to item
+5,117,Usage error: Item has no data,Usage error: Item has no data
+5,118,Usage error: Invalid grid data,Usage error: Invalid grid data
+5,119,Usage error: Missing grid images,Usage error: Missing grid images
+5,120,Usage error: Invalid clean-aperture specification,Usage error: Invalid clean-aperture specification
+5,121,Usage error: Invalid overlay data,Usage error: Invalid overlay data
+5,122,Usage error: Overlay image outside of canvas area,Usage error: Overlay image outside of canvas area
+5,123,Usage error: Type of auxiliary image unspecified,Usage error: Type of auxiliary image unspecified
+5,124,Usage error: No or invalid primary item,Usage error: No or invalid primary item
+5,125,Usage error: No 'infe' box,Usage error: No 'infe' box
+5,126,Usage error: Unknown color profile type,Usage error: Unknown color profile type
+5,127,Usage error: Wrong tile image chroma format,Usage error: Wrong tile image chroma format
+5,128,Usage error: Invalid fractional number,Usage error: Invalid fractional number
+5,129,Usage error: Invalid image size,Usage error: Invalid image size
+5,130,Usage error: Invalid pixi box,Usage error: Invalid pixi box
+5,131,Usage error: No 'av1C' box,Usage error: No 'av1C' box
+5,132,Usage error: Wrong tile image pixel depth,Usage error: Wrong tile image pixel depth
+5,133,Usage error: Unknown NCLX color primaries,Usage error: Unknown NCLX color primaries
+5,134,Usage error: Unknown NCLX transfer characteristics,Usage error: Unknown NCLX transfer characteristics
+5,135,Usage error: Unknown NCLX matrix coefficients,Usage error: Unknown NCLX matrix coefficients
+5,136,Usage error: Invalid region item data,Usage error: Invalid region item data
+5,137,Usage error: Image has no 'ispe' property,Usage error: Image has no 'ispe' property
+5,138,Usage error: Camera intrinsic matrix undefined,Usage error: Camera intrinsic matrix undefined
+5,139,Usage error: Camera extrinsic matrix undefined,Usage error: Camera extrinsic matrix undefined
+5,140,Usage error: Invalid JPEG 2000 codestream,Usage error: Invalid JPEG 2000 codestream
+5,141,Usage error: No 'vvcC' box,Usage error: No 'vvcC' box
+5,142,Usage error: No 'icbr' box,Usage error: No 'icbr' box
+5,143,Usage error: No 'avcC' box,Usage error: No 'avcC' box
+5,149,Usage error: Unsupported or invalid 'mini' box,Usage error: Unsupported or invalid 'mini' box
+5,150,Usage error: Invalid data in generic compression inflation,Usage error: Invalid data in generic compression inflation
+5,151,Usage error: No 'moov' box,Usage error: No 'moov' box
+5,152,Usage error: colr box and bitstream colour signalling disagree,Usage error: colr box and bitstream colour signalling disagree
+5,1000,Usage error: Security limit exceeded,Usage error: Security limit exceeded
+5,1001,Usage error: Compression initialisation method error,Usage error: Compression initialisation method error
+5,2000,Usage error: Non-existing item ID referenced,Usage error: Non-existing item ID referenced
+5,2001,Usage error: NULL argument received,Usage error: NULL argument received
+5,2002,Usage error: Non-existing image channel referenced,Usage error: Non-existing image channel referenced
+5,2003,Usage error: The version of the passed plugin is not supported,Usage error: The version of the passed plugin is not supported
+5,2004,Usage error: The version of the passed writer is not supported,Usage error: The version of the passed writer is not supported
+5,2005,Usage error: Unsupported parameter,Usage error: Unsupported parameter
+5,2006,Usage error: Invalid parameter value,Usage error: Invalid parameter value
+5,2007,Usage error: Invalid property,Usage error: Invalid property
+5,2008,Usage error: Image reference cycle,Usage error: Image reference cycle
+5,3000,Usage error: Unsupported codec,Usage error: Unsupported codec
+5,3001,Usage error: Unsupported image type,Usage error: Unsupported image type
+5,3002,Usage error: Unsupported data version,Usage error: Unsupported data version
+5,3003,Usage error: Unsupported color conversion,Usage error: Unsupported color conversion
+5,3004,Usage error: Unsupported item construction method,Usage error: Unsupported item construction method
+5,3005,Usage error: Unsupported header compression method,Usage error: Unsupported header compression method
+5,3006,Usage error: Unsupported generic compression method,Usage error: Unsupported generic compression method
+5,3007,Usage error: Unsupported essential item property,Usage error: Unsupported essential item property
+5,3008,Usage error: Unsupported track type,Usage error: Unsupported track type
+5,4000,Usage error: Unsupported bit depth,Usage error: Unsupported bit depth
+5,5000,Usage error: Cannot write output data,Usage error: Cannot write output data
+5,5001,Usage error: Initialization problem,Usage error: Initialization problem
+5,5002,Usage error: Encoding problem,Usage error: Encoding problem
+5,5003,Usage error: Cleanup problem,Usage error: Cleanup problem
+5,5004,Usage error: Too many regions (>255) in an 'rgan' item.,Usage error: Too many regions (>255) in an 'rgan' item.
+5,6000,Usage error: Plugin file cannot be loaded,Usage error: Plugin file cannot be loaded
+5,6001,Usage error: Trying to remove a plugin that is not loaded,Usage error: Trying to remove a plugin that is not loaded
+5,6002,Usage error: Error while scanning the directory for plugins,Usage error: Error while scanning the directory for plugins
+5,6003,Usage error: Support for this compression format has not been built in,Usage error: No decoding plugin installed for this compression format
+6,0,Memory allocation error: Unspecified,Memory allocation error: Unspecified
+6,100,Memory allocation error: Unexpected end of file,Memory allocation error: Unexpected end of file
+6,101,Memory allocation error: Invalid box size,Memory allocation error: Invalid box size
+6,102,Memory allocation error: No 'ftyp' box,Memory allocation error: No 'ftyp' box
+6,103,Memory allocation error: No 'idat' box,Memory allocation error: No 'idat' box
+6,104,Memory allocation error: No 'meta' box,Memory allocation error: No 'meta' box
+6,105,Memory allocation error: No 'hdlr' box,Memory allocation error: No 'hdlr' box
+6,106,Memory allocation error: No 'hvcC' box,Memory allocation error: No 'hvcC' box
+6,107,Memory allocation error: No 'pitm' box,Memory allocation error: No 'pitm' box
+6,108,Memory allocation error: No 'ipco' box,Memory allocation error: No 'ipco' box
+6,109,Memory allocation error: No 'ipma' box,Memory allocation error: No 'ipma' box
+6,110,Memory allocation error: No 'iloc' box,Memory allocation error: No 'iloc' box
+6,111,Memory allocation error: No 'iinf' box,Memory allocation error: No 'iinf' box
+6,112,Memory allocation error: No 'iprp' box,Memory allocation error: No 'iprp' box
+6,113,Memory allocation error: No 'iref' box,Memory allocation error: No 'iref' box
+6,114,Memory allocation error: Not a 'pict' handler,Memory allocation error: Not a 'pict' handler
+6,115,Memory allocation error: 'ipma' box references a non-existing property,Memory allocation error: 'ipma' box references a non-existing property
+6,116,Memory allocation error: No properties assigned to item,Memory allocation error: No properties assigned to item
+6,117,Memory allocation error: Item has no data,Memory allocation error: Item has no data
+6,118,Memory allocation error: Invalid grid data,Memory allocation error: Invalid grid data
+6,119,Memory allocation error: Missing grid images,Memory allocation error: Missing grid images
+6,120,Memory allocation error: Invalid clean-aperture specification,Memory allocation error: Invalid clean-aperture specification
+6,121,Memory allocation error: Invalid overlay data,Memory allocation error: Invalid overlay data
+6,122,Memory allocation error: Overlay image outside of canvas area,Memory allocation error: Overlay image outside of canvas area
+6,123,Memory allocation error: Type of auxiliary image unspecified,Memory allocation error: Type of auxiliary image unspecified
+6,124,Memory allocation error: No or invalid primary item,Memory allocation error: No or invalid primary item
+6,125,Memory allocation error: No 'infe' box,Memory allocation error: No 'infe' box
+6,126,Memory allocation error: Unknown color profile type,Memory allocation error: Unknown color profile type
+6,127,Memory allocation error: Wrong tile image chroma format,Memory allocation error: Wrong tile image chroma format
+6,128,Memory allocation error: Invalid fractional number,Memory allocation error: Invalid fractional number
+6,129,Memory allocation error: Invalid image size,Memory allocation error: Invalid image size
+6,130,Memory allocation error: Invalid pixi box,Memory allocation error: Invalid pixi box
+6,131,Memory allocation error: No 'av1C' box,Memory allocation error: No 'av1C' box
+6,132,Memory allocation error: Wrong tile image pixel depth,Memory allocation error: Wrong tile image pixel depth
+6,133,Memory allocation error: Unknown NCLX color primaries,Memory allocation error: Unknown NCLX color primaries
+6,134,Memory allocation error: Unknown NCLX transfer characteristics,Memory allocation error: Unknown NCLX transfer characteristics
+6,135,Memory allocation error: Unknown NCLX matrix coefficients,Memory allocation error: Unknown NCLX matrix coefficients
+6,136,Memory allocation error: Invalid region item data,Memory allocation error: Invalid region item data
+6,137,Memory allocation error: Image has no 'ispe' property,Memory allocation error: Image has no 'ispe' property
+6,138,Memory allocation error: Camera intrinsic matrix undefined,Memory allocation error: Camera intrinsic matrix undefined
+6,139,Memory allocation error: Camera extrinsic matrix undefined,Memory allocation error: Camera extrinsic matrix undefined
+6,140,Memory allocation error: Invalid JPEG 2000 codestream,Memory allocation error: Invalid JPEG 2000 codestream
+6,141,Memory allocation error: No 'vvcC' box,Memory allocation error: No 'vvcC' box
+6,142,Memory allocation error: No 'icbr' box,Memory allocation error: No 'icbr' box
+6,143,Memory allocation error: No 'avcC' box,Memory allocation error: No 'avcC' box
+6,149,Memory allocation error: Unsupported or invalid 'mini' box,Memory allocation error: Unsupported or invalid 'mini' box
+6,150,Memory allocation error: Invalid data in generic compression inflation,Memory allocation error: Invalid data in generic compression inflation
+6,151,Memory allocation error: No 'moov' box,Memory allocation error: No 'moov' box
+6,152,Memory allocation error: colr box and bitstream colour signalling disagree,Memory allocation error: colr box and bitstream colour signalling disagree
+6,1000,Memory allocation error: Security limit exceeded,Memory allocation error: Security limit exceeded
+6,1001,Memory allocation error: Compression initialisation method error,Memory allocation error: Compression initialisation method error
+6,2000,Memory allocation error: Non-existing item ID referenced,Memory allocation error: Non-existing item ID referenced
+6,2001,Memory allocation error: NULL argument received,Memory allocation error: NULL argument received
+6,2002,Memory allocation error: Non-existing image channel referenced,Memory allocation error: Non-existing image channel referenced
+6,2003,Memory allocation error: The version of the passed plugin is not supported,Memory allocation error: The version of the passed plugin is not supported
+6,2004,Memory allocation error: The version of the passed writer is not supported,Memory allocation error: The version of the passed writer is not supported
+6,2005,Memory allocation error: Unsupported parameter,Memory allocation error: Unsupported parameter
+6,2006,Memory allocation error: Invalid parameter value,Memory allocation error: Invalid parameter value
+6,2007,Memory allocation error: Invalid property,Memory allocation error: Invalid property
+6,2008,Memory allocation error: Image reference cycle,Memory allocation error: Image reference cycle
+6,3000,Memory allocation error: Unsupported codec,Memory allocation error: Unsupported codec
+6,3001,Memory allocation error: Unsupported image type,Memory allocation error: Unsupported image type
+6,3002,Memory allocation error: Unsupported data version,Memory allocation error: Unsupported data version
+6,3003,Memory allocation error: Unsupported color conversion,Memory allocation error: Unsupported color conversion
+6,3004,Memory allocation error: Unsupported item construction method,Memory allocation error: Unsupported item construction method
+6,3005,Memory allocation error: Unsupported header compression method,Memory allocation error: Unsupported header compression method
+6,3006,Memory allocation error: Unsupported generic compression method,Memory allocation error: Unsupported generic compression method
+6,3007,Memory allocation error: Unsupported essential item property,Memory allocation error: Unsupported essential item property
+6,3008,Memory allocation error: Unsupported track type,Memory allocation error: Unsupported track type
+6,4000,Memory allocation error: Unsupported bit depth,Memory allocation error: Unsupported bit depth
+6,5000,Memory allocation error: Cannot write output data,Memory allocation error: Cannot write output data
+6,5001,Memory allocation error: Initialization problem,Memory allocation error: Initialization problem
+6,5002,Memory allocation error: Encoding problem,Memory allocation error: Encoding problem
+6,5003,Memory allocation error: Cleanup problem,Memory allocation error: Cleanup problem
+6,5004,Memory allocation error: Too many regions (>255) in an 'rgan' item.,Memory allocation error: Too many regions (>255) in an 'rgan' item.
+6,6000,Memory allocation error: Plugin file cannot be loaded,Memory allocation error: Plugin file cannot be loaded
+6,6001,Memory allocation error: Trying to remove a plugin that is not loaded,Memory allocation error: Trying to remove a plugin that is not loaded
+6,6002,Memory allocation error: Error while scanning the directory for plugins,Memory allocation error: Error while scanning the directory for plugins
+6,6003,Memory allocation error: Support for this compression format has not been built in,Memory allocation error: No decoding plugin installed for this compression format
+7,0,Decoder plugin generated an error: Unspecified,Decoder plugin generated an error: Unspecified
+7,100,Decoder plugin generated an error: Unexpected end of file,Decoder plugin generated an error: Unexpected end of file
+7,101,Decoder plugin generated an error: Invalid box size,Decoder plugin generated an error: Invalid box size
+7,102,Decoder plugin generated an error: No 'ftyp' box,Decoder plugin generated an error: No 'ftyp' box
+7,103,Decoder plugin generated an error: No 'idat' box,Decoder plugin generated an error: No 'idat' box
+7,104,Decoder plugin generated an error: No 'meta' box,Decoder plugin generated an error: No 'meta' box
+7,105,Decoder plugin generated an error: No 'hdlr' box,Decoder plugin generated an error: No 'hdlr' box
+7,106,Decoder plugin generated an error: No 'hvcC' box,Decoder plugin generated an error: No 'hvcC' box
+7,107,Decoder plugin generated an error: No 'pitm' box,Decoder plugin generated an error: No 'pitm' box
+7,108,Decoder plugin generated an error: No 'ipco' box,Decoder plugin generated an error: No 'ipco' box
+7,109,Decoder plugin generated an error: No 'ipma' box,Decoder plugin generated an error: No 'ipma' box
+7,110,Decoder plugin generated an error: No 'iloc' box,Decoder plugin generated an error: No 'iloc' box
+7,111,Decoder plugin generated an error: No 'iinf' box,Decoder plugin generated an error: No 'iinf' box
+7,112,Decoder plugin generated an error: No 'iprp' box,Decoder plugin generated an error: No 'iprp' box
+7,113,Decoder plugin generated an error: No 'iref' box,Decoder plugin generated an error: No 'iref' box
+7,114,Decoder plugin generated an error: Not a 'pict' handler,Decoder plugin generated an error: Not a 'pict' handler
+7,115,Decoder plugin generated an error: 'ipma' box references a non-existing property,Decoder plugin generated an error: 'ipma' box references a non-existing property
+7,116,Decoder plugin generated an error: No properties assigned to item,Decoder plugin generated an error: No properties assigned to item
+7,117,Decoder plugin generated an error: Item has no data,Decoder plugin generated an error: Item has no data
+7,118,Decoder plugin generated an error: Invalid grid data,Decoder plugin generated an error: Invalid grid data
+7,119,Decoder plugin generated an error: Missing grid images,Decoder plugin generated an error: Missing grid images
+7,120,Decoder plugin generated an error: Invalid clean-aperture specification,Decoder plugin generated an error: Invalid clean-aperture specification
+7,121,Decoder plugin generated an error: Invalid overlay data,Decoder plugin generated an error: Invalid overlay data
+7,122,Decoder plugin generated an error: Overlay image outside of canvas area,Decoder plugin generated an error: Overlay image outside of canvas area
+7,123,Decoder plugin generated an error: Type of auxiliary image unspecified,Decoder plugin generated an error: Type of auxiliary image unspecified
+7,124,Decoder plugin generated an error: No or invalid primary item,Decoder plugin generated an error: No or invalid primary item
+7,125,Decoder plugin generated an error: No 'infe' box,Decoder plugin generated an error: No 'infe' box
+7,126,Decoder plugin generated an error: Unknown color profile type,Decoder plugin generated an error: Unknown color profile type
+7,127,Decoder plugin generated an error: Wrong tile image chroma format,Decoder plugin generated an error: Wrong tile image chroma format
+7,128,Decoder plugin generated an error: Invalid fractional number,Decoder plugin generated an error: Invalid fractional number
+7,129,Decoder plugin generated an error: Invalid image size,Decoder plugin generated an error: Invalid image size
+7,130,Decoder plugin generated an error: Invalid pixi box,Decoder plugin generated an error: Invalid pixi box
+7,131,Decoder plugin generated an error: No 'av1C' box,Decoder plugin generated an error: No 'av1C' box
+7,132,Decoder plugin generated an error: Wrong tile image pixel depth,Decoder plugin generated an error: Wrong tile image pixel depth
+7,133,Decoder plugin generated an error: Unknown NCLX color primaries,Decoder plugin generated an error: Unknown NCLX color primaries
+7,134,Decoder plugin generated an error: Unknown NCLX transfer characteristics,Decoder plugin generated an error: Unknown NCLX transfer characteristics
+7,135,Decoder plugin generated an error: Unknown NCLX matrix coefficients,Decoder plugin generated an error: Unknown NCLX matrix coefficients
+7,136,Decoder plugin generated an error: Invalid region item data,Decoder plugin generated an error: Invalid region item data
+7,137,Decoder plugin generated an error: Image has no 'ispe' property,Decoder plugin generated an error: Image has no 'ispe' property
+7,138,Decoder plugin generated an error: Camera intrinsic matrix undefined,Decoder plugin generated an error: Camera intrinsic matrix undefined
+7,139,Decoder plugin generated an error: Camera extrinsic matrix undefined,Decoder plugin generated an error: Camera extrinsic matrix undefined
+7,140,Decoder plugin generated an error: Invalid JPEG 2000 codestream,Decoder plugin generated an error: Invalid JPEG 2000 codestream
+7,141,Decoder plugin generated an error: No 'vvcC' box,Decoder plugin generated an error: No 'vvcC' box
+7,142,Decoder plugin generated an error: No 'icbr' box,Decoder plugin generated an error: No 'icbr' box
+7,143,Decoder plugin generated an error: No 'avcC' box,Decoder plugin generated an error: No 'avcC' box
+7,149,Decoder plugin generated an error: Unsupported or invalid 'mini' box,Decoder plugin generated an error: Unsupported or invalid 'mini' box
+7,150,Decoder plugin generated an error: Invalid data in generic compression inflation,Decoder plugin generated an error: Invalid data in generic compression inflation
+7,151,Decoder plugin generated an error: No 'moov' box,Decoder plugin generated an error: No 'moov' box
+7,152,Decoder plugin generated an error: colr box and bitstream colour signalling disagree,Decoder plugin generated an error: colr box and bitstream colour signalling disagree
+7,1000,Decoder plugin generated an error: Security limit exceeded,Decoder plugin generated an error: Security limit exceeded
+7,1001,Decoder plugin generated an error: Compression initialisation method error,Decoder plugin generated an error: Compression initialisation method error
+7,2000,Decoder plugin generated an error: Non-existing item ID referenced,Decoder plugin generated an error: Non-existing item ID referenced
+7,2001,Decoder plugin generated an error: NULL argument received,Decoder plugin generated an error: NULL argument received
+7,2002,Decoder plugin generated an error: Non-existing image channel referenced,Decoder plugin generated an error: Non-existing image channel referenced
+7,2003,Decoder plugin generated an error: The version of the passed plugin is not supported,Decoder plugin generated an error: The version of the passed plugin is not supported
+7,2004,Decoder plugin generated an error: The version of the passed writer is not supported,Decoder plugin generated an error: The version of the passed writer is not supported
+7,2005,Decoder plugin generated an error: Unsupported parameter,Decoder plugin generated an error: Unsupported parameter
+7,2006,Decoder plugin generated an error: Invalid parameter value,Decoder plugin generated an error: Invalid parameter value
+7,2007,Decoder plugin generated an error: Invalid property,Decoder plugin generated an error: Invalid property
+7,2008,Decoder plugin generated an error: Image reference cycle,Decoder plugin generated an error: Image reference cycle
+7,3000,Decoder plugin generated an error: Unsupported codec,Decoder plugin generated an error: Unsupported codec
+7,3001,Decoder plugin generated an error: Unsupported image type,Decoder plugin generated an error: Unsupported image type
+7,3002,Decoder plugin generated an error: Unsupported data version,Decoder plugin generated an error: Unsupported data version
+7,3003,Decoder plugin generated an error: Unsupported color conversion,Decoder plugin generated an error: Unsupported color conversion
+7,3004,Decoder plugin generated an error: Unsupported item construction method,Decoder plugin generated an error: Unsupported item construction method
+7,3005,Decoder plugin generated an error: Unsupported header compression method,Decoder plugin generated an error: Unsupported header compression method
+7,3006,Decoder plugin generated an error: Unsupported generic compression method,Decoder plugin generated an error: Unsupported generic compression method
+7,3007,Decoder plugin generated an error: Unsupported essential item property,Decoder plugin generated an error: Unsupported essential item property
+7,3008,Decoder plugin generated an error: Unsupported track type,Decoder plugin generated an error: Unsupported track type
+7,4000,Decoder plugin generated an error: Unsupported bit depth,Decoder plugin generated an error: Unsupported bit depth
+7,5000,Decoder plugin generated an error: Cannot write output data,Decoder plugin generated an error: Cannot write output data
+7,5001,Decoder plugin generated an error: Initialization problem,Decoder plugin generated an error: Initialization problem
+7,5002,Decoder plugin generated an error: Encoding problem,Decoder plugin generated an error: Encoding problem
+7,5003,Decoder plugin generated an error: Cleanup problem,Decoder plugin generated an error: Cleanup problem
+7,5004,Decoder plugin generated an error: Too many regions (>255) in an 'rgan' item.,Decoder plugin generated an error: Too many regions (>255) in an 'rgan' item.
+7,6000,Decoder plugin generated an error: Plugin file cannot be loaded,Decoder plugin generated an error: Plugin file cannot be loaded
+7,6001,Decoder plugin generated an error: Trying to remove a plugin that is not loaded,Decoder plugin generated an error: Trying to remove a plugin that is not loaded
+7,6002,Decoder plugin generated an error: Error while scanning the directory for plugins,Decoder plugin generated an error: Error while scanning the directory for plugins
+7,6003,Decoder plugin generated an error: Support for this compression format has not been built in,Decoder plugin generated an error: No decoding plugin installed for this compression format
+8,0,Encoder plugin generated an error: Unspecified,Encoder plugin generated an error: Unspecified
+8,100,Encoder plugin generated an error: Unexpected end of file,Encoder plugin generated an error: Unexpected end of file
+8,101,Encoder plugin generated an error: Invalid box size,Encoder plugin generated an error: Invalid box size
+8,102,Encoder plugin generated an error: No 'ftyp' box,Encoder plugin generated an error: No 'ftyp' box
+8,103,Encoder plugin generated an error: No 'idat' box,Encoder plugin generated an error: No 'idat' box
+8,104,Encoder plugin generated an error: No 'meta' box,Encoder plugin generated an error: No 'meta' box
+8,105,Encoder plugin generated an error: No 'hdlr' box,Encoder plugin generated an error: No 'hdlr' box
+8,106,Encoder plugin generated an error: No 'hvcC' box,Encoder plugin generated an error: No 'hvcC' box
+8,107,Encoder plugin generated an error: No 'pitm' box,Encoder plugin generated an error: No 'pitm' box
+8,108,Encoder plugin generated an error: No 'ipco' box,Encoder plugin generated an error: No 'ipco' box
+8,109,Encoder plugin generated an error: No 'ipma' box,Encoder plugin generated an error: No 'ipma' box
+8,110,Encoder plugin generated an error: No 'iloc' box,Encoder plugin generated an error: No 'iloc' box
+8,111,Encoder plugin generated an error: No 'iinf' box,Encoder plugin generated an error: No 'iinf' box
+8,112,Encoder plugin generated an error: No 'iprp' box,Encoder plugin generated an error: No 'iprp' box
+8,113,Encoder plugin generated an error: No 'iref' box,Encoder plugin generated an error: No 'iref' box
+8,114,Encoder plugin generated an error: Not a 'pict' handler,Encoder plugin generated an error: Not a 'pict' handler
+8,115,Encoder plugin generated an error: 'ipma' box references a non-existing property,Encoder plugin generated an error: 'ipma' box references a non-existing property
+8,116,Encoder plugin generated an error: No properties assigned to item,Encoder plugin generated an error: No properties assigned to item
+8,117,Encoder plugin generated an error: Item has no data,Encoder plugin generated an error: Item has no data
+8,118,Encoder plugin generated an error: Invalid grid data,Encoder plugin generated an error: Invalid grid data
+8,119,Encoder plugin generated an error: Missing grid images,Encoder plugin generated an error: Missing grid images
+8,120,Encoder plugin generated an error: Invalid clean-aperture specification,Encoder plugin generated an error: Invalid clean-aperture specification
+8,121,Encoder plugin generated an error: Invalid overlay data,Encoder plugin generated an error: Invalid overlay data
+8,122,Encoder plugin generated an error: Overlay image outside of canvas area,Encoder plugin generated an error: Overlay image outside of canvas area
+8,123,Encoder plugin generated an error: Type of auxiliary image unspecified,Encoder plugin generated an error: Type of auxiliary image unspecified
+8,124,Encoder plugin generated an error: No or invalid primary item,Encoder plugin generated an error: No or invalid primary item
+8,125,Encoder plugin generated an error: No 'infe' box,Encoder plugin generated an error: No 'infe' box
+8,126,Encoder plugin generated an error: Unknown color profile type,Encoder plugin generated an error: Unknown color profile type
+8,127,Encoder plugin generated an error: Wrong tile image chroma format,Encoder plugin generated an error: Wrong tile image chroma format
+8,128,Encoder plugin generated an error: Invalid fractional number,Encoder plugin generated an error: Invalid fractional number
+8,129,Encoder plugin generated an error: Invalid image size,Encoder plugin generated an error: Invalid image size
+8,130,Encoder plugin generated an error: Invalid pixi box,Encoder plugin generated an error: Invalid pixi box
+8,131,Encoder plugin generated an error: No 'av1C' box,Encoder plugin generated an error: No 'av1C' box
+8,132,Encoder plugin generated an error: Wrong tile image pixel depth,Encoder plugin generated an error: Wrong tile image pixel depth
+8,133,Encoder plugin generated an error: Unknown NCLX color primaries,Encoder plugin generated an error: Unknown NCLX color primaries
+8,134,Encoder plugin generated an error: Unknown NCLX transfer characteristics,Encoder plugin generated an error: Unknown NCLX transfer characteristics
+8,135,Encoder plugin generated an error: Unknown NCLX matrix coefficients,Encoder plugin generated an error: Unknown NCLX matrix coefficients
+8,136,Encoder plugin generated an error: Invalid region item data,Encoder plugin generated an error: Invalid region item data
+8,137,Encoder plugin generated an error: Image has no 'ispe' property,Encoder plugin generated an error: Image has no 'ispe' property
+8,138,Encoder plugin generated an error: Camera intrinsic matrix undefined,Encoder plugin generated an error: Camera intrinsic matrix undefined
+8,139,Encoder plugin generated an error: Camera extrinsic matrix undefined,Encoder plugin generated an error: Camera extrinsic matrix undefined
+8,140,Encoder plugin generated an error: Invalid JPEG 2000 codestream,Encoder plugin generated an error: Invalid JPEG 2000 codestream
+8,141,Encoder plugin generated an error: No 'vvcC' box,Encoder plugin generated an error: No 'vvcC' box
+8,142,Encoder plugin generated an error: No 'icbr' box,Encoder plugin generated an error: No 'icbr' box
+8,143,Encoder plugin generated an error: No 'avcC' box,Encoder plugin generated an error: No 'avcC' box
+8,149,Encoder plugin generated an error: Unsupported or invalid 'mini' box,Encoder plugin generated an error: Unsupported or invalid 'mini' box
+8,150,Encoder plugin generated an error: Invalid data in generic compression inflation,Encoder plugin generated an error: Invalid data in generic compression inflation
+8,151,Encoder plugin generated an error: No 'moov' box,Encoder plugin generated an error: No 'moov' box
+8,152,Encoder plugin generated an error: colr box and bitstream colour signalling disagree,Encoder plugin generated an error: colr box and bitstream colour signalling disagree
+8,1000,Encoder plugin generated an error: Security limit exceeded,Encoder plugin generated an error: Security limit exceeded
+8,1001,Encoder plugin generated an error: Compression initialisation method error,Encoder plugin generated an error: Compression initialisation method error
+8,2000,Encoder plugin generated an error: Non-existing item ID referenced,Encoder plugin generated an error: Non-existing item ID referenced
+8,2001,Encoder plugin generated an error: NULL argument received,Encoder plugin generated an error: NULL argument received
+8,2002,Encoder plugin generated an error: Non-existing image channel referenced,Encoder plugin generated an error: Non-existing image channel referenced
+8,2003,Encoder plugin generated an error: The version of the passed plugin is not supported,Encoder plugin generated an error: The version of the passed plugin is not supported
+8,2004,Encoder plugin generated an error: The version of the passed writer is not supported,Encoder plugin generated an error: The version of the passed writer is not supported
+8,2005,Encoder plugin generated an error: Unsupported parameter,Encoder plugin generated an error: Unsupported parameter
+8,2006,Encoder plugin generated an error: Invalid parameter value,Encoder plugin generated an error: Invalid parameter value
+8,2007,Encoder plugin generated an error: Invalid property,Encoder plugin generated an error: Invalid property
+8,2008,Encoder plugin generated an error: Image reference cycle,Encoder plugin generated an error: Image reference cycle
+8,3000,Encoder plugin generated an error: Unsupported codec,Encoder plugin generated an error: Unsupported codec
+8,3001,Encoder plugin generated an error: Unsupported image type,Encoder plugin generated an error: Unsupported image type
+8,3002,Encoder plugin generated an error: Unsupported data version,Encoder plugin generated an error: Unsupported data version
+8,3003,Encoder plugin generated an error: Unsupported color conversion,Encoder plugin generated an error: Unsupported color conversion
+8,3004,Encoder plugin generated an error: Unsupported item construction method,Encoder plugin generated an error: Unsupported item construction method
+8,3005,Encoder plugin generated an error: Unsupported header compression method,Encoder plugin generated an error: Unsupported header compression method
+8,3006,Encoder plugin generated an error: Unsupported generic compression method,Encoder plugin generated an error: Unsupported generic compression method
+8,3007,Encoder plugin generated an error: Unsupported essential item property,Encoder plugin generated an error: Unsupported essential item property
+8,3008,Encoder plugin generated an error: Unsupported track type,Encoder plugin generated an error: Unsupported track type
+8,4000,Encoder plugin generated an error: Unsupported bit depth,Encoder plugin generated an error: Unsupported bit depth
+8,5000,Encoder plugin generated an error: Cannot write output data,Encoder plugin generated an error: Cannot write output data
+8,5001,Encoder plugin generated an error: Initialization problem,Encoder plugin generated an error: Initialization problem
+8,5002,Encoder plugin generated an error: Encoding problem,Encoder plugin generated an error: Encoding problem
+8,5003,Encoder plugin generated an error: Cleanup problem,Encoder plugin generated an error: Cleanup problem
+8,5004,Encoder plugin generated an error: Too many regions (>255) in an 'rgan' item.,Encoder plugin generated an error: Too many regions (>255) in an 'rgan' item.
+8,6000,Encoder plugin generated an error: Plugin file cannot be loaded,Encoder plugin generated an error: Plugin file cannot be loaded
+8,6001,Encoder plugin generated an error: Trying to remove a plugin that is not loaded,Encoder plugin generated an error: Trying to remove a plugin that is not loaded
+8,6002,Encoder plugin generated an error: Error while scanning the directory for plugins,Encoder plugin generated an error: Error while scanning the directory for plugins
+8,6003,Encoder plugin generated an error: Support for this compression format has not been built in,Encoder plugin generated an error: No decoding plugin installed for this compression format
+9,0,Error during encoding or writing output file: Unspecified,Error during encoding or writing output file: Unspecified
+9,100,Error during encoding or writing output file: Unexpected end of file,Error during encoding or writing output file: Unexpected end of file
+9,101,Error during encoding or writing output file: Invalid box size,Error during encoding or writing output file: Invalid box size
+9,102,Error during encoding or writing output file: No 'ftyp' box,Error during encoding or writing output file: No 'ftyp' box
+9,103,Error during encoding or writing output file: No 'idat' box,Error during encoding or writing output file: No 'idat' box
+9,104,Error during encoding or writing output file: No 'meta' box,Error during encoding or writing output file: No 'meta' box
+9,105,Error during encoding or writing output file: No 'hdlr' box,Error during encoding or writing output file: No 'hdlr' box
+9,106,Error during encoding or writing output file: No 'hvcC' box,Error during encoding or writing output file: No 'hvcC' box
+9,107,Error during encoding or writing output file: No 'pitm' box,Error during encoding or writing output file: No 'pitm' box
+9,108,Error during encoding or writing output file: No 'ipco' box,Error during encoding or writing output file: No 'ipco' box
+9,109,Error during encoding or writing output file: No 'ipma' box,Error during encoding or writing output file: No 'ipma' box
+9,110,Error during encoding or writing output file: No 'iloc' box,Error during encoding or writing output file: No 'iloc' box
+9,111,Error during encoding or writing output file: No 'iinf' box,Error during encoding or writing output file: No 'iinf' box
+9,112,Error during encoding or writing output file: No 'iprp' box,Error during encoding or writing output file: No 'iprp' box
+9,113,Error during encoding or writing output file: No 'iref' box,Error during encoding or writing output file: No 'iref' box
+9,114,Error during encoding or writing output file: Not a 'pict' handler,Error during encoding or writing output file: Not a 'pict' handler
+9,115,Error during encoding or writing output file: 'ipma' box references a non-existing property,Error during encoding or writing output file: 'ipma' box references a non-existing property
+9,116,Error during encoding or writing output file: No properties assigned to item,Error during encoding or writing output file: No properties assigned to item
+9,117,Error during encoding or writing output file: Item has no data,Error during encoding or writing output file: Item has no data
+9,118,Error during encoding or writing output file: Invalid grid data,Error during encoding or writing output file: Invalid grid data
+9,119,Error during encoding or writing output file: Missing grid images,Error during encoding or writing output file: Missing grid images
+9,120,Error during encoding or writing output file: Invalid clean-aperture specification,Error during encoding or writing output file: Invalid clean-aperture specification
+9,121,Error during encoding or writing output file: Invalid overlay data,Error during encoding or writing output file: Invalid overlay data
+9,122,Error during encoding or writing output file: Overlay image outside of canvas area,Error during encoding or writing output file: Overlay image outside of canvas area
+9,123,Error during encoding or writing output file: Type of auxiliary image unspecified,Error during encoding or writing output file: Type of auxiliary image unspecified
+9,124,Error during encoding or writing output file: No or invalid primary item,Error during encoding or writing output file: No or invalid primary item
+9,125,Error during encoding or writing output file: No 'infe' box,Error during encoding or writing output file: No 'infe' box
+9,126,Error during encoding or writing output file: Unknown color profile type,Error during encoding or writing output file: Unknown color profile type
+9,127,Error during encoding or writing output file: Wrong tile image chroma format,Error during encoding or writing output file: Wrong tile image chroma format
+9,128,Error during encoding or writing output file: Invalid fractional number,Error during encoding or writing output file: Invalid fractional number
+9,129,Error during encoding or writing output file: Invalid image size,Error during encoding or writing output file: Invalid image size
+9,130,Error during encoding or writing output file: Invalid pixi box,Error during encoding or writing output file: Invalid pixi box
+9,131,Error during encoding or writing output file: No 'av1C' box,Error during encoding or writing output file: No 'av1C' box
+9,132,Error during encoding or writing output file: Wrong tile image pixel depth,Error during encoding or writing output file: Wrong tile image pixel depth
+9,133,Error during encoding or writing output file: Unknown NCLX color primaries,Error during encoding or writing output file: Unknown NCLX color primaries
+9,134,Error during encoding or writing output file: Unknown NCLX transfer characteristics,Error during encoding or writing output file: Unknown NCLX transfer characteristics
+9,135,Error during encoding or writing output file: Unknown NCLX matrix coefficients,Error during encoding or writing output file: Unknown NCLX matrix coefficients
+9,136,Error during encoding or writing output file: Invalid region item data,Error during encoding or writing output file: Invalid region item data
+9,137,Error during encoding or writing output file: Image has no 'ispe' property,Error during encoding or writing output file: Image has no 'ispe' property
+9,138,Error during encoding or writing output file: Camera intrinsic matrix undefined,Error during encoding or writing output file: Camera intrinsic matrix undefined
+9,139,Error during encoding or writing output file: Camera extrinsic matrix undefined,Error during encoding or writing output file: Camera extrinsic matrix undefined
+9,140,Error during encoding or writing output file: Invalid JPEG 2000 codestream,Error during encoding or writing output file: Invalid JPEG 2000 codestream
+9,141,Error during encoding or writing output file: No 'vvcC' box,Error during encoding or writing output file: No 'vvcC' box
+9,142,Error during encoding or writing output file: No 'icbr' box,Error during encoding or writing output file: No 'icbr' box
+9,143,Error during encoding or writing output file: No 'avcC' box,Error during encoding or writing output file: No 'avcC' box
+9,149,Error during encoding or writing output file: Unsupported or invalid 'mini' box,Error during encoding or writing output file: Unsupported or invalid 'mini' box
+9,150,Error during encoding or writing output file: Invalid data in generic compression inflation,Error during encoding or writing output file: Invalid data in generic compression inflation
+9,151,Error during encoding or writing output file: No 'moov' box,Error during encoding or writing output file: No 'moov' box
+9,152,Error during encoding or writing output file: colr box and bitstream colour signalling disagree,Error during encoding or writing output file: colr box and bitstream colour signalling disagree
+9,1000,Error during encoding or writing output file: Security limit exceeded,Error during encoding or writing output file: Security limit exceeded
+9,1001,Error during encoding or writing output file: Compression initialisation method error,Error during encoding or writing output file: Compression initialisation method error
+9,2000,Error during encoding or writing output file: Non-existing item ID referenced,Error during encoding or writing output file: Non-existing item ID referenced
+9,2001,Error during encoding or writing output file: NULL argument received,Error during encoding or writing output file: NULL argument received
+9,2002,Error during encoding or writing output file: Non-existing image channel referenced,Error during encoding or writing output file: Non-existing image channel referenced
+9,2003,Error during encoding or writing output file: The version of the passed plugin is not supported,Error during encoding or writing output file: The version of the passed plugin is not supported
+9,2004,Error during encoding or writing output file: The version of the passed writer is not supported,Error during encoding or writing output file: The version of the passed writer is not supported
+9,2005,Error during encoding or writing output file: Unsupported parameter,Error during encoding or writing output file: Unsupported parameter
+9,2006,Error during encoding or writing output file: Invalid parameter value,Error during encoding or writing output file: Invalid parameter value
+9,2007,Error during encoding or writing output file: Invalid property,Error during encoding or writing output file: Invalid property
+9,2008,Error during encoding or writing output file: Image reference cycle,Error during encoding or writing output file: Image reference cycle
+9,3000,Error during encoding or writing output file: Unsupported codec,Error during encoding or writing output file: Unsupported codec
+9,3001,Error during encoding or writing output file: Unsupported image type,Error during encoding or writing output file: Unsupported image type
+9,3002,Error during encoding or writing output file: Unsupported data version,Error during encoding or writing output file: Unsupported data version
+9,3003,Error during encoding or writing output file: Unsupported color conversion,Error during encoding or writing output file: Unsupported color conversion
+9,3004,Error during encoding or writing output file: Unsupported item construction method,Error during encoding or writing output file: Unsupported item construction method
+9,3005,Error during encoding or writing output file: Unsupported header compression method,Error during encoding or writing output file: Unsupported header compression method
+9,3006,Error during encoding or writing output file: Unsupported generic compression method,Error during encoding or writing output file: Unsupported generic compression method
+9,3007,Error during encoding or writing output file: Unsupported essential item property,Error during encoding or writing output file: Unsupported essential item property
+9,3008,Error during encoding or writing output file: Unsupported track type,Error during encoding or writing output file: Unsupported track type
+9,4000,Error during encoding or writing output file: Unsupported bit depth,Error during encoding or writing output file: Unsupported bit depth
+9,5000,Error during encoding or writing output file: Cannot write output data,Error during encoding or writing output file: Cannot write output data
+9,5001,Error during encoding or writing output file: Initialization problem,Error during encoding or writing output file: Initialization problem
+9,5002,Error during encoding or writing output file: Encoding problem,Error during encoding or writing output file: Encoding problem
+9,5003,Error during encoding or writing output file: Cleanup problem,Error during encoding or writing output file: Cleanup problem
+9,5004,Error during encoding or writing output file: Too many regions (>255) in an 'rgan' item.,Error during encoding or writing output file: Too many regions (>255) in an 'rgan' item.
+9,6000,Error during encoding or writing output file: Plugin file cannot be loaded,Error during encoding or writing output file: Plugin file cannot be loaded
+9,6001,Error during encoding or writing output file: Trying to remove a plugin that is not loaded,Error during encoding or writing output file: Trying to remove a plugin that is not loaded
+9,6002,Error during encoding or writing output file: Error while scanning the directory for plugins,Error during encoding or writing output file: Error while scanning the directory for plugins
+9,6003,Error during encoding or writing output file: Support for this compression format has not been built in,Error during encoding or writing output file: No decoding plugin installed for this compression format
+10,0,Color profile does not exist: Unspecified,Color profile does not exist: Unspecified
+10,100,Color profile does not exist: Unexpected end of file,Color profile does not exist: Unexpected end of file
+10,101,Color profile does not exist: Invalid box size,Color profile does not exist: Invalid box size
+10,102,Color profile does not exist: No 'ftyp' box,Color profile does not exist: No 'ftyp' box
+10,103,Color profile does not exist: No 'idat' box,Color profile does not exist: No 'idat' box
+10,104,Color profile does not exist: No 'meta' box,Color profile does not exist: No 'meta' box
+10,105,Color profile does not exist: No 'hdlr' box,Color profile does not exist: No 'hdlr' box
+10,106,Color profile does not exist: No 'hvcC' box,Color profile does not exist: No 'hvcC' box
+10,107,Color profile does not exist: No 'pitm' box,Color profile does not exist: No 'pitm' box
+10,108,Color profile does not exist: No 'ipco' box,Color profile does not exist: No 'ipco' box
+10,109,Color profile does not exist: No 'ipma' box,Color profile does not exist: No 'ipma' box
+10,110,Color profile does not exist: No 'iloc' box,Color profile does not exist: No 'iloc' box
+10,111,Color profile does not exist: No 'iinf' box,Color profile does not exist: No 'iinf' box
+10,112,Color profile does not exist: No 'iprp' box,Color profile does not exist: No 'iprp' box
+10,113,Color profile does not exist: No 'iref' box,Color profile does not exist: No 'iref' box
+10,114,Color profile does not exist: Not a 'pict' handler,Color profile does not exist: Not a 'pict' handler
+10,115,Color profile does not exist: 'ipma' box references a non-existing property,Color profile does not exist: 'ipma' box references a non-existing property
+10,116,Color profile does not exist: No properties assigned to item,Color profile does not exist: No properties assigned to item
+10,117,Color profile does not exist: Item has no data,Color profile does not exist: Item has no data
+10,118,Color profile does not exist: Invalid grid data,Color profile does not exist: Invalid grid data
+10,119,Color profile does not exist: Missing grid images,Color profile does not exist: Missing grid images
+10,120,Color profile does not exist: Invalid clean-aperture specification,Color profile does not exist: Invalid clean-aperture specification
+10,121,Color profile does not exist: Invalid overlay data,Color profile does not exist: Invalid overlay data
+10,122,Color profile does not exist: Overlay image outside of canvas area,Color profile does not exist: Overlay image outside of canvas area
+10,123,Color profile does not exist: Type of auxiliary image unspecified,Color profile does not exist: Type of auxiliary image unspecified
+10,124,Color profile does not exist: No or invalid primary item,Color profile does not exist: No or invalid primary item
+10,125,Color profile does not exist: No 'infe' box,Color profile does not exist: No 'infe' box
+10,126,Color profile does not exist: Unknown color profile type,Color profile does not exist: Unknown color profile type
+10,127,Color profile does not exist: Wrong tile image chroma format,Color profile does not exist: Wrong tile image chroma format
+10,128,Color profile does not exist: Invalid fractional number,Color profile does not exist: Invalid fractional number
+10,129,Color profile does not exist: Invalid image size,Color profile does not exist: Invalid image size
+10,130,Color profile does not exist: Invalid pixi box,Color profile does not exist: Invalid pixi box
+10,131,Color profile does not exist: No 'av1C' box,Color profile does not exist: No 'av1C' box
+10,132,Color profile does not exist: Wrong tile image pixel depth,Color profile does not exist: Wrong tile image pixel depth
+10,133,Color profile does not exist: Unknown NCLX color primaries,Color profile does not exist: Unknown NCLX color primaries
+10,134,Color profile does not exist: Unknown NCLX transfer characteristics,Color profile does not exist: Unknown NCLX transfer characteristics
+10,135,Color profile does not exist: Unknown NCLX matrix coefficients,Color profile does not exist: Unknown NCLX matrix coefficients
+10,136,Color profile does not exist: Invalid region item data,Color profile does not exist: Invalid region item data
+10,137,Color profile does not exist: Image has no 'ispe' property,Color profile does not exist: Image has no 'ispe' property
+10,138,Color profile does not exist: Camera intrinsic matrix undefined,Color profile does not exist: Camera intrinsic matrix undefined
+10,139,Color profile does not exist: Camera extrinsic matrix undefined,Color profile does not exist: Camera extrinsic matrix undefined
+10,140,Color profile does not exist: Invalid JPEG 2000 codestream,Color profile does not exist: Invalid JPEG 2000 codestream
+10,141,Color profile does not exist: No 'vvcC' box,Color profile does not exist: No 'vvcC' box
+10,142,Color profile does not exist: No 'icbr' box,Color profile does not exist: No 'icbr' box
+10,143,Color profile does not exist: No 'avcC' box,Color profile does not exist: No 'avcC' box
+10,149,Color profile does not exist: Unsupported or invalid 'mini' box,Color profile does not exist: Unsupported or invalid 'mini' box
+10,150,Color profile does not exist: Invalid data in generic compression inflation,Color profile does not exist: Invalid data in generic compression inflation
+10,151,Color profile does not exist: No 'moov' box,Color profile does not exist: No 'moov' box
+10,152,Color profile does not exist: colr box and bitstream colour signalling disagree,Color profile does not exist: colr box and bitstream colour signalling disagree
+10,1000,Color profile does not exist: Security limit exceeded,Color profile does not exist: Security limit exceeded
+10,1001,Color profile does not exist: Compression initialisation method error,Color profile does not exist: Compression initialisation method error
+10,2000,Color profile does not exist: Non-existing item ID referenced,Color profile does not exist: Non-existing item ID referenced
+10,2001,Color profile does not exist: NULL argument received,Color profile does not exist: NULL argument received
+10,2002,Color profile does not exist: Non-existing image channel referenced,Color profile does not exist: Non-existing image channel referenced
+10,2003,Color profile does not exist: The version of the passed plugin is not supported,Color profile does not exist: The version of the passed plugin is not supported
+10,2004,Color profile does not exist: The version of the passed writer is not supported,Color profile does not exist: The version of the passed writer is not supported
+10,2005,Color profile does not exist: Unsupported parameter,Color profile does not exist: Unsupported parameter
+10,2006,Color profile does not exist: Invalid parameter value,Color profile does not exist: Invalid parameter value
+10,2007,Color profile does not exist: Invalid property,Color profile does not exist: Invalid property
+10,2008,Color profile does not exist: Image reference cycle,Color profile does not exist: Image reference cycle
+10,3000,Color profile does not exist: Unsupported codec,Color profile does not exist: Unsupported codec
+10,3001,Color profile does not exist: Unsupported image type,Color profile does not exist: Unsupported image type
+10,3002,Color profile does not exist: Unsupported data version,Color profile does not exist: Unsupported data version
+10,3003,Color profile does not exist: Unsupported color conversion,Color profile does not exist: Unsupported color conversion
+10,3004,Color profile does not exist: Unsupported item construction method,Color profile does not exist: Unsupported item construction method
+10,3005,Color profile does not exist: Unsupported header compression method,Color profile does not exist: Unsupported header compression method
+10,3006,Color profile does not exist: Unsupported generic compression method,Color profile does not exist: Unsupported generic compression method
+10,3007,Color profile does not exist: Unsupported essential item property,Color profile does not exist: Unsupported essential item property
+10,3008,Color profile does not exist: Unsupported track type,Color profile does not exist: Unsupported track type
+10,4000,Color profile does not exist: Unsupported bit depth,Color profile does not exist: Unsupported bit depth
+10,5000,Color profile does not exist: Cannot write output data,Color profile does not exist: Cannot write output data
+10,5001,Color profile does not exist: Initialization problem,Color profile does not exist: Initialization problem
+10,5002,Color profile does not exist: Encoding problem,Color profile does not exist: Encoding problem
+10,5003,Color profile does not exist: Cleanup problem,Color profile does not exist: Cleanup problem
+10,5004,Color profile does not exist: Too many regions (>255) in an 'rgan' item.,Color profile does not exist: Too many regions (>255) in an 'rgan' item.
+10,6000,Color profile does not exist: Plugin file cannot be loaded,Color profile does not exist: Plugin file cannot be loaded
+10,6001,Color profile does not exist: Trying to remove a plugin that is not loaded,Color profile does not exist: Trying to remove a plugin that is not loaded
+10,6002,Color profile does not exist: Error while scanning the directory for plugins,Color profile does not exist: Error while scanning the directory for plugins
+10,6003,Color profile does not exist: Support for this compression format has not been built in,Color profile does not exist: No decoding plugin installed for this compression format
+11,0,Error while loading plugin: Unspecified,Error while loading plugin: Unspecified
+11,100,Error while loading plugin: Unexpected end of file,Error while loading plugin: Unexpected end of file
+11,101,Error while loading plugin: Invalid box size,Error while loading plugin: Invalid box size
+11,102,Error while loading plugin: No 'ftyp' box,Error while loading plugin: No 'ftyp' box
+11,103,Error while loading plugin: No 'idat' box,Error while loading plugin: No 'idat' box
+11,104,Error while loading plugin: No 'meta' box,Error while loading plugin: No 'meta' box
+11,105,Error while loading plugin: No 'hdlr' box,Error while loading plugin: No 'hdlr' box
+11,106,Error while loading plugin: No 'hvcC' box,Error while loading plugin: No 'hvcC' box
+11,107,Error while loading plugin: No 'pitm' box,Error while loading plugin: No 'pitm' box
+11,108,Error while loading plugin: No 'ipco' box,Error while loading plugin: No 'ipco' box
+11,109,Error while loading plugin: No 'ipma' box,Error while loading plugin: No 'ipma' box
+11,110,Error while loading plugin: No 'iloc' box,Error while loading plugin: No 'iloc' box
+11,111,Error while loading plugin: No 'iinf' box,Error while loading plugin: No 'iinf' box
+11,112,Error while loading plugin: No 'iprp' box,Error while loading plugin: No 'iprp' box
+11,113,Error while loading plugin: No 'iref' box,Error while loading plugin: No 'iref' box
+11,114,Error while loading plugin: Not a 'pict' handler,Error while loading plugin: Not a 'pict' handler
+11,115,Error while loading plugin: 'ipma' box references a non-existing property,Error while loading plugin: 'ipma' box references a non-existing property
+11,116,Error while loading plugin: No properties assigned to item,Error while loading plugin: No properties assigned to item
+11,117,Error while loading plugin: Item has no data,Error while loading plugin: Item has no data
+11,118,Error while loading plugin: Invalid grid data,Error while loading plugin: Invalid grid data
+11,119,Error while loading plugin: Missing grid images,Error while loading plugin: Missing grid images
+11,120,Error while loading plugin: Invalid clean-aperture specification,Error while loading plugin: Invalid clean-aperture specification
+11,121,Error while loading plugin: Invalid overlay data,Error while loading plugin: Invalid overlay data
+11,122,Error while loading plugin: Overlay image outside of canvas area,Error while loading plugin: Overlay image outside of canvas area
+11,123,Error while loading plugin: Type of auxiliary image unspecified,Error while loading plugin: Type of auxiliary image unspecified
+11,124,Error while loading plugin: No or invalid primary item,Error while loading plugin: No or invalid primary item
+11,125,Error while loading plugin: No 'infe' box,Error while loading plugin: No 'infe' box
+11,126,Error while loading plugin: Unknown color profile type,Error while loading plugin: Unknown color profile type
+11,127,Error while loading plugin: Wrong tile image chroma format,Error while loading plugin: Wrong tile image chroma format
+11,128,Error while loading plugin: Invalid fractional number,Error while loading plugin: Invalid fractional number
+11,129,Error while loading plugin: Invalid image size,Error while loading plugin: Invalid image size
+11,130,Error while loading plugin: Invalid pixi box,Error while loading plugin: Invalid pixi box
+11,131,Error while loading plugin: No 'av1C' box,Error while loading plugin: No 'av1C' box
+11,132,Error while loading plugin: Wrong tile image pixel depth,Error while loading plugin: Wrong tile image pixel depth
+11,133,Error while loading plugin: Unknown NCLX color primaries,Error while loading plugin: Unknown NCLX color primaries
+11,134,Error while loading plugin: Unknown NCLX transfer characteristics,Error while loading plugin: Unknown NCLX transfer characteristics
+11,135,Error while loading plugin: Unknown NCLX matrix coefficients,Error while loading plugin: Unknown NCLX matrix coefficients
+11,136,Error while loading plugin: Invalid region item data,Error while loading plugin: Invalid region item data
+11,137,Error while loading plugin: Image has no 'ispe' property,Error while loading plugin: Image has no 'ispe' property
+11,138,Error while loading plugin: Camera intrinsic matrix undefined,Error while loading plugin: Camera intrinsic matrix undefined
+11,139,Error while loading plugin: Camera extrinsic matrix undefined,Error while loading plugin: Camera extrinsic matrix undefined
+11,140,Error while loading plugin: Invalid JPEG 2000 codestream,Error while loading plugin: Invalid JPEG 2000 codestream
+11,141,Error while loading plugin: No 'vvcC' box,Error while loading plugin: No 'vvcC' box
+11,142,Error while loading plugin: No 'icbr' box,Error while loading plugin: No 'icbr' box
+11,143,Error while loading plugin: No 'avcC' box,Error while loading plugin: No 'avcC' box
+11,149,Error while loading plugin: Unsupported or invalid 'mini' box,Error while loading plugin: Unsupported or invalid 'mini' box
+11,150,Error while loading plugin: Invalid data in generic compression inflation,Error while loading plugin: Invalid data in generic compression inflation
+11,151,Error while loading plugin: No 'moov' box,Error while loading plugin: No 'moov' box
+11,152,Error while loading plugin: colr box and bitstream colour signalling disagree,Error while loading plugin: colr box and bitstream colour signalling disagree
+11,1000,Error while loading plugin: Security limit exceeded,Error while loading plugin: Security limit exceeded
+11,1001,Error while loading plugin: Compression initialisation method error,Error while loading plugin: Compression initialisation method error
+11,2000,Error while loading plugin: Non-existing item ID referenced,Error while loading plugin: Non-existing item ID referenced
+11,2001,Error while loading plugin: NULL argument received,Error while loading plugin: NULL argument received
+11,2002,Error while loading plugin: Non-existing image channel referenced,Error while loading plugin: Non-existing image channel referenced
+11,2003,Error while loading plugin: The version of the passed plugin is not supported,Error while loading plugin: The version of the passed plugin is not supported
+11,2004,Error while loading plugin: The version of the passed writer is not supported,Error while loading plugin: The version of the passed writer is not supported
+11,2005,Error while loading plugin: Unsupported parameter,Error while loading plugin: Unsupported parameter
+11,2006,Error while loading plugin: Invalid parameter value,Error while loading plugin: Invalid parameter value
+11,2007,Error while loading plugin: Invalid property,Error while loading plugin: Invalid property
+11,2008,Error while loading plugin: Image reference cycle,Error while loading plugin: Image reference cycle
+11,3000,Error while loading plugin: Unsupported codec,Error while loading plugin: Unsupported codec
+11,3001,Error while loading plugin: Unsupported image type,Error while loading plugin: Unsupported image type
+11,3002,Error while loading plugin: Unsupported data version,Error while loading plugin: Unsupported data version
+11,3003,Error while loading plugin: Unsupported color conversion,Error while loading plugin: Unsupported color conversion
+11,3004,Error while loading plugin: Unsupported item construction method,Error while loading plugin: Unsupported item construction method
+11,3005,Error while loading plugin: Unsupported header compression method,Error while loading plugin: Unsupported header compression method
+11,3006,Error while loading plugin: Unsupported generic compression method,Error while loading plugin: Unsupported generic compression method
+11,3007,Error while loading plugin: Unsupported essential item property,Error while loading plugin: Unsupported essential item property
+11,3008,Error while loading plugin: Unsupported track type,Error while loading plugin: Unsupported track type
+11,4000,Error while loading plugin: Unsupported bit depth,Error while loading plugin: Unsupported bit depth
+11,5000,Error while loading plugin: Cannot write output data,Error while loading plugin: Cannot write output data
+11,5001,Error while loading plugin: Initialization problem,Error while loading plugin: Initialization problem
+11,5002,Error while loading plugin: Encoding problem,Error while loading plugin: Encoding problem
+11,5003,Error while loading plugin: Cleanup problem,Error while loading plugin: Cleanup problem
+11,5004,Error while loading plugin: Too many regions (>255) in an 'rgan' item.,Error while loading plugin: Too many regions (>255) in an 'rgan' item.
+11,6000,Error while loading plugin: Plugin file cannot be loaded,Error while loading plugin: Plugin file cannot be loaded
+11,6001,Error while loading plugin: Trying to remove a plugin that is not loaded,Error while loading plugin: Trying to remove a plugin that is not loaded
+11,6002,Error while loading plugin: Error while scanning the directory for plugins,Error while loading plugin: Error while scanning the directory for plugins
+11,6003,Error while loading plugin: Support for this compression format has not been built in,Error while loading plugin: No decoding plugin installed for this compression format
+12,0,Canceled by user: Unspecified,Canceled by user: Unspecified
+12,100,Canceled by user: Unexpected end of file,Canceled by user: Unexpected end of file
+12,101,Canceled by user: Invalid box size,Canceled by user: Invalid box size
+12,102,Canceled by user: No 'ftyp' box,Canceled by user: No 'ftyp' box
+12,103,Canceled by user: No 'idat' box,Canceled by user: No 'idat' box
+12,104,Canceled by user: No 'meta' box,Canceled by user: No 'meta' box
+12,105,Canceled by user: No 'hdlr' box,Canceled by user: No 'hdlr' box
+12,106,Canceled by user: No 'hvcC' box,Canceled by user: No 'hvcC' box
+12,107,Canceled by user: No 'pitm' box,Canceled by user: No 'pitm' box
+12,108,Canceled by user: No 'ipco' box,Canceled by user: No 'ipco' box
+12,109,Canceled by user: No 'ipma' box,Canceled by user: No 'ipma' box
+12,110,Canceled by user: No 'iloc' box,Canceled by user: No 'iloc' box
+12,111,Canceled by user: No 'iinf' box,Canceled by user: No 'iinf' box
+12,112,Canceled by user: No 'iprp' box,Canceled by user: No 'iprp' box
+12,113,Canceled by user: No 'iref' box,Canceled by user: No 'iref' box
+12,114,Canceled by user: Not a 'pict' handler,Canceled by user: Not a 'pict' handler
+12,115,Canceled by user: 'ipma' box references a non-existing property,Canceled by user: 'ipma' box references a non-existing property
+12,116,Canceled by user: No properties assigned to item,Canceled by user: No properties assigned to item
+12,117,Canceled by user: Item has no data,Canceled by user: Item has no data
+12,118,Canceled by user: Invalid grid data,Canceled by user: Invalid grid data
+12,119,Canceled by user: Missing grid images,Canceled by user: Missing grid images
+12,120,Canceled by user: Invalid clean-aperture specification,Canceled by user: Invalid clean-aperture specification
+12,121,Canceled by user: Invalid overlay data,Canceled by user: Invalid overlay data
+12,122,Canceled by user: Overlay image outside of canvas area,Canceled by user: Overlay image outside of canvas area
+12,123,Canceled by user: Type of auxiliary image unspecified,Canceled by user: Type of auxiliary image unspecified
+12,124,Canceled by user: No or invalid primary item,Canceled by user: No or invalid primary item
+12,125,Canceled by user: No 'infe' box,Canceled by user: No 'infe' box
+12,126,Canceled by user: Unknown color profile type,Canceled by user: Unknown color profile type
+12,127,Canceled by user: Wrong tile image chroma format,Canceled by user: Wrong tile image chroma format
+12,128,Canceled by user: Invalid fractional number,Canceled by user: Invalid fractional number
+12,129,Canceled by user: Invalid image size,Canceled by user: Invalid image size
+12,130,Canceled by user: Invalid pixi box,Canceled by user: Invalid pixi box
+12,131,Canceled by user: No 'av1C' box,Canceled by user: No 'av1C' box
+12,132,Canceled by user: Wrong tile image pixel depth,Canceled by user: Wrong tile image pixel depth
+12,133,Canceled by user: Unknown NCLX color primaries,Canceled by user: Unknown NCLX color primaries
+12,134,Canceled by user: Unknown NCLX transfer characteristics,Canceled by user: Unknown NCLX transfer characteristics
+12,135,Canceled by user: Unknown NCLX matrix coefficients,Canceled by user: Unknown NCLX matrix coefficients
+12,136,Canceled by user: Invalid region item data,Canceled by user: Invalid region item data
+12,137,Canceled by user: Image has no 'ispe' property,Canceled by user: Image has no 'ispe' property
+12,138,Canceled by user: Camera intrinsic matrix undefined,Canceled by user: Camera intrinsic matrix undefined
+12,139,Canceled by user: Camera extrinsic matrix undefined,Canceled by user: Camera extrinsic matrix undefined
+12,140,Canceled by user: Invalid JPEG 2000 codestream,Canceled by user: Invalid JPEG 2000 codestream
+12,141,Canceled by user: No 'vvcC' box,Canceled by user: No 'vvcC' box
+12,142,Canceled by user: No 'icbr' box,Canceled by user: No 'icbr' box
+12,143,Canceled by user: No 'avcC' box,Canceled by user: No 'avcC' box
+12,149,Canceled by user: Unsupported or invalid 'mini' box,Canceled by user: Unsupported or invalid 'mini' box
+12,150,Canceled by user: Invalid data in generic compression inflation,Canceled by user: Invalid data in generic compression inflation
+12,151,Canceled by user: No 'moov' box,Canceled by user: No 'moov' box
+12,152,Canceled by user: colr box and bitstream colour signalling disagree,Canceled by user: colr box and bitstream colour signalling disagree
+12,1000,Canceled by user: Security limit exceeded,Canceled by user: Security limit exceeded
+12,1001,Canceled by user: Compression initialisation method error,Canceled by user: Compression initialisation method error
+12,2000,Canceled by user: Non-existing item ID referenced,Canceled by user: Non-existing item ID referenced
+12,2001,Canceled by user: NULL argument received,Canceled by user: NULL argument received
+12,2002,Canceled by user: Non-existing image channel referenced,Canceled by user: Non-existing image channel referenced
+12,2003,Canceled by user: The version of the passed plugin is not supported,Canceled by user: The version of the passed plugin is not supported
+12,2004,Canceled by user: The version of the passed writer is not supported,Canceled by user: The version of the passed writer is not supported
+12,2005,Canceled by user: Unsupported parameter,Canceled by user: Unsupported parameter
+12,2006,Canceled by user: Invalid parameter value,Canceled by user: Invalid parameter value
+12,2007,Canceled by user: Invalid property,Canceled by user: Invalid property
+12,2008,Canceled by user: Image reference cycle,Canceled by user: Image reference cycle
+12,3000,Canceled by user: Unsupported codec,Canceled by user: Unsupported codec
+12,3001,Canceled by user: Unsupported image type,Canceled by user: Unsupported image type
+12,3002,Canceled by user: Unsupported data version,Canceled by user: Unsupported data version
+12,3003,Canceled by user: Unsupported color conversion,Canceled by user: Unsupported color conversion
+12,3004,Canceled by user: Unsupported item construction method,Canceled by user: Unsupported item construction method
+12,3005,Canceled by user: Unsupported header compression method,Canceled by user: Unsupported header compression method
+12,3006,Canceled by user: Unsupported generic compression method,Canceled by user: Unsupported generic compression method
+12,3007,Canceled by user: Unsupported essential item property,Canceled by user: Unsupported essential item property
+12,3008,Canceled by user: Unsupported track type,Canceled by user: Unsupported track type
+12,4000,Canceled by user: Unsupported bit depth,Canceled by user: Unsupported bit depth
+12,5000,Canceled by user: Cannot write output data,Canceled by user: Cannot write output data
+12,5001,Canceled by user: Initialization problem,Canceled by user: Initialization problem
+12,5002,Canceled by user: Encoding problem,Canceled by user: Encoding problem
+12,5003,Canceled by user: Cleanup problem,Canceled by user: Cleanup problem
+12,5004,Canceled by user: Too many regions (>255) in an 'rgan' item.,Canceled by user: Too many regions (>255) in an 'rgan' item.
+12,6000,Canceled by user: Plugin file cannot be loaded,Canceled by user: Plugin file cannot be loaded
+12,6001,Canceled by user: Trying to remove a plugin that is not loaded,Canceled by user: Trying to remove a plugin that is not loaded
+12,6002,Canceled by user: Error while scanning the directory for plugins,Canceled by user: Error while scanning the directory for plugins
+12,6003,Canceled by user: Support for this compression format has not been built in,Canceled by user: No decoding plugin installed for this compression format
+13,0,End of sequence: Unspecified,End of sequence: Unspecified
+13,100,End of sequence: Unexpected end of file,End of sequence: Unexpected end of file
+13,101,End of sequence: Invalid box size,End of sequence: Invalid box size
+13,102,End of sequence: No 'ftyp' box,End of sequence: No 'ftyp' box
+13,103,End of sequence: No 'idat' box,End of sequence: No 'idat' box
+13,104,End of sequence: No 'meta' box,End of sequence: No 'meta' box
+13,105,End of sequence: No 'hdlr' box,End of sequence: No 'hdlr' box
+13,106,End of sequence: No 'hvcC' box,End of sequence: No 'hvcC' box
+13,107,End of sequence: No 'pitm' box,End of sequence: No 'pitm' box
+13,108,End of sequence: No 'ipco' box,End of sequence: No 'ipco' box
+13,109,End of sequence: No 'ipma' box,End of sequence: No 'ipma' box
+13,110,End of sequence: No 'iloc' box,End of sequence: No 'iloc' box
+13,111,End of sequence: No 'iinf' box,End of sequence: No 'iinf' box
+13,112,End of sequence: No 'iprp' box,End of sequence: No 'iprp' box
+13,113,End of sequence: No 'iref' box,End of sequence: No 'iref' box
+13,114,End of sequence: Not a 'pict' handler,End of sequence: Not a 'pict' handler
+13,115,End of sequence: 'ipma' box references a non-existing property,End of sequence: 'ipma' box references a non-existing property
+13,116,End of sequence: No properties assigned to item,End of sequence: No properties assigned to item
+13,117,End of sequence: Item has no data,End of sequence: Item has no data
+13,118,End of sequence: Invalid grid data,End of sequence: Invalid grid data
+13,119,End of sequence: Missing grid images,End of sequence: Missing grid images
+13,120,End of sequence: Invalid clean-aperture specification,End of sequence: Invalid clean-aperture specification
+13,121,End of sequence: Invalid overlay data,End of sequence: Invalid overlay data
+13,122,End of sequence: Overlay image outside of canvas area,End of sequence: Overlay image outside of canvas area
+13,123,End of sequence: Type of auxiliary image unspecified,End of sequence: Type of auxiliary image unspecified
+13,124,End of sequence: No or invalid primary item,End of sequence: No or invalid primary item
+13,125,End of sequence: No 'infe' box,End of sequence: No 'infe' box
+13,126,End of sequence: Unknown color profile type,End of sequence: Unknown color profile type
+13,127,End of sequence: Wrong tile image chroma format,End of sequence: Wrong tile image chroma format
+13,128,End of sequence: Invalid fractional number,End of sequence: Invalid fractional number
+13,129,End of sequence: Invalid image size,End of sequence: Invalid image size
+13,130,End of sequence: Invalid pixi box,End of sequence: Invalid pixi box
+13,131,End of sequence: No 'av1C' box,End of sequence: No 'av1C' box
+13,132,End of sequence: Wrong tile image pixel depth,End of sequence: Wrong tile image pixel depth
+13,133,End of sequence: Unknown NCLX color primaries,End of sequence: Unknown NCLX color primaries
+13,134,End of sequence: Unknown NCLX transfer characteristics,End of sequence: Unknown NCLX transfer characteristics
+13,135,End of sequence: Unknown NCLX matrix coefficients,End of sequence: Unknown NCLX matrix coefficients
+13,136,End of sequence: Invalid region item data,End of sequence: Invalid region item data
+13,137,End of sequence: Image has no 'ispe' property,End of sequence: Image has no 'ispe' property
+13,138,End of sequence: Camera intrinsic matrix undefined,End of sequence: Camera intrinsic matrix undefined
+13,139,End of sequence: Camera extrinsic matrix undefined,End of sequence: Camera extrinsic matrix undefined
+13,140,End of sequence: Invalid JPEG 2000 codestream,End of sequence: Invalid JPEG 2000 codestream
+13,141,End of sequence: No 'vvcC' box,End of sequence: No 'vvcC' box
+13,142,End of sequence: No 'icbr' box,End of sequence: No 'icbr' box
+13,143,End of sequence: No 'avcC' box,End of sequence: No 'avcC' box
+13,149,End of sequence: Unsupported or invalid 'mini' box,End of sequence: Unsupported or invalid 'mini' box
+13,150,End of sequence: Invalid data in generic compression inflation,End of sequence: Invalid data in generic compression inflation
+13,151,End of sequence: No 'moov' box,End of sequence: No 'moov' box
+13,152,End of sequence: colr box and bitstream colour signalling disagree,End of sequence: colr box and bitstream colour signalling disagree
+13,1000,End of sequence: Security limit exceeded,End of sequence: Security limit exceeded
+13,1001,End of sequence: Compression initialisation method error,End of sequence: Compression initialisation method error
+13,2000,End of sequence: Non-existing item ID referenced,End of sequence: Non-existing item ID referenced
+13,2001,End of sequence: NULL argument received,End of sequence: NULL argument received
+13,2002,End of sequence: Non-existing image channel referenced,End of sequence: Non-existing image channel referenced
+13,2003,End of sequence: The version of the passed plugin is not supported,End of sequence: The version of the passed plugin is not supported
+13,2004,End of sequence: The version of the passed writer is not supported,End of sequence: The version of the passed writer is not supported
+13,2005,End of sequence: Unsupported parameter,End of sequence: Unsupported parameter
+13,2006,End of sequence: Invalid parameter value,End of sequence: Invalid parameter value
+13,2007,End of sequence: Invalid property,End of sequence: Invalid property
+13,2008,End of sequence: Image reference cycle,End of sequence: Image reference cycle
+13,3000,End of sequence: Unsupported codec,End of sequence: Unsupported codec
+13,3001,End of sequence: Unsupported image type,End of sequence: Unsupported image type
+13,3002,End of sequence: Unsupported data version,End of sequence: Unsupported data version
+13,3003,End of sequence: Unsupported color conversion,End of sequence: Unsupported color conversion
+13,3004,End of sequence: Unsupported item construction method,End of sequence: Unsupported item construction method
+13,3005,End of sequence: Unsupported header compression method,End of sequence: Unsupported header compression method
+13,3006,End of sequence: Unsupported generic compression method,End of sequence: Unsupported generic compression method
+13,3007,End of sequence: Unsupported essential item property,End of sequence: Unsupported essential item property
+13,3008,End of sequence: Unsupported track type,End of sequence: Unsupported track type
+13,4000,End of sequence: Unsupported bit depth,End of sequence: Unsupported bit depth
+13,5000,End of sequence: Cannot write output data,End of sequence: Cannot write output data
+13,5001,End of sequence: Initialization problem,End of sequence: Initialization problem
+13,5002,End of sequence: Encoding problem,End of sequence: Encoding problem
+13,5003,End of sequence: Cleanup problem,End of sequence: Cleanup problem
+13,5004,End of sequence: Too many regions (>255) in an 'rgan' item.,End of sequence: Too many regions (>255) in an 'rgan' item.
+13,6000,End of sequence: Plugin file cannot be loaded,End of sequence: Plugin file cannot be loaded
+13,6001,End of sequence: Trying to remove a plugin that is not loaded,End of sequence: Trying to remove a plugin that is not loaded
+13,6002,End of sequence: Error while scanning the directory for plugins,End of sequence: Error while scanning the directory for plugins
+13,6003,End of sequence: Support for this compression format has not been built in,End of sequence: No decoding plugin installed for this compression format

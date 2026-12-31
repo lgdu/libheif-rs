@@ -1,0 +1,13 @@
+profile,version,stage,victim,left_chunks,left_frames,left_returns,left_transfers,left_capacity,right_chunks,right_frames,right_returns,right_transfers,right_capacity,listeners,forced_gc,memories,freed_memories,output_views,freed_views
+chromium,156.0.8078.79,input,0,5,0,1,0,0,9,12,0,6,22413312,0,1,2,2,12,12
+chromium,156.0.8078.79,input,1,9,4,0,2,15204352,5,0,1,0,0,0,1,2,2,4,4
+chromium,156.0.8078.79,display,0,9,2,0,1,15204352,9,12,0,6,22413312,0,1,2,2,14,14
+chromium,156.0.8078.79,display,1,9,4,0,2,15204352,9,2,0,1,22413312,0,1,2,2,6,6
+firefox,153.0,input,0,5,0,1,0,0,9,12,0,6,22413312,0,0,2,0,12,0
+firefox,153.0,input,1,9,4,0,2,15204352,5,0,1,0,0,0,0,2,0,4,0
+firefox,153.0,display,0,9,2,0,1,15204352,9,12,0,6,22413312,0,0,2,0,14,0
+firefox,153.0,display,1,9,4,0,2,15204352,9,2,0,1,22413312,0,0,2,0,6,0
+firefox-h265,153.0,input,0,5,0,1,0,0,9,12,0,6,22413312,0,0,2,0,12,0
+firefox-h265,153.0,input,1,9,4,0,2,15204352,5,0,1,0,0,0,0,2,0,4,0
+firefox-h265,153.0,display,0,9,2,0,1,15204352,9,12,0,6,22413312,0,0,2,0,14,0
+firefox-h265,153.0,display,1,9,4,0,2,15204352,9,2,0,1,22413312,0,0,2,0,6,0

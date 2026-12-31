@@ -21,6 +21,8 @@ permissions:
   contents: read
 jobs:
   ios:
+    outputs:
+      artifact_id: ${{ steps.sdk.outputs.artifact-id }}
     runs-on: ${{ inputs.apple || 'macos-15' }}
     timeout-minutes: 55
     env:
@@ -48,10 +50,21 @@ jobs:
             --target aarch64-apple-ios,aarch64-apple-ios-sim,x86_64-apple-ios
       - name: Build device and simulator SDKs and run the C, C++ and Swift clients
         run: bash tools/release/mobile/ios/build.sh
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+      - id: sdk
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: mobile-ios${{ inputs.candidate && '-candidate' || '' }}
           path: target/mobile-ios/dist/*
           if-no-files-found: error
           retention-days: 10
           compression-level: 0
+  audit:
+    if: inputs.candidate
+    needs: ios
+    permissions:
+      contents: read
+      actions: read
+    uses: ./.github/workflows/audit-mobile.yml
+    with:
+      platform: ios
+      artifact_id: ${{ needs.ios.outputs.artifact_id }}

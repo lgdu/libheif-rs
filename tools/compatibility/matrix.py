@@ -17,6 +17,7 @@ from headers import bindings, headers, public_headers, verify_exports
 from feature_report import audit_report
 from report import report
 import feature_audit
+import p24_review
 import review
 
 HERE = Path(__file__).resolve().parent
@@ -87,9 +88,14 @@ def apply_status(tables, path, *, direct=True, latest=True):
     if direct:
         review.p14(tables)
         if latest:
-            append_history(tables)
-            feature_audit.apply(tables["features"])
+            apply_current(tables)
     return previous
+
+
+def apply_current(tables):
+    append_history(tables)
+    p24_review.apply(tables)
+    feature_audit.apply(tables["features"])
 
 
 def append_history(tables):
@@ -125,7 +131,7 @@ def validate(tables, data):
                 raise ValueError(f"Bad upstream location {r.origin}")
             if not all([r.kind, r.group, r.name, r.detail, r.gap]) or \
                     r.implementation not in IMPLEMENTATION or r.verification not in VERIFICATION or \
-                    not re.fullmatch(r"P(?:[1-9]|1[0-9]|2[0123])(?: → P12)?", r.phase):
+                    not re.fullmatch(r"P(?:[1-9]|1[0-9]|2[01234])(?: → P12)?", r.phase):
                 raise ValueError(f"Incomplete status in {key}: {r}")
             if r.verification in {"已验证", "局部验证", "仅源码核对", "差异复现"} or \
                     r.implementation not in {"未实现", "未移植"}:
@@ -163,6 +169,7 @@ def render_html(tables, target):
               "fields": feature_audit.CSV_FIELDS,
               "assessment": feature_audit.current(tables["features"]),
               "audit": review.p23_audit(), "calls": review.direct_calls("p23"),
+              "desktop": p24_review.desktop_calls(tables["api"]),
               "rows": {key: [astuple(r) for r in rows] for key, rows in tables.items()}}
     payload = json.dumps(values, ensure_ascii=False, separators=(",", ":")).replace("<", "\\u003c")
     target.parent.mkdir(parents=True, exist_ok=True)
@@ -184,14 +191,18 @@ def main():
         raise ValueError("Matrix and benchmark reference must pin the same release")
     data = source_files(args.archive)
     tables = assemble(data)
-    apply_status(tables, HERE / "status.tsv")
+    apply_status(tables, HERE / "status.tsv", latest=False)
+    # Older per-symbol reports document the decisions at their review.
+    # Keep later evidence in the current inventory and the live gap list.
+    reviewed = tuple(tables["api"])
+    apply_current(tables)
     validate(tables, data)
     if args.library:
         verify_exports(tables["api"], args.library)
     files = outputs(tables)
-    files[DEST.parent / "c-review.csv"] = review.render(tables["api"], data)
-    files[DEST.parent / "p135-review.csv"] = review.render135(tables["api"], data)
-    files[DEST.parent / "p13-final-review.csv"] = review.render_final(tables["api"], data)
+    files[DEST.parent / "c-review.csv"] = review.render(reviewed, data)
+    files[DEST.parent / "p135-review.csv"] = review.render135(reviewed, data)
+    files[DEST.parent / "p13-final-review.csv"] = review.render_final(reviewed, data)
     files[DEST.parent / "p13-outstanding.csv"] = review.outstanding(tables)
     if args.check:
         stale = [p for p, s in files.items() if not p.is_file() or p.read_bytes() != s.encode()]

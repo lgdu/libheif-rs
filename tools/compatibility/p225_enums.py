@@ -118,18 +118,21 @@ def compile_errors(root, source, label):
     return errors
 
 
-def compile_client(root, source, label, missing=()):
+def compile_client(root, source, label, missing=None):
     errors = compile_errors(root, source, label)
     if not errors:
         require(not missing, "expected a source migration")
         return
     if not missing or any(x["code"]["code"] != "E0004" for x in errors):
         raise ValueError(str(errors[0]["message"]))
-    found = [s["line_start"] for e in errors for s in e["spans"] if s["is_primary"]]
-    require(
-        sorted(found) == sorted(missing) and all("AbsoluteColorimetric" in e["message"] for e in errors),
-        "wrong compile-fail diagnostics",
-    )
+    found = set()
+    for error in errors:
+        lines = {s["line_start"] for s in error["spans"] if s["is_primary"]}
+        require(len(lines) == 1, error["message"])
+        line = lines.pop()
+        require(line in missing and missing[line] in error["message"], error["message"])
+        found.add(line)
+    require(found == missing.keys() and len(errors) == len(found), "wrong compile-fail diagnostics")
 
 
 def client(catalog):
@@ -147,28 +150,39 @@ def main():
     parser.add_argument("work", type=Path)
     parser.add_argument("output", type=Path)
     args = parser.parse_args()
-    v2, dev, current = [enums(args.work / d) for d in ("base", "p214", "candidate")]
-    require(v2 and v2.items() <= current.items(), "a released enum path or pattern changed")
-    diff = {key for key, value in dev.items() if current.get(key) != value}
-    require(diff == {"heif_heic::IccIntent", "heif_avif::IccIntent"}, "review development changes")
-    replaced = {**dev, **{k: current[k] for k in diff}}
-    for label, items in [("base", v2), ("p214", dev), ("candidate", current)]:
+    v2, dev, p23, current = [enums(args.work / d) for d in ("base", "p214", "p23", "candidate")]
+    changes = {"heif_core::uncompressed::Interleave": "MultiY"}
+    for label, items in [("base", v2), ("p214", dev), ("p23", p23), ("candidate", current)]:
+        require(items and items.keys() <= current.keys(), f"{label} lost a public enum")
         source = client(items)
         compile_client(args.work / label, source, label)
-        if label != "candidate":
-            missing = [i + 1 for i, k in enumerate(sorted(items)) if k in diff]
-            compile_client(args.work / "candidate", source, label, missing)
-    compile_client(args.work / "candidate", client(replaced), "upgrade")
+        if label == "candidate":
+            continue
+        expected = changes.copy()
+        if label == "p214":
+            expected.update({f"{name}::IccIntent": "AbsoluteColorimetric" for name in ("heif_heic", "heif_avif")})
+        diff = {key for key, value in items.items() if current[key] != value}
+        require(diff == expected.keys(), f"{label}: review enum changes {diff}")
+        for key, variant in expected.items():
+            variants, open_ = items[key]
+            actual, new_open = current[key]
+            require(not open_ and not new_open and list(actual) == [*variants, variant], key)
+        missing = {i: expected[k] for i, k in enumerate(sorted(items), 1) if k in expected}
+        compile_client(args.work / "candidate", source, label, missing)
+        replaced = {**items, **{k: current[k] for k in diff}}
+        compile_client(args.work / "candidate", client(replaced), "upgrade-" + label)
     # Exercise the published migration example, not only generated patterns.
     guide = Path(__file__).resolve().parents[2] / "docs/upgrading-0.3.md"
-    [example] = re.findall(r"^```rust\n(.*?)^```", guide.read_text(), re.M | re.S)
+    [uyvy, example] = re.findall(r"^```rust\n(.*?)^```", guide.read_text(), re.M | re.S)
+    require("Layout::multi_y(" in uyvy, "missing packed image example")
+    compile_client(args.work / "candidate", uyvy, "uyvy")
     require("use heif_heic::IccIntent;" in example, "missing upgrade example")
     for crate in ("heif_heic", "heif_avif"):
         compile_client(args.work / "candidate", example.replace("heif_heic::", crate + "::"), crate)
     args.output.parent.mkdir(exist_ok=True, parents=True)
     with args.output.open("w", newline="") as f:
         writer = csv.writer(f, lineterminator="\n")
-        writer.writerow("path v020 p214 candidate non_exhaustive patterns".split())
+        writer.writerow("path v020 p214 p23 candidate non_exhaustive patterns".split())
         for path, (patterns, open_) in sorted(current.items()):
 
             def status(old):
@@ -177,7 +191,7 @@ def main():
                 return "E0004" if old[path] != current[path] else "compiled"
 
             writer.writerow(
-                [path, status(v2), status(dev), "compiled", int(open_), " | ".join(patterns)]
+                [path, status(v2), status(dev), status(p23), "compiled", int(open_), " | ".join(patterns)]
             )
     print(
         f"{len(v2)} release, {len(dev)} development, {len(current)} current enum paths. Migration checked."

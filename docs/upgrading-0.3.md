@@ -1,21 +1,32 @@
 # Moving from v0.2.0 to the 0.3.0 candidate
 
-[Release history](https://github.com/lgdu/libheif-rs/releases) · [Validation and remaining differences (中文)](p23.zh-CN.md)
+[Release history](https://github.com/lgdu/libheif-rs/releases) · [Validation and remaining differences (中文)](p24.zh-CN.md)
 
-The workspace version is **0.3.0**. This is a candidate. The published SDK links still point to v0.2.0. For a trial build, pin the [tested source](https://github.com/lgdu/libheif-rs/tree/99eba5b91e3748f9fa1f19fd0a80ee5184701a42) across the workspace. Keep the existing system installation while testing the application privately.
+The workspace version is **0.3.0**. The published SDK links still point to v0.2.0. For a trial build, pin the [tested source](https://github.com/lgdu/libheif-rs/tree/eec45d4) across the workspace. Keep the existing system installation while testing the application privately.
 
-Already testing the [P22 build](https://github.com/lgdu/libheif-rs/tree/d3047e1f6210119b9c3b6f85a1fbd1c08e5534c0)? Both snapshots report 0.3.0. Check the commit in the [SDK inventory](p23/sdks.csv) and rebuild Rust clients that construct the structs below.
+The [P22](https://github.com/lgdu/libheif-rs/tree/d3047e1f6210119b9c3b6f85a1fbd1c08e5534c0), [P23](https://github.com/lgdu/libheif-rs/tree/99eba5b91e3748f9fa1f19fd0a80ee5184701a42) and P24 builds all report 0.3.0. Compare the commit in the SDK inventory before using a cached package.
 
 ## Rust clients
 
-The [downstream enum test](p23/enums.csv) uses Rust 1.85.0 and all features. It found no changed variant patterns across 141 public enum paths from v0.2.0, counting re-exports. This checks exhaustive matching. It cannot establish compatibility of every Rust signature, trait bound or serialized layout.
+The [downstream enum test](p24/enums.csv) uses Rust 1.85.0 and all features. Of 141 public enum paths in v0.2.0, one exhaustive match now reports `E0004`. Handle `heif_core::uncompressed::Interleave::MultiY` explicitly. In packed UYVY, two samples share the same Y plane. Pass component **kinds** to the constructor in their order on the wire.
 
-The [struct checks](p23/records.csv) cover 329 public paths from v0.2.0, 339 from P22 and 358 in this candidate. **Two structs gained a required field.** An exhaustive pattern can now give `E0027` and a literal can give `E0063`. The test compiles the old clients against both versions and recompiles the updated clients. Opaque types have only their public paths checked.
+```rust
+use heif_core::uncompressed::{Layout, Sampling, kind};
+
+fn uyvy() -> Result<Layout, heif_core::ItemError> {
+    Layout::multi_y(8, Sampling::Yuv422, &[kind::CB, kind::Y, kind::CR, kind::Y])
+}
+```
+
+The [struct checks](p24/records.csv) cover 329 public paths from v0.2.0, 339 from P22, 358 from P23 and 359 in P24, counting re-exports. Four paths from v0.2.0 (three types) and three from P23 gained a required field. An exhaustive pattern can give `E0027` and a literal can give `E0063`. The test compiles the old clients against both versions and recompiles the updated clients. Opaque types have only their public paths checked. These checks leave other signatures, trait bounds and serialized layout outside their scope.
 
 | Struct | Updating a literal | Reading a value |
 | --- | --- | --- |
 | `heif_core::TiledLayout` | For a two-dimensional layout, add `extra_dimensions: Vec::new()`. Preserve the extra dimensions when copying a parsed layout. | Use `tile_count()` for the total across all axes and `tiled_item_at` for an explicit slice. |
 | `heif_core::jpeg2000::Codestream`, also exported as `heif_j2k::Codestream` | Set `quality_layers` to the main COD marker's layer count. Use `1` for a known single-layer stream. | Prefer `Codestream::parse` for direct unsigned components. The `layers` argument to `decode_resolution_layers` accepts `0` to request all layers. |
+| `heif_core::uncompressed::Layout` | Add `multi_y_order: Vec::new()` for the existing layouts. Use `Layout::multi_y` for packed groups. | The stored order contains indices into `components`. Preserve it when rewriting a packed image. |
+| `heif_core::HevcSps` (since P22) | Use `separate_colour_plane: false` for ordinary streams. | Keep the signalled bit for 4:4:4. Parsing a separate-plane SPS does not guarantee decoder support. |
+| `heif_avif::TemporalFrame` (since P23) | Use `spatial_id: 0` for the base layer. | Keep both spatial and temporal IDs when filtering a scalable stream. |
 
 Add `..` to patterns that only need selected fields. Recompile every workspace crate together. The Rust checks use the same compiler and features on both sides.
 
@@ -56,11 +67,14 @@ The compatibility target stays at libheif 1.23.7, with 465 functions and the pub
 - Keep a custom reader, its user data and any borrowed input alive through the last retained handle. After reloading a context, request a new handle for the new file. A retained Rust-backed handle continues to point to its original image, even if the item ID is reused.
 - The [historical client panel](p23/p235-history.csv) exercises headers from 1.15.2 through 1.23.7 on Linux, macOS and MinGW. Allocate options with the matching API and set the documented version when passing an older struct. The probes use the same calls for all ten header versions, with each version’s own option size and decoder plugin layout.
 - A failed media read can be retried on the handle. Release unwanted output frames before retrying under a memory limit. Rust accounts for live plugin v5 planes too. A rejected allocation keeps the pending frame available.
-- To remove a shared reference from one parent only, use `RegionWriter::write_without_image_reference` from Rust. A full C context write after reading a file can still return `4/0`.
+- To remove a shared reference from one parent only, use `RegionWriter::write_without_image_reference` from Rust. The default C build preserves libheif 1.23.7's `4/0` for writing a loaded context. To save edits, build `heif-capi` with `--features imported-writeback` or set `-DWITH_IMPORTED_WRITEBACK=ON` in CMake. Check the result before replacing the original file.
+- For multidimensional image tiles, enable `-DWITH_EXPERIMENTAL_IMAGE_API=ON` and include [heif_rs_tiling.h](../crates/heif-capi/include/heif_rs_tiling.h). The ordinary XY calls select slice zero. Use the two `_at` extension functions to address a specific slice.
 - Release sessions before an explicit module update. The [unload tests](p23/p235-reload-rust-1.csv) include automatic discovery and explicit opens of the same path. A third-party plugin that owns internal scratch space must report it through the supported allocation callbacks for that space to count against the limit.
 - VVdeC 3.3.0 and 3.4.0-dev use the scalar decoder on ARM64. This preserves the tested output of nine encoder settings (eight distinct payloads) across both versions. The setting only applies to this optional VVC backend.
 
 ## Browser and mobile consumers
+
+The [Embind build](../bindings/browser/README.md) loads the familiar libheif JavaScript interface. Deploy its JS and Wasm together. Choose `fast` for the upstream browser filtering policy or `full` for the desktop HEVC filters. Both target HEIC. Use a separate AV1 decoder for AVIF.
 
 For monochrome HEIC on a browser with a failing native decoder, give `decodeStill` both `softwareFallback` and `preferSoftwareMonochrome: true`. The default routing remains available. A directly selected software decode reports no native failure.
 

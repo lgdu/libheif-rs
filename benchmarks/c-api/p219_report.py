@@ -88,6 +88,7 @@ def sequence_replay(path, rows, old_sha, changes=None):
     unique(changes, 182, "panel index")
     require(Counter(c["panel"] for c in changes) ==
             {"p135-observations.csv": 114, "p141b-plugin.csv": 68}, "changed P24 encoder scope")
+    require(rows and path.name in ("p135-observations.csv", "p141b-plugin.csv"), "unknown encoder panel")
     restored = [row.copy() for row in rows]
     for change in changes:
         if change["panel"] != path.name:
@@ -102,7 +103,7 @@ def sequence_replay(path, rows, old_sha, changes=None):
         if "case" in row:
             key = row["case"] + "/" + row["line"]
             data = row["value"].split(" ")
-            require("-rust-" in key and data[0].startswith("frame-1-") and data[2] == now,
+            require(len(data) >= 3 and "-rust-" in key and data[0].startswith("frame-1-") and data[2] == now,
                     f"unexpected frame digest at {key}")
             data[2] = before
             row["value"] = " ".join(data)

@@ -276,7 +276,7 @@ def browsers(local, hosted, output):
     copyfile(replay, output / "p232-lifetime-hosted.csv")
 
 
-def controls(root, control, output):
+def controls(root, control, output, *, p24=False):
     """Use the secondary desktop builds as checks, never as additional platforms."""
     report = []
     for host, artifact in HOSTS.items():
@@ -288,6 +288,10 @@ def controls(root, control, output):
         expected.update(f"p235-{name}.csv" for name in CLIENTS)
         if host == "macos-arm64":
             expected.update(("p223-colorsync.csv", "p233-white.csv"))
+        if p24:
+            targets = ["macos-arm64"] if host == "macos-arm64" else ["windows-gnu", "windows-msvc"]
+            expected.update(f"p24-{name}-{target}.csv" for name, target in
+                            product(("direct", "sessions"), targets))
         require(sources.keys() == copies.keys() == expected, "desktop control inventory")
         for name in sorted(sources):
             before, after = sources[name], copies[name]

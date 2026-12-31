@@ -3,6 +3,8 @@
 """Verify original workflow ZIPs locally, before extraction. No credentials or network required."""
 
 import argparse
+import csv
+import io
 from hashlib import sha256
 from pathlib import Path
 import re
@@ -45,7 +47,30 @@ def members(path):
     return hashes
 
 
-def verify(roots, reports):
+def checked_remotely(owner, row, audit, reports, revision):
+    """Bind the independently downloaded proof to the API digest and SDK rows."""
+    with ZipFile(audit) as z:
+        def rows(name):
+            require(z.namelist().count(name) == 1, f"missing or repeated {name}")
+            return list(csv.DictReader(io.StringIO(z.read(name).decode())))
+
+        (receipt,) = rows("receipt.csv")
+        kinds = ("ios", "ios-sim") if owner == "ios" else ("android",)
+        packages = [r for r in read(reports / "sdks.csv") if r["platform"] in kinds]
+        require(packages and rows("sdks.csv") == packages, "changed mobile library records")
+        require(receipt["platform"] == owner and receipt["commit"] == revision and
+                receipt["artifact_sha256"] == row["sha256"] and receipt["bytes"] == row["bytes"]
+                and row["digest_source"] == "hosted" and
+                receipt in read(reports / "mobile-receipts.csv"), "wrong mobile archive receipt")
+        if owner == "ios":
+            require(rows("apple.csv") == read(reports / "apple.csv"), "different Apple slices")
+        hashes = sorted({r["package_sha256"] for r in packages})
+        require(len(hashes) == int(receipt["packages"]) == (1 if owner == "android" else 2),
+                "missing inspected mobile SDK")
+        return {f"{owner}-{i}": h for i, h in enumerate(hashes)}
+
+
+def verify(roots, reports, *, hosted_mobile=False):
     runs = read(reports / "workflows.csv")
     owners = {r["run_id"]: r["purpose"] for r in runs if r["conclusion"] == "success"}
     require(
@@ -54,13 +79,18 @@ def verify(roots, reports):
     )
     packages = read(reports / "sdks.csv")
     require({p["commit"] for p in packages} == {runs[0]["revision"]}, "SDK commit differs from workflow")
-    inventory = {}
+    inventory, remote = {}, {}
     for row in read(reports / "artifacts.csv"):
         name = row["artifact"]
         purpose = owners[row["run_id"]]
         key = purpose, name
-        require(key not in inventory, f"ambiguous artifact name: {name}")
-        inventory[key] = locate(roots, row)
+        require(key not in inventory and key not in remote, f"ambiguous artifact name: {name}")
+        if hosted_mobile and purpose in ("android", "ios") and name == f"mobile-{purpose}-candidate":
+            remote[key] = row
+        else:
+            inventory[key] = locate(roots, row)
+    if hosted_mobile:
+        require({owner for owner, _ in remote} == {"android", "ios"}, "missing hosted SDK receipt")
     require(
         {owner for owner, _ in inventory} == set(owners.values()) - {"ci"},
         "missing workflow output",
@@ -81,6 +111,10 @@ def verify(roots, reports):
         )
 
     bundles = {}
+    for (owner, _), row in remote.items():
+        archive = inventory.get((owner, "mobile-" + owner + "-audit"))
+        require(archive is not None, f"missing audit for {owner}")
+        bundles.update(checked_remotely(owner, row, archive, reports, runs[0]["revision"]))
     control = {}
     for (owner, _), path in inventory.items():
         if owner in ("linux-sdk", "desktop-sdk", "desktop-control", "android", "ios"):
@@ -104,7 +138,7 @@ def verify(roots, reports):
     )
     print(
         len(inventory),
-        "archives,",
+        "local archives,", len(remote), "hosted mobile checks,",
         len(bundles),
         "packages, two identical offline rebuilds per architecture",
     )
@@ -114,5 +148,7 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("roots", nargs="+", type=Path, help="parents of <run id>/<artifact>.zip")
     parser.add_argument("--reports", type=Path, default=DOCS / "p22")
+    parser.add_argument("--hosted-mobile", action="store_true",
+                        help="use the two independent candidate upload checks for the mobile ZIPs")
     args = parser.parse_args()
-    verify(args.roots, args.reports)
+    verify(args.roots, args.reports, hosted_mobile=args.hosted_mobile)

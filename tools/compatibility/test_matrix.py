@@ -99,7 +99,7 @@ class MatrixTests(unittest.TestCase):
                             ("api", "heif_color_conversion_options_set_defaults")):
             row, = [r for r in self.latest[table] if r.name == name]
             expected = {"独立图块": "P21", "ICC 配置": "P23", "AVIF ISO 增益图封装": "P22",
-                        "叠加图": "P23", "动态插件": "P23"}
+                        "叠加图": "P23", "动态插件": "P24", "色度转换选项": "P24"}
             self.assertEqual(row.phase, expected.get(name, "P20"))
             self.assertIn("docs/p20.zh-CN.md", row.evidence.split())
 
@@ -184,7 +184,7 @@ class MatrixTests(unittest.TestCase):
         for name, proof in (("HEIC Apple 增益图解码", "docs/p20/apple.csv"),
                             ("AVIF ISO HDR 合成", "docs/p20/pq.csv"),
                             ("网格解码", "crates/native/grid/scalar.rs")):
-            self.assertEqual(features[name].phase, "P23")
+            self.assertEqual(features[name].phase, "P24" if name == "网格解码" else "P23")
             self.assertIn(proof, features[name].evidence.split())
 
     def test_p20_layer_grids_and_native_abis(self):
@@ -913,9 +913,14 @@ class MatrixTests(unittest.TestCase):
         self.assertEqual({r["name"] for r in excluded}, api.keys() - original.keys())
         self.assertEqual(set(rust), {k for k, row in api.items() if row.implementation != "未实现"})
         api16 = {r.name: r for r in self.latest["api"]}
-        self.assertEqual(set(rust), {k for k, row in api16.items() if row.implementation == "已实现"})
+        # The gated tili writer has independent evidence. It must never be
+        # counted as a stable symbol just because its behavior was verified.
+        experimental = {r["name"] for r in excluded if r["kind"] == "experimental"}
+        tiled = {"heif_context_add_tiled_image"}
+        self.assertEqual(set(rust) | tiled, {k for k, row in api16.items() if row.implementation == "已实现"})
         self.assertEqual({k for k, row in api16.items() if row.implementation == "部分实现"},
-                         {r["name"] for r in excluded if r["kind"] == "experimental"})
+                         experimental - tiled)
+        self.assertTrue(tiled <= experimental and not tiled & set(rust))
         self.assertEqual(Counter(api[k].implementation for k in rust), {"已实现": 466})
         for k, row in rust.items():
             self.assertEqual(row["reference_signature"], original[k]["signature"])

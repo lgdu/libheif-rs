@@ -1,0 +1,5 @@
+decoder,middle_encoder,middle_width,middle_depth,frames,comparison
+ffmpeg,uvg266,192,8,24,exact
+vvdec,uvg266,192,8,24,exact
+ffmpeg,vvenc,192,10,24,exact
+vvdec,vvenc,192,10,24,exact

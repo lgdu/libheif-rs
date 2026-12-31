@@ -1,0 +1,62 @@
+name: Inspect uploaded mobile SDKs
+on:
+  workflow_call:
+    inputs:
+      platform:
+        type: string
+        required: true
+      artifact_id:
+        type: string
+        required: true
+permissions:
+  contents: read
+  actions: read
+jobs:
+  inspect:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      RUSTUP_TOOLCHAIN: '1.85.0'
+      MOBILE_CORE: checkout
+      MOBILE_WORK: ${{ github.workspace }}/target/consumer-inputs
+      PLATFORM: ${{ inputs.platform }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Fetch exactly the candidate produced by this run
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ID: ${{ inputs.artifact_id }}
+        run: |
+          set -euo pipefail
+          [[ $ID =~ ^[0-9]+$ && $PLATFORM =~ ^(android|ios)$ ]]
+          api="repos/$GITHUB_REPOSITORY/actions/artifacts/$ID"
+          gh api "$api" --jq '[.name,.workflow_run.id,.workflow_run.head_sha,.digest]|@tsv' > artifact.tsv
+          IFS=$'\t' read -r name run sha digest < artifact.tsv
+          test "$name" = "mobile-$PLATFORM-candidate"
+          test "$run" = "$GITHUB_RUN_ID"
+          test "$sha" = "$GITHUB_SHA"
+          [[ $digest =~ ^sha256:[0-9a-f]{64}$ ]]
+          gh api "$api/zip" > sdk.zip
+          echo "${digest#sha256:}  sdk.zip" | sha256sum -c
+          echo "ARCHIVE_HASH=$digest" >> "$GITHUB_ENV"
+      - name: Check the package, dependencies, libraries and deployment targets
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install --no-install-recommends -y llvm-18
+          export PATH="/usr/lib/llvm-18/bin:$PATH"
+          llvm-readobj --version
+          rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --no-self-update
+          bash tools/release/mobile/prepare.sh
+          python3 tools/release/mobile/notices.py "$MOBILE_WORK"
+          python3 benchmarks/c-api/p24_mobile.py "$PLATFORM" sdk.zip \
+            --revision "$GITHUB_SHA" --digest "$ARCHIVE_HASH" \
+            --prepared "$MOBILE_WORK" --output target/mobile-report
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: mobile-${{ inputs.platform }}-audit
+          path: target/mobile-report/*.csv
+          if-no-files-found: error
+          retention-days: 10

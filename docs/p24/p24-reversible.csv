@@ -1,0 +1,73 @@
+encoder,format,x,y,bytes,source_sha256,rust,independent_openjph,independent_openjpeg,native_control,upstream_openjpeg,upstream_ffmpeg
+x264,I400,0,0,4096,531f29e79f952f95e22a89905e9ba57a5c610a6a90c25cdfc9652c234af58502,exact,,,exact,,extra-neutral-chroma
+OpenJPEG,I400,0,0,4096,531f29e79f952f95e22a89905e9ba57a5c610a6a90c25cdfc9652c234af58502,exact,,,exact,exact,exact
+OpenJPH,I400,12,8,15207,9a0bc794797ef1a1d9b6dc56d0c13c1b2dc3be7fd9f961694f714eb43dcab6b7,exact,exact,exact,exact,exact,exact
+OpenJPH,I400,13,8,15207,9a0bc794797ef1a1d9b6dc56d0c13c1b2dc3be7fd9f961694f714eb43dcab6b7,exact,exact,exact,exact,exact,exact
+OpenJPH,I400,12,9,15207,9a0bc794797ef1a1d9b6dc56d0c13c1b2dc3be7fd9f961694f714eb43dcab6b7,exact,exact,exact,exact,exact,exact
+OpenJPH,I400,13,9,15207,9a0bc794797ef1a1d9b6dc56d0c13c1b2dc3be7fd9f961694f714eb43dcab6b7,exact,exact,exact,exact,exact,exact
+x264,I420,0,0,6144,28d8ea21d52a4a87f19657036ab05d4b063158250b47622f343e2648911dab98,exact,,,exact,,exact
+OpenJPEG,I420,0,0,6144,28d8ea21d52a4a87f19657036ab05d4b063158250b47622f343e2648911dab98,exact,,,exact,exact,exact
+OpenJPH,I420,12,8,22935,5a7eb340807f14f2d8d7c13ac6721f7c2e391e468ec48f353ec9ae98833cac45,exact,exact,exact,unverified,exact,different
+OpenJPH,I420,13,8,22823,c04f5302f46b420c90c8fdd1892bbd35331d839c45077d2d1c8667f930229619,exact,exact,exact,phased,decode 7/0,different
+OpenJPH,I420,12,9,22797,bc11ab5ee1a889ac79ca750e8802037ae2c0c409a09765de156df5e92f869a77,exact,exact,exact,phased,decode 7/0,different
+OpenJPH,I420,13,9,22687,a8bab5acbf93f42aa32cdb2c16724aea13d80b0126cd07f9b358b03a86b2eff2,exact,exact,exact,phased,decode 7/0,different
+x264,I422,0,0,8192,db649a6d513968575bfe92dffaa4301fee20cb420e34d4e94c9bd4e9dae8fc58,exact,,,exact,,exact
+OpenJPEG,I422,0,0,8192,db649a6d513968575bfe92dffaa4301fee20cb420e34d4e94c9bd4e9dae8fc58,exact,,,exact,exact,exact
+OpenJPH,I422,12,8,30525,bf0adbe7367d9a8d26b89ddc5cbd3f3e6beb47906e7f527ec9943b8719767636,exact,exact,exact,unverified,exact,different
+OpenJPH,I422,13,8,30303,d4d599d6bdbfec5c80e9bfdb5c35ae5af50562a85943d2d3498e65ce5a7e4c46,exact,exact,exact,phased,decode 7/0,different
+OpenJPH,I422,12,9,30525,bf0adbe7367d9a8d26b89ddc5cbd3f3e6beb47906e7f527ec9943b8719767636,exact,exact,exact,unverified,exact,different
+OpenJPH,I422,13,9,30303,d4d599d6bdbfec5c80e9bfdb5c35ae5af50562a85943d2d3498e65ce5a7e4c46,exact,exact,exact,phased,decode 7/0,different
+x264,I444,0,0,12288,a632089b8a1baa410e247d024480d42548191336643131b644e8ccfe27f99cf7,exact,,,exact,,exact
+OpenJPEG,I444,0,0,12288,a632089b8a1baa410e247d024480d42548191336643131b644e8ccfe27f99cf7,exact,,,exact,exact,exact
+OpenJPH,I444,12,8,45621,629f96801c520a279c725d18bd05c2439ec1b8559993c985c7df8852a9547ad0,exact,exact,exact,exact,exact,exact
+OpenJPH,I444,13,8,45621,629f96801c520a279c725d18bd05c2439ec1b8559993c985c7df8852a9547ad0,exact,exact,exact,exact,exact,exact
+OpenJPH,I444,12,9,45621,629f96801c520a279c725d18bd05c2439ec1b8559993c985c7df8852a9547ad0,exact,exact,exact,exact,exact,exact
+OpenJPH,I444,13,9,45621,629f96801c520a279c725d18bd05c2439ec1b8559993c985c7df8852a9547ad0,exact,exact,exact,exact,exact,exact
+x264,I400p10,0,0,8192,23e09f7a6f076f7b48c307542855261f9d2aa5fc383176116887fc354281c035,exact,,,exact,,extra-neutral-chroma
+OpenJPEG,I400p10,0,0,8192,23e09f7a6f076f7b48c307542855261f9d2aa5fc383176116887fc354281c035,exact,,,exact,exact,exact
+OpenJPH,I400p10,12,8,30414,214bc6aa98112ffe4cada92b319e682be313c49b50a80297ecb492daf18e0461,exact,exact,exact,exact,exact,exact
+OpenJPH,I400p10,13,8,30414,214bc6aa98112ffe4cada92b319e682be313c49b50a80297ecb492daf18e0461,exact,exact,exact,unverified,exact,different
+OpenJPH,I400p10,12,9,30414,214bc6aa98112ffe4cada92b319e682be313c49b50a80297ecb492daf18e0461,exact,exact,exact,exact,exact,exact
+OpenJPH,I400p10,13,9,30414,214bc6aa98112ffe4cada92b319e682be313c49b50a80297ecb492daf18e0461,exact,exact,exact,exact,exact,exact
+x264,I420p10,0,0,12288,70f700274b9060bb96e0715334ad88736b3b1545750669b42f864199e1ae3f2e,exact,,,exact,,exact
+OpenJPEG,I420p10,0,0,12288,70f700274b9060bb96e0715334ad88736b3b1545750669b42f864199e1ae3f2e,exact,,,exact,exact,exact
+OpenJPH,I420p10,12,8,45870,ed830376e63c3d6032b620955a00f27f2c0509109caddc7b57c9909c364c3010,exact,exact,exact,unverified,exact,different
+OpenJPH,I420p10,13,8,45646,88c3671db377baa42bf9827893b7893e02bbd2184bc0eacadfba53a7c6d22a10,exact,exact,exact,phased,decode 7/0,different
+OpenJPH,I420p10,12,9,45594,1e32fe4abcbb4cb4488a0808ec5de6e7c7c571e8050e04770bf37d2742b0772b,exact,exact,exact,phased,decode 7/0,different
+OpenJPH,I420p10,13,9,45374,a6cb2db81e8fa9cc5c8c7eddd36347581d0096ff30cbe054282a3a3c646f820a,exact,exact,exact,phased,decode 7/0,different
+x264,I422p10,0,0,16384,985d974d1c020cb47b7e201dd5379faa18ca999f4289f3ea0a5141e46177b3f7,exact,,,exact,,exact
+OpenJPEG,I422p10,0,0,16384,985d974d1c020cb47b7e201dd5379faa18ca999f4289f3ea0a5141e46177b3f7,exact,,,exact,exact,exact
+OpenJPH,I422p10,12,8,61050,09698cac3c784407f1e0d92f0831e9e25ff6855ebe9379f4c0810abb22c0db7f,exact,exact,exact,exact,exact,exact
+OpenJPH,I422p10,13,8,60606,d478490ae8af7c2be7e85aac14acbd29d6e83ceec50e862709f86a7e32b15f7c,exact,exact,exact,phased,decode 7/0,different
+OpenJPH,I422p10,12,9,61050,09698cac3c784407f1e0d92f0831e9e25ff6855ebe9379f4c0810abb22c0db7f,exact,exact,exact,unverified,exact,different
+OpenJPH,I422p10,13,9,60606,d478490ae8af7c2be7e85aac14acbd29d6e83ceec50e862709f86a7e32b15f7c,exact,exact,exact,phased,decode 7/0,different
+x264,I444p10,0,0,24576,e7500c1e511aa9abcc3bbbd1a7ea65ddcb80710c5b142a462e658d135fed23a5,exact,,,exact,,exact
+OpenJPEG,I444p10,0,0,24576,e7500c1e511aa9abcc3bbbd1a7ea65ddcb80710c5b142a462e658d135fed23a5,exact,,,exact,exact,exact
+OpenJPH,I444p10,12,8,91242,06a2421f36fdceceac57837270954673a68689d1b920c34f193aa5974a38c07b,exact,exact,exact,exact,exact,exact
+OpenJPH,I444p10,13,8,91242,06a2421f36fdceceac57837270954673a68689d1b920c34f193aa5974a38c07b,exact,exact,exact,unverified,exact,different
+OpenJPH,I444p10,12,9,91242,06a2421f36fdceceac57837270954673a68689d1b920c34f193aa5974a38c07b,exact,exact,exact,exact,exact,exact
+OpenJPH,I444p10,13,9,91242,06a2421f36fdceceac57837270954673a68689d1b920c34f193aa5974a38c07b,exact,exact,exact,exact,exact,exact
+OpenJPEG,I400p12,0,0,8192,12111043afb6d9be01be393ccdc2cc71381efb5aa3a5251e8755fe19dac47300,exact,,,exact,exact,exact
+OpenJPH,I400p12,12,8,30414,aa3c5e16404170b2ed3fe104839854ad96557c031101b0c70ac4d9e1102004f2,exact,exact,exact,exact,exact,exact
+OpenJPH,I400p12,13,8,30414,aa3c5e16404170b2ed3fe104839854ad96557c031101b0c70ac4d9e1102004f2,exact,exact,exact,exact,exact,exact
+OpenJPH,I400p12,12,9,30414,aa3c5e16404170b2ed3fe104839854ad96557c031101b0c70ac4d9e1102004f2,exact,exact,exact,exact,exact,exact
+OpenJPH,I400p12,13,9,30414,aa3c5e16404170b2ed3fe104839854ad96557c031101b0c70ac4d9e1102004f2,exact,exact,exact,exact,exact,exact
+OpenJPEG,I420p12,0,0,12288,c75733566531e7665752473a29451e231725c62e603e0735e5d521659e71e564,exact,,,exact,exact,exact
+OpenJPH,I420p12,12,8,45870,28f932f7542b6dfe3214d5e4cf1ff835e0604744f9c156b81b5e632c599c9457,exact,exact,exact,unverified,exact,different
+OpenJPH,I420p12,13,8,45646,b5ae801e4f1b1341946118ed6355f702c113491ebaef724fe7d786a125c91fbd,exact,exact,exact,phased,decode 7/0,different
+OpenJPH,I420p12,12,9,45594,5a05cef9059a76bb98a5787bf05ba60981df4ba1014b0734906baa005ed7aff0,exact,exact,exact,phased,decode 7/0,different
+OpenJPH,I420p12,13,9,45374,7661a3f1b04a8cbb9ebf4290bcb907901420b43f19c02b8615e394e3b26593ae,exact,exact,exact,phased,decode 7/0,different
+OpenJPEG,I422p12,0,0,16384,78af21c8f907f33ed49f72655bd30b75f1cf49cd2a866e805bf5c0c56be9ec3e,exact,,,exact,exact,exact
+OpenJPH,I422p12,12,8,61050,9550d9fa6b3b5a8c962aa2bc86d56230b5d002c200bdfe91e4a530d9a578dccb,exact,exact,exact,unverified,exact,different
+OpenJPH,I422p12,13,8,60606,ebf6613a1287ad2747fdc4c794d0532b45f7ddd3f7b73419c7386e6a1afbd6e2,exact,exact,exact,phased,decode 7/0,different
+OpenJPH,I422p12,12,9,61050,9550d9fa6b3b5a8c962aa2bc86d56230b5d002c200bdfe91e4a530d9a578dccb,exact,exact,exact,unverified,exact,different
+OpenJPH,I422p12,13,9,60606,ebf6613a1287ad2747fdc4c794d0532b45f7ddd3f7b73419c7386e6a1afbd6e2,exact,exact,exact,phased,decode 7/0,different
+OpenJPEG,I444p12,0,0,24576,5ee97245ef8717132447223af7f115f57ea3eebe66305ac306e8f29b3ab71962,exact,,,exact,exact,exact
+OpenJPH,I444p12,12,8,91242,e4a10eceabc915baf4503a593f6dd98a02e7ce9ca25ea11f13bfb1cd4d7fc75b,exact,exact,exact,exact,exact,exact
+OpenJPH,I444p12,13,8,91242,e4a10eceabc915baf4503a593f6dd98a02e7ce9ca25ea11f13bfb1cd4d7fc75b,exact,exact,exact,exact,exact,exact
+OpenJPH,I444p12,12,9,91242,e4a10eceabc915baf4503a593f6dd98a02e7ce9ca25ea11f13bfb1cd4d7fc75b,exact,exact,exact,exact,exact,exact
+OpenJPH,I444p12,13,9,91242,e4a10eceabc915baf4503a593f6dd98a02e7ce9ca25ea11f13bfb1cd4d7fc75b,exact,exact,exact,exact,exact,exact
+OpenJPEG,I400p16,0,0,8192,40d18008109ef5714867c14c0b33adbf990e1f652f35f91d4ae5307defdef91e,exact,,,exact,exact,exact
+OpenJPEG,I420p16,0,0,12288,2f77dd1dfb2919cae5d8e265dc3a09af3340c763aedaead6f1bed7c37af4bfd7,exact,,,exact,exact,exact
+OpenJPEG,I422p16,0,0,16384,f51a5a6d6425147ca90cbfaab0476502dbf158aa88699b051817578b856a0253,exact,,,exact,exact,exact
+OpenJPEG,I444p16,0,0,24576,a7c1e6a5038c5c6d9b82a5578f35d9cfa7b31e9266e20a56fa2be00f5525937d,exact,,,exact,exact,exact

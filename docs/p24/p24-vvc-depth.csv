@@ -1,0 +1,5 @@
+encoder,kind,chroma,bits,original,rust
+vvenc,still,0,10,8/3001,8/3001
+vvenc,movie,0,10,8/3001,8/3001
+vvenc,still,1,10,8/3001,8/3001
+vvenc,movie,1,10,8/3001,8/3001

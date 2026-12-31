@@ -36,15 +36,19 @@ The [current audit](docs/feature-audit.zh-CN.md) and [row data](docs/feature-aud
 cover the full feature inventory. Open the HTML report with `#F059`, `#rust`,
 `#pending` or `#devices` to inspect a feature, missing implementations,
 outstanding checks or physical device work. Export downloads every matching row.
-The [P23 review](docs/p23/review.csv) retains its own membership, scope and
-next test for historical comparison. The [replay guide](docs/p23.zh-CN.md#如何复核)
-describes how to reproduce the tables. To recheck the saved reports without any
-external samples, use the following two commands.
+The [P23 review](docs/p23/review.csv) and the [P24.0 baseline](docs/p24/baseline.csv)
+are separate historical comparisons. See the [replay guide](docs/p24.zh-CN.md#如何复核)
+for native observations, public inputs and package checks. To audit the saved
+evidence without downloading samples, run the following commands.
 
 ```sh
-python3 -m unittest discover -s benchmarks/c-api -p 'test_p23*.py'
-python3 -m unittest discover -s tools/compatibility -p 'test_p23.py'
+python3 -m unittest discover -s benchmarks/c-api -p 'test_p24*.py'
+python3 -m unittest discover -s tools/compatibility -p 'test_p24.py'
 ```
+
+For the interactive checks, install Playwright and its Chromium and Firefox
+browsers. Run `python3 tools/compatibility/check_view.py target/compatibility.html`.
+These tests derive the expected filtered counts and CSV rows from the audit.
 
 ### Reviewing a feature
 
