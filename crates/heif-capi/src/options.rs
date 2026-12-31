@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
 //! Layout from heif_color.h and heif_decoding.h, libheif 1.23.7.
-use super::{Error, Failure, NULL, UNSUPPORTED, error, heif_error_success};
+use super::{Error, NULL, UNSUPPORTED, error, heif_error_success};
 use heif_core::Nclx;
 use heif_pixels::Background;
 use std::ffi::{CStr, c_char, c_int, c_void};
@@ -266,7 +266,8 @@ macro_rules! setter {
             if valid {
                 heif_error_success
             } else {
-                Failure::Signal($subcode).into()
+                // libheif's setter has no ErrorBuffer. The decoder adds context.
+                error(2, $subcode, c"Unknown error")
             }
         }
     };

@@ -115,7 +115,16 @@ impl From<Failure> for Error {
             Failure::UnsupportedFeature | Failure::GridSignals => UNSUPPORTED,
             Failure::EssentialProperty => error(4, 3007, c"Unsupported essential property"),
             Failure::Conversion => error(4, 3003, c"Unsupported color conversion"),
-            Failure::Signal(subcode) => error(2, subcode, c"Unknown NCLX signal"),
+            Failure::Signal(subcode) => error(
+                2,
+                subcode,
+                match subcode {
+                    133 => c"Invalid input: Unknown NCLX color primaries: Unknown error",
+                    134 => c"Invalid input: Unknown NCLX transfer characteristics: Unknown error",
+                    135 => c"Invalid input: Unknown NCLX matrix coefficients: Unknown error",
+                    _ => c"Unknown error",
+                },
+            ),
             Failure::Cancelled => error(12, 0, c"Decoding cancelled"),
         }
     }

@@ -55,7 +55,7 @@ P13.8,context,heif_context_set_write_mini_format,libheif/api/libheif/heif_contex
 P13.8,context,heif_context_write_to_file,libheif/api/libheif/heif_context.h#L319,libheif/api/libheif/heif_context.cc#L283,crates/heif-capi/src/encode/write.rs#L48,2,2,已实现,已验证,写入整图、分步和整批 Grid、带注释 AVIF，重读并核对像素与属性。
 P13.8,context,heif_context_write,libheif/api/libheif/heif_context.h#L338,libheif/api/libheif/heif_context.cc#L293,crates/heif-capi/src/encode/write.rs#L14,1,1,已实现,已验证,首个回调报告编码错误，第二次返回空成功消息，核对错误传播及后续保存。
 P13.8,decoding,heif_context_set_max_decoding_threads,libheif/api/libheif/heif_decoding.h#L40,libheif/api/libheif/heif_decoding.cc#L31,crates/heif-capi/src/context.rs#L854,4,4,已实现,已验证,依次设置 0、1、2 线程后重读解码并核对像素，不据此断言并行度。
-P13.8,decoding,heif_have_decoder_for_format,libheif/api/libheif/heif_decoding.h#L53,libheif/api/libheif/heif_decoding.cc#L46,crates/heif-capi/src/lib.rs#L178,1,1,已实现,已验证,验证当前构建支持 AV1，核对描述符列表及实际解码可用。
+P13.8,decoding,heif_have_decoder_for_format,libheif/api/libheif/heif_decoding.h#L53,libheif/api/libheif/heif_decoding.cc#L46,crates/heif-capi/src/lib.rs#L187,1,1,已实现,已验证,验证当前构建支持 AV1，核对描述符列表及实际解码可用。
 P13.8,decoding,heif_get_decoder_descriptors,libheif/api/libheif/heif_decoding.h#L183,libheif/api/libheif/heif_decoding.cc#L175,crates/heif-capi/src/plugins/decoder.rs#L144,1,1,已实现,已验证,枚举 AV1 解码器并验证 dav1d 可选，构建相关后端集合独立列示。
 P13.8,decoding,heif_decoder_descriptor_get_name,libheif/api/libheif/heif_decoding.h#L189,libheif/api/libheif/heif_decoding.cc#L222,crates/heif-capi/src/plugins/decoder.rs#L137,1,1,已实现,已验证,检查 AV1 解码器名称非空，保留实现名和依赖版本差异。
 P13.8,decoding,heif_decoder_descriptor_get_id_name,libheif/api/libheif/heif_decoding.h#L195,libheif/api/libheif/heif_decoding.cc#L229,crates/heif-capi/src/plugins/decoder.rs#L130,1,1,已实现,已验证,确认 AV1 解码器目录中 dav1d 的稳定 ID，逐项检查名称指针。
@@ -92,8 +92,8 @@ P13.7,image,heif_image_get_plane_readonly,libheif/api/libheif/heif_image.h#L258,
 P13.7,image,heif_image_get_plane_readonly2,libheif/api/libheif/heif_image.h#L280,libheif/api/libheif/heif_image.cc#L206,crates/heif-capi/src/image.rs#L527,9,9,已实现,已验证,对照两种行距接口和逐行摘要，验证追加其他平面后首地址仍有效。
 P13.7,image,heif_image_scale_image,libheif/api/libheif/heif_image.h#L295,libheif/api/libheif/heif_image.cc#L240,crates/heif-capi/src/image/scale.rs#L102,1,1,已实现,已验证,把奇数尺寸 4:2:0 与 Alpha 同步缩到 31×27，释放源图后比较各平面。
 P13.7,image,heif_image_extend_to_size_fill_with_zero,libheif/api/libheif/heif_image.h#L307,libheif/api/libheif/heif_image.cc#L266,crates/heif-capi/src/image/writable.rs#L386,1,1,已实现,已验证,将 33×25 的提取图扩展到 42×30，比较保留区域和新增区域的完整摘要。
-P13.7,image,heif_image_get_decoding_warnings,libheif/api/libheif/heif_image.h#L317,libheif/api/libheif/heif_image.cc#L278,crates/heif-capi/src/warnings.rs#L150,9,9,已实现,已验证,核对从第二条起取一条、越过末尾、仅查数量及裁剪后的警告。
-P13.7,image,heif_image_add_decoding_warning,libheif/api/libheif/heif_image.h#L324,libheif/api/libheif/heif_image.cc#L296,crates/heif-capi/src/warnings.rs#L139,1,1,已实现,已验证,连续追加两类输入警告，按索引读取第二条错误及子码。
+P13.7,image,heif_image_get_decoding_warnings,libheif/api/libheif/heif_image.h#L317,libheif/api/libheif/heif_image.cc#L278,crates/heif-capi/src/warnings.rs#L224,9,9,已实现,已验证,核对从第二条起取一条、越过末尾、仅查数量及裁剪后的警告。
+P13.7,image,heif_image_add_decoding_warning,libheif/api/libheif/heif_image.h#L324,libheif/api/libheif/heif_image.cc#L296,crates/heif-capi/src/warnings.rs#L213,1,1,已实现,已验证,连续追加两类输入警告，按索引读取第二条错误及子码。
 P13.7,image,heif_image_get_pixel_aspect_ratio,libheif/api/libheif/heif_image.h#L332,libheif/api/libheif/heif_image.cc#L309,crates/heif-capi/src/profiles.rs#L556,9,9,已实现,已验证,核对非方形像素在裁剪、区域提取、缩放及扩展后的宽高比。
 P13.7,image,heif_image_handle_set_pixel_aspect_ratio,libheif/api/libheif/heif_image.h#L338,libheif/api/libheif/heif_image.cc#L320,crates/heif-capi/src/container.rs#L293,2,2,已实现,已验证,设置主图 12:11 的像素宽高比，写出后从两库重新查询。
 P13.7,image,heif_image_create,libheif/api/libheif/heif_image.h#L356,libheif/api/libheif/heif_image.cc#L325,crates/heif-capi/src/image/writable.rs#L21,3,3,已实现,已验证,创建奇数 4:2:0、RGB 和 RGBA 图，验证独立内存操作及后续编码。
@@ -138,8 +138,8 @@ P13.7,items,heif_context_add_item,libheif/api/libheif/heif_items.h#L262,libheif/
 P13.7,items,heif_context_add_mime_item,libheif/api/libheif/heif_items.h#L281,libheif/api/libheif/heif_items.cc#L368,crates/heif-capi/src/encode/author.rs#L496,3,3,已实现,已验证,写入未压缩 text/plain 并核对内容类型、编码与原始数据。
 P13.7,items,heif_context_add_precompressed_mime_item,libheif/api/libheif/heif_items.h#L303,libheif/api/libheif/heif_items.cc#L389,crates/heif-capi/src/encode/author.rs#L517,2,2,已实现,已验证,写入已压缩 deflate 数据，验证没有二次压缩，修改名称后仍可原样获取。
 P13.7,items,heif_context_add_uri_item,libheif/api/libheif/heif_items.h#L319,libheif/api/libheif/heif_items.cc#L409,crates/heif-capi/src/encode/author.rs#L477,3,3,已实现,已验证,添加 URI 标识和含零字节的数据，重新打开后附加单目标与多目标引用。
-P13.8,library,heif_init,libheif/api/libheif/heif_library.h#L133,libheif/init.cc#L108,crates/heif-capi/src/lib.rs#L168,6,6,已实现,已验证,测试嵌套初始化与配对释放后的插件及解码器可用性。
-P13.8,library,heif_deinit,libheif/api/libheif/heif_library.h#L148,libheif/init.cc#L145,crates/heif-capi/src/lib.rs#L173,6,6,已实现,已验证,嵌套初始化后释放一次仍可查询、加载和卸载模块，最后配平引用。
+P13.8,library,heif_init,libheif/api/libheif/heif_library.h#L133,libheif/init.cc#L108,crates/heif-capi/src/lib.rs#L177,6,6,已实现,已验证,测试嵌套初始化与配对释放后的插件及解码器可用性。
+P13.8,library,heif_deinit,libheif/api/libheif/heif_library.h#L148,libheif/init.cc#L145,crates/heif-capi/src/lib.rs#L182,6,6,已实现,已验证,嵌套初始化后释放一次仍可查询、加载和卸载模块，最后配平引用。
 P13.8,library,heif_load_plugin,libheif/api/libheif/heif_library.h#L170,libheif/init.cc#L214 libheif/init.cc#L396,crates/heif-capi/src/plugins.rs#L188,1,1,已实现,已验证,加载指定受控编码模块，核对插件类别和卸载。
 P13.8,library,heif_load_plugins,libheif/api/libheif/heif_library.h#L173,libheif/init.cc#L349 libheif/init.cc#L410,crates/heif-capi/src/plugins.rs#L216,1,1,已实现,已验证,按目录扫描同一模块，核对返回数量、有效指针和终止哨兵。
 P13.8,library,heif_unload_plugin,libheif/api/libheif/heif_library.h#L179,libheif/init.cc#L304 libheif/init.cc#L402,crates/heif-capi/src/plugins.rs#L204,1,1,已实现,已验证,核对独立加载及目录批量加载后逐项卸载，客户端持有额外动态库引用。
