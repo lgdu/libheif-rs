@@ -73,6 +73,39 @@ pub(super) fn flat_starts(
 }
 
 impl<'a> SequenceMovie<'a> {
+    /// Raw, untimed records of a flat metadata track, such as GoPro fdsc.
+    /// Every stts delta must be zero. No timestamps are inferred from
+    /// neighbouring video frames or the declared media duration.
+    pub fn untimed_metadata(&self, id: u32) -> Result<DecodePackets<'a>> {
+        let track = self.track(id).ok_or(Error::Missing("track ID"))?;
+        if self.is_fragmented()
+            || &track.handler != b"meta"
+            || track.descriptions().len() != 1
+            || table_optional(track.table, b"ctts")?.is_some()
+            || table_optional(track.table, b"cslg")?.is_some()
+            || super::optional(track.trak, b"edts")?.is_some()
+        {
+            return Err(Error::Unsupported("untimed metadata layout"));
+        }
+        track.local()?;
+        let open = || -> Result<_> {
+            let mut cursor = Flat::new(self.file, track.table, 1)?;
+            cursor.untimed = true;
+            Ok(cursor)
+        };
+        let mut cursor = open()?;
+        while cursor.remaining != 0 {
+            cursor.next_extent(Some(&self.media))?;
+            if cursor.unordered {
+                return Err(Error::Unsupported("nonlinear untimed metadata"));
+            }
+        }
+        cursor.finish()?;
+        Ok(DecodePackets(SequenceSamples {
+            source: Source::Table(open()?),
+        }))
+    }
+
     /// Validate the whole track before returning its first packet. This
     /// preserves the errors and physical order of [Self::samples] without
     /// retaining one in-memory record per ordinary audio or metadata sample.
@@ -166,6 +199,7 @@ struct Flat<'a, 'b> {
     times: Reader<'b>,
     in_run: usize,
     delta: u32,
+    untimed: bool,
     dts: u64,
 }
 
@@ -230,6 +264,7 @@ impl<'a, 'b> Flat<'a, 'b> {
             times: entries(table_required(table, b"stts")?, 8)?,
             in_run: 0,
             delta: 0,
+            untimed: false,
             dts: 0,
         };
         cursor.advance_sync()?;
@@ -333,7 +368,8 @@ impl<'a, 'b> Flat<'a, 'b> {
             }
             self.in_run = self.times.uint(4)?;
             self.delta = self.times.uint(4)? as u32;
-            if self.in_run == 0 || self.delta == 0 || self.in_run > self.remaining {
+            if self.in_run == 0 || (self.delta == 0) != self.untimed || self.in_run > self.remaining
+            {
                 return Err(Error::Invalid("time to sample"));
             }
         }
@@ -521,6 +557,19 @@ impl<'a> SequenceMovie<'a> {
                     }));
                 }
             }
+        }
+        // fdsc contains untimed frame descriptors. Restrict the exception
+        // to flat, all-zero metadata with no composition or edit timeline.
+        if !self.is_fragmented()
+            && &track.handler == b"meta"
+            && track.descriptions().len() == 1
+            && &track.descriptions()[0].kind == b"fdsc"
+            && entries(table_required(track.table, b"stts")?, 8)?
+                .0
+                .get(4..8)
+                == Some(&[0; 4])
+        {
+            return self.untimed_metadata(id);
         }
         self.sample_iter(id).map(DecodePackets)
     }

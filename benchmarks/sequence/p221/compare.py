@@ -15,9 +15,9 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 
 
-def inputs(source, fetch):
+def inputs(source, fetch, manifest=HERE/"inputs.csv"):
     source.mkdir(parents=True, exist_ok=True)
-    with (HERE / "inputs.csv").open(newline="") as src:
+    with manifest.open(newline="") as src:
         for row in csv.DictReader(src):
             path = source / row["file"]
             if not path.exists() and fetch:

@@ -148,6 +148,8 @@ impl SequenceMovie<'_> {
                 b"av01" | b"hvc1" | b"avc1" | b"avc3" | b"vvc1" | b"hev1" | b"mjpg" | b"j2ki"
                 | b"uncv" => 78,
                 b"urim" => 8,
+                b"gpmd" if entry.payload.get(8..12) == Some(&[0; 4]) => 12,
+                b"fdsc" if entry.payload.get(8..10) == Some(&[0, 1]) => 10,
                 _ if &t.handler == b"soun" && entry.payload.get(8..10) == Some(&[0, 0]) => 28,
                 _ => return Err(Error::Unsupported("annotation sample entry")),
             };

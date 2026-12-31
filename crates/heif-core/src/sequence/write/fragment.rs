@@ -47,7 +47,7 @@ impl SequenceMovie<'_> {
     /// start time, before edits. A fragment need not start at a sync point.
     /// Description changes start a fresh traf. Large fragments can split
     /// earlier, at 65,536 packets or 1 GiB of media. Preserves canonical
-    /// still covers, edits, references, compositions and audio roll groups.
+    /// still covers, edits, references, compositions and audio/metadata roll groups.
     /// Sample dependency bytes are preserved in the fragment sample flags.
     /// Auxiliary packets are repacked into one span per stream per traf.
     /// Audio entries must satisfy [Self::audio_descriptions]. External data
@@ -266,7 +266,7 @@ impl<'a> Track<'a> {
             movie.audio_descriptions(t.id)?;
         }
         let groups = Recovery::copy(t, samples.len(), movie.is_fragmented())?;
-        if !groups.is_empty() && &t.handler != b"soun" {
+        if !groups.is_empty() && !matches!(&t.handler, b"soun" | b"meta") {
             return Err(Error::Unsupported("non-audio fragment recovery"));
         }
         let mut recovery = Vec::new();

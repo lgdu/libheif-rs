@@ -10,7 +10,7 @@ use std::{ops::Range, sync::Arc};
 
 pub(super) const MAX_FRAGMENTS: usize = 65536;
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 struct Defaults {
     description: u32,
     duration: u32,
@@ -18,7 +18,7 @@ struct Defaults {
     flags: u32,
 }
 
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub(super) struct Run<'a> {
     records: &'a [u8],
     defaults: Defaults,
@@ -352,7 +352,8 @@ fn init(t: &SequenceTrack<'_>) -> Result<State> {
 
 mod stream;
 pub use stream::{
-    FragmentCheckpoint, FragmentPacket, FragmentReader, FragmentStatus, FragmentWindow,
+    FragmentCheckpoint, FragmentPacket, FragmentPacketCheckpoint, FragmentReader, FragmentStatus,
+    FragmentWindow,
 };
 
 fn initialize(

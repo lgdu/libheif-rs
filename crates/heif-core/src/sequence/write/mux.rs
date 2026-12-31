@@ -21,6 +21,11 @@ pub struct MetadataSample<'a> {
     pub duration: u32,
 }
 
+enum MetadataKind<'a> {
+    Uri(&'a str),
+    Gpmf,
+}
+
 /// Combine one or more visual groups with timed metadata. Add the first
 /// visual group with SequenceWriter::finish_into or SequenceEncoder::finish_into.
 /// Only that group may provide a still cover. Mixed movies use the msf1 brand.
@@ -216,11 +221,42 @@ impl SequenceMuxer {
         samples: &[MetadataSample<'_>],
         plays: super::SequencePlays,
     ) -> Result<u32> {
-        let id = self.next(1)?;
-        if uri.is_empty() || uri.contains('\0') || timescale == 0 || samples.is_empty() {
+        if uri.is_empty() || uri.contains('\0') {
             return Err(Error::Invalid("metadata URI or timing"));
         }
-        if uri.len() > MAX_PACKET || samples.len() > MAX_SAMPLES {
+        if uri.len() > MAX_PACKET {
+            return Err(Error::Limit);
+        }
+        self.metadata_track(MetadataKind::Uri(uri), timescale, samples, plays)
+    }
+
+    /// Preserve GoPro GPMF packets opaquely in a timed metadata track.
+    /// The gpmd sample entry has a zero reserved word and a local data reference.
+    pub fn add_gpmf_track(
+        &mut self,
+        timescale: u32,
+        samples: &[MetadataSample<'_>],
+    ) -> Result<u32> {
+        self.metadata_track(
+            MetadataKind::Gpmf,
+            timescale,
+            samples,
+            super::SequencePlays::Finite(1),
+        )
+    }
+
+    fn metadata_track(
+        &mut self,
+        kind: MetadataKind<'_>,
+        timescale: u32,
+        samples: &[MetadataSample<'_>],
+        plays: super::SequencePlays,
+    ) -> Result<u32> {
+        let id = self.next(1)?;
+        if timescale == 0 || samples.is_empty() {
+            return Err(Error::Invalid("metadata URI or timing"));
+        }
+        if samples.len() > MAX_SAMPLES {
             return Err(Error::Limit);
         }
         let mut duration = 0u64;
@@ -263,7 +299,11 @@ impl SequenceMuxer {
             .write(&mut header, 0, true)?;
         }
         let mut media = Writer(Vec::new());
-        let bound = 512 + uri.len() + 16 * samples.len();
+        let (tag, extra) = match kind {
+            MetadataKind::Gpmf => (b"gpmd", 4),
+            MetadataKind::Uri(uri) => (b"urim", uri.len() + 13),
+        };
+        let bound = 512 + extra + 16 * samples.len();
         if bound > u32::MAX as usize - end {
             return Err(Error::Limit);
         }
@@ -271,13 +311,19 @@ impl SequenceMuxer {
         let close = media_header(&mut media, b"meta", timescale, duration);
         let stsd = media.start(b"stsd");
         words(&mut media, &[0, 1]);
-        let entry = media.start(b"urim");
+        let entry = media.start(tag);
         words(&mut media, &[0, 1]);
-        let label = media.start(b"uri ");
-        media.u32(0);
-        media.0.extend_from_slice(uri.as_bytes());
-        media.0.push(0);
-        for pos in [label, entry, stsd] {
+        match kind {
+            MetadataKind::Uri(uri) => {
+                let label = media.start(b"uri ");
+                media.u32(0);
+                media.0.extend_from_slice(uri.as_bytes());
+                media.0.push(0);
+                media.end(label);
+            }
+            MetadataKind::Gpmf => media.u32(0),
+        }
+        for pos in [entry, stsd] {
             media.end(pos);
         }
         timing_by(&mut media, b"stts", 0, samples, |s| s.duration);

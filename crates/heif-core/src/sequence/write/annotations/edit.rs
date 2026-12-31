@@ -267,6 +267,8 @@ fn descriptions(w: &mut Writer, payload: &[u8], info: &TrackMetadata) -> Result<
             b"av01" | b"hvc1" | b"avc1" | b"avc3" | b"vvc1" | b"hev1" | b"mjpg" | b"j2ki"
             | b"uncv" => 78,
             b"urim" => 8,
+            b"gpmd" if b.payload.get(8..12) == Some(&[0; 4]) => 12,
+            b"fdsc" if b.payload.get(8..10) == Some(&[0, 1]) => 10,
             _ => return Err(Error::Unsupported("annotation description")),
         };
         let p = w.start(&b.kind);

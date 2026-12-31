@@ -38,7 +38,9 @@ pub(super) struct Header {
 
 pub(super) fn header(data: &[u8], fragmented: bool) -> Result<Header> {
     let mut r = Reader(data);
-    let (version, flags) = r.full(1, 7)?;
+    // Bit 3 is a presentation flag (ISO aspect ratio or QuickTime
+    // poster membership). It never changes the encoded sample dimensions.
+    let (version, flags) = r.full(1, 15)?;
     r.take(if version == 1 { 16 } else { 8 })?;
     let id = r.uint(4)? as u32;
     if id == 0 {

@@ -179,15 +179,33 @@ impl SequenceMovie<'_> {
         if &track.handler != b"soun" {
             return Err(Error::Invalid("not an audio track"));
         }
-        let mut packets = self.sample_iter(id)?;
+        self.recovery_preroll(track, target)
+    }
+
+    /// Earlier physical metadata records to feed before the requested sample.
+    /// Preserve missing versus explicit zero recovery, even across fragments.
+    pub fn metadata_preroll(&self, id: u32, target: usize) -> Result<Option<Range<usize>>> {
+        let track = self.track(id).ok_or(Error::Missing("track ID"))?;
+        if &track.handler != b"meta" {
+            return Err(Error::Invalid("not a metadata track"));
+        }
+        self.recovery_preroll(track, target)
+    }
+
+    fn recovery_preroll(
+        &self,
+        track: &SequenceTrack<'_>,
+        target: usize,
+    ) -> Result<Option<Range<usize>>> {
+        let mut packets = self.sample_iter(track.id)?;
         if target >= packets.len() {
-            return Err(Error::Invalid("audio packet index"));
+            return Err(Error::Invalid("packet index"));
         }
         let mut back = None;
         for (_, group) in track.recovery(packets.len())? {
             if let Some(distance) = group[target] {
                 if distance > 0 {
-                    return Err(Error::Unsupported("forward audio recovery"));
+                    return Err(Error::Unsupported("forward recovery"));
                 }
                 back = Some(back.unwrap_or(0).max(usize::from(distance.unsigned_abs())));
             }
@@ -195,14 +213,14 @@ impl SequenceMovie<'_> {
         let Some(back) = back else { return Ok(None) };
         let start = target
             .checked_sub(back)
-            .ok_or(Error::Unsupported("insufficient audio preroll"))?;
-        let first = packets.nth(start).ok_or(Error::Missing("audio packet"))?;
+            .ok_or(Error::Unsupported("insufficient preroll"))?;
+        let first = packets.nth(start).ok_or(Error::Missing("preroll packet"))?;
         if !first.is_sync
             || packets
                 .take(back)
                 .any(|s| s.description_index != first.description_index)
         {
-            return Err(Error::Unsupported("dependent audio preroll"));
+            return Err(Error::Unsupported("dependent preroll"));
         }
         Ok(Some(start..target))
     }

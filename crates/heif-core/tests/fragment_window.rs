@@ -292,3 +292,92 @@ fn group_waits_for_media_across_complete_intervening_boxes() {
     assert_eq!(w.extend_group(&next), Err(ItemError::Limit));
     assert!(!w.group_ready());
 }
+
+#[test]
+fn reopen_packet_halfway_through_second_fragment() {
+    use std::io::Cursor;
+    let mut file = init(false, &[]);
+    let init_end = file.len();
+    file.extend(segment(1));
+    let second = file.len();
+    file.extend(segment(2));
+    let third = file.len();
+    file.extend(segment(3));
+    let checkpoint = {
+        let mut w = FragmentWindow::new(init_end + segment(1).len());
+        assert_eq!(w.push(&file), Ok(second));
+        drain(&mut w);
+        assert!(w.packet_checkpoint().is_err());
+        w.push(&file[second..]).unwrap();
+        assert_eq!(w.next_packet().unwrap().sample_index, 2);
+        assert!(!w.group_ready());
+        w.packet_checkpoint().unwrap()
+    };
+    assert_eq!(
+        checkpoint.ranges(),
+        [0..init_end as u64, second as u64..third as u64]
+    );
+    assert_eq!(checkpoint.next_sample(), (2, 3));
+    assert!(
+        checkpoint
+            .reopen(&mut Cursor::new(&file[..third - 1]))
+            .is_err()
+    );
+    let mut changed = file.clone();
+    patch(&mut changed, b"trex", 3, 4);
+    assert!(checkpoint.reopen(&mut Cursor::new(changed)).is_err());
+    let mut source = Cursor::new(&file);
+    let mut w = checkpoint.reopen(&mut source).unwrap();
+    assert_eq!(w.position(), third as u64);
+    assert_eq!(source.position(), w.position());
+    assert_eq!(w.push(&file[third..]), Ok(0));
+    assert_eq!(drain(&mut w), [(3, 9, Some(9), vec![b'y'])]);
+    w.push(&file[third..]).unwrap();
+    assert_eq!(drain(&mut w).len(), 2);
+    assert_eq!(w.finish(), Ok(Finished));
+}
+
+#[test]
+fn padding_is_only_skipped_at_closed_boundaries() {
+    let mut w = FragmentWindow::new(4096);
+    let pad = atom(b"skip", &[7; 8]);
+    assert!(w.skip_padding(&pad[..8]).is_err());
+    let first = init(false, &[]);
+    w.push(&first).unwrap();
+    assert!(w.skip_padding(&pad).is_err());
+    assert!(w.skip_padding(&atom(b"mdat", &[])).is_err());
+    assert!(
+        w.skip_padding(&[0, 0, 0, 0, b'f', b'r', b'e', b'e'])
+            .is_err()
+    );
+    w.skip_padding(&pad[..8]).unwrap();
+    assert_eq!(w.position(), first.len() as u64 + 16);
+    w.push(&segment(1)).unwrap();
+    assert!(w.skip_padding(&pad[..8]).is_err());
+    assert_eq!(drain(&mut w).len(), 2);
+    if usize::BITS > 32 {
+        let n = (1u64 << 32) + 39;
+        let header = [&b"\0\0\0\x01free"[..], &n.to_be_bytes()].concat();
+        w.skip_padding(&header).unwrap();
+        let pos = w.position();
+        assert!(pos > u64::from(u32::MAX));
+        let traf = [
+            words(b"tfhd", &[1, 2, (pos >> 32) as u32, pos as u32]),
+            words(b"tfdt", &[0, 6]),
+            words(b"trun", &[5, 2, 0, 0x0200_0000]),
+        ]
+        .concat();
+        let mut second = atom(
+            b"moof",
+            &[words(b"mfhd", &[0, 2]), atom(b"traf", &traf)].concat(),
+        );
+        let offset = second.len() as u32 + 8;
+        patch(&mut second, b"trun", 2, offset);
+        second.extend(atom(b"mdat", b"mn"));
+        w.push(&second).unwrap();
+        assert_eq!(w.packet_checkpoint().unwrap().ranges()[1].start, pos);
+        assert_eq!(drain(&mut w)[1].3, b"n");
+    }
+    assert_eq!(w.finish(), Ok(Finished));
+    assert!(w.skip_padding(&pad[..8]).is_err());
+}

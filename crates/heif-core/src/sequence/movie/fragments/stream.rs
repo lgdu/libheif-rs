@@ -10,7 +10,7 @@ use crate::sequence::{SequenceTrack, edits, optional};
 use std::collections::VecDeque;
 
 mod window;
-pub use window::{FragmentCheckpoint, FragmentWindow};
+pub use window::{FragmentCheckpoint, FragmentPacketCheckpoint, FragmentWindow};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum FragmentStatus {
@@ -45,6 +45,7 @@ pub struct FragmentPacket<'a> {
 
 // Store a cursor per trun rather than one entry per compressed packet.
 // A prefix sample uses a one-record cursor with constant defaults.
+#[derive(Clone)]
 struct Cursor {
     id: u32,
     scale: u32,

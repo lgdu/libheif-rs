@@ -5,6 +5,9 @@ use super::{Error, FragmentPacket, FragmentReader, FragmentStatus, Result, Seque
 use crate::sequence::{MixedTrack, SequenceMovie, SequenceTrack};
 use std::sync::Arc;
 
+mod packet;
+pub use packet::FragmentPacketCheckpoint;
+
 /// A drained packet boundary or the beginning of an independently decodable
 /// visual group. Holds clocks and track descriptions, no compressed bytes,
 /// decoder state or input file handle.
@@ -83,7 +86,7 @@ impl FragmentCheckpoint {
 pub struct FragmentWindow {
     reader: FragmentReader,
     limit: usize,
-    read_in_group: bool,
+    read_in_group: usize,
     extending: bool,
     beginning: Option<FragmentCheckpoint>,
     owner: Arc<()>,
@@ -101,7 +104,7 @@ impl FragmentWindow {
         Self {
             reader: FragmentReader::with_limits(usize::MAX, limits),
             limit: max_window_bytes,
-            read_in_group: false,
+            read_in_group: 0,
             extending: false,
             beginning: None,
             owner: Arc::new(()),
@@ -140,7 +143,7 @@ impl FragmentWindow {
     /// Check [Self::group_ready] before opening the group.
     pub fn extend_group(&mut self, chunk: &[u8]) -> Result<usize> {
         self.status()?;
-        if self.reader.sealed || self.reader.ready == 0 || self.read_in_group {
+        if self.reader.sealed || self.reader.ready == 0 || self.read_in_group != 0 {
             return Err(Error::Invalid("no unread fragment group"));
         }
         let already = self.reader.ready;
@@ -288,7 +291,7 @@ impl FragmentWindow {
             r.file.truncate(keep);
             r.index_bytes = 0;
             r.prefix.clear();
-            self.read_in_group = false;
+            self.read_in_group = 0;
             self.extending = false;
             self.beginning = None;
         }
@@ -301,8 +304,9 @@ impl FragmentWindow {
             self.release();
             return None;
         }
-        self.read_in_group = true;
-        self.reader.next_packet()
+        let packet = self.reader.next_packet()?;
+        self.read_in_group += 1;
+        Some(packet)
     }
 
     fn directory(&self) -> Result<SequenceMovie<'_>> {
@@ -320,9 +324,12 @@ impl FragmentWindow {
 
     /// True for a complete group that has not been partially read.
     pub fn group_ready(&self) -> bool {
+        self.read_in_group == 0 && self.complete_group()
+    }
+
+    fn complete_group(&self) -> bool {
         let r = &self.reader;
-        !self.read_in_group
-            && !self.extending
+        !self.extending
             && r.error.is_none()
             && r.ready != 0
             && r.ready == r.queue.len()
@@ -499,7 +506,7 @@ impl FragmentWindow {
         r.final_box = false;
         r.error = None;
         r.sealed = false;
-        self.read_in_group = false;
+        self.read_in_group = 0;
         self.extending = false;
         self.beginning = None;
         Ok(())
@@ -566,7 +573,15 @@ impl FragmentWindow {
                 "wrong fragment position",
             ));
         }
-        let result = self.replay(span, source);
+        let result = self.read_until(span.end_offset, source).and_then(|_| {
+            if !self.group_ready() {
+                self.finish().map_err(invalid)?;
+            }
+            if self.visual_span(span.id).map_err(invalid)? != *span {
+                return Err(invalid(Error::Invalid("changed fragment group")));
+            }
+            Ok(())
+        });
         if result.is_err() {
             // An interrupted restore must never expose a valid-looking
             // prefix as the complete group.
@@ -575,15 +590,15 @@ impl FragmentWindow {
         result
     }
 
-    fn replay(
+    fn read_until(
         &mut self,
-        span: &VisualSpan,
+        end_offset: u64,
         source: &mut impl std::io::Read,
     ) -> std::io::Result<()> {
         let invalid = |e| std::io::Error::new(std::io::ErrorKind::InvalidData, e);
         let mut buffer = [0u8; 16384];
-        while self.position() < span.end_offset {
-            let length = (span.end_offset - self.position()).min(buffer.len() as u64) as usize;
+        while self.position() < end_offset {
+            let length = (end_offset - self.position()).min(buffer.len() as u64) as usize;
             source.read_exact(&mut buffer[..length])?;
             let mut remaining = &buffer[..length];
             while !remaining.is_empty() {
@@ -598,12 +613,6 @@ impl FragmentWindow {
                 }
                 remaining = &remaining[used..];
             }
-        }
-        if !self.group_ready() {
-            self.finish().map_err(invalid)?;
-        }
-        if self.visual_span(span.id).map_err(invalid)? != *span {
-            return Err(invalid(Error::Invalid("changed fragment group")));
         }
         Ok(())
     }

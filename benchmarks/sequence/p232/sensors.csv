@@ -1,0 +1,3 @@
+file,bytes,sha256,url
+hero8.mp4,4402730,0e068f543ebf59bccb4228e7b5950a4f681753d2bbbf1c838ae60336bc75c1bd,https://raw.githubusercontent.com/gopro/gpmf-parser/40a3826be167b7683a1500d68ef8faad560e7148/samples/hero8.mp4
+max-heromode.mp4,3680760,8e8fa98887f86119be1b886762b1080a92afb6cc146db719a238bdcba908277b,https://raw.githubusercontent.com/gopro/gpmf-parser/40a3826be167b7683a1500d68ef8faad560e7148/samples/max-heromode.mp4

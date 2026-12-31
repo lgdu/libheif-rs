@@ -119,7 +119,9 @@ if __name__ == "__main__":
     p.add_argument("--fetch", action="store_true")
     p.add_argument("--gst", action="store_true")
     import entry
+    import physical
 
     args = p.parse_args()
     check(args)
     entry.check(args)
+    physical.check(args)

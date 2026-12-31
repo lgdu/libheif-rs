@@ -9,7 +9,8 @@ mod fragments;
 mod legacy;
 pub(super) use fragments::FragmentSamples;
 pub use fragments::{
-    FragmentCheckpoint, FragmentPacket, FragmentReader, FragmentStatus, FragmentWindow,
+    FragmentCheckpoint, FragmentPacket, FragmentPacketCheckpoint, FragmentReader, FragmentStatus,
+    FragmentWindow,
 };
 use std::sync::Arc;
 
@@ -193,7 +194,17 @@ impl<'a> SequenceTrack<'a> {
             return Ok(());
         }
         let mut refs = full(required(required(minf, b"dinf")?, b"dref")?)?;
-        if refs.uint(4)? != 1 || only(refs.0, b"url ")? != [0, 0, 0, 1] {
+        if refs.uint(4)? != 1 {
+            return Err(Error::Unsupported("external media"));
+        }
+        // GoPro uses the QuickTime alias entry for local data. Require
+        // precisely the self-contained flag and no alias record or path.
+        let kind = if refs.0.get(4..8) == Some(b"alis") {
+            b"alis"
+        } else {
+            b"url "
+        };
+        if only(refs.0, kind)? != [0, 0, 0, 1] {
             return Err(Error::Unsupported("external media"));
         }
         Ok(())
@@ -368,11 +379,58 @@ impl<'a> SequenceMovie<'a> {
                 limits,
             )?;
         }
-        if movie.tracks.iter().map(|t| t.track_duration).max() != Some(movie.duration) {
+        movie.media = media;
+        if movie.tracks.iter().map(|t| t.track_duration).max() != Some(movie.duration)
+            && !movie.trailing_metadata()?
+        {
             return Err(Error::Invalid("movie duration"));
         }
-        movie.media = media;
         Ok(movie)
+    }
+
+    // Some cameras end mvhd on the longest presentation track, but retain
+    // the whole sensor sample straddling that cut. Do not normalize either
+    // clock or accept an extra record entirely outside the presentation.
+    fn trailing_metadata(&self) -> Result<bool> {
+        if self.is_fragmented()
+            || !self.tracks.iter().any(|t| t.primary())
+            || self
+                .tracks
+                .iter()
+                .filter(|t| &t.handler != b"meta")
+                .map(|t| t.track_duration)
+                .max()
+                != Some(self.duration)
+        {
+            return Ok(false);
+        }
+        for t in self
+            .tracks
+            .iter()
+            .filter(|t| t.track_duration > self.duration)
+        {
+            if &t.handler != b"meta"
+                || t.entries.len() != 1
+                || &t.entries[0].kind != b"gpmd"
+                || table_optional(t.table, b"ctts")?.is_some()
+                || table_optional(t.table, b"cslg")?.is_some()
+                || optional(t.trak, b"edts")?.is_some()
+                || u128::from(t.duration) * u128::from(self.timescale)
+                    != u128::from(t.track_duration) * u128::from(t.timescale)
+            {
+                return Ok(false);
+            }
+            let Some(last) = self.sample_iter(t.id)?.last() else {
+                return Ok(false);
+            };
+            if last.dts.checked_add(u64::from(last.decode_duration)) != Some(t.duration)
+                || u128::from(last.dts) * u128::from(self.timescale)
+                    >= u128::from(self.duration) * u128::from(t.timescale)
+            {
+                return Ok(false);
+            }
+        }
+        Ok(true)
     }
 
     fn initial(

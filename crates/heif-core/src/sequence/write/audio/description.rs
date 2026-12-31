@@ -35,9 +35,9 @@ impl AudioDescription<'_> {
         // Reject known visual, metadata and protected entries. Private audio
         // FourCCs are permitted. Their codec-specific body remains opaque.
         match &self.kind {
-            b"enca" | b"encv" | b"drms" | b"resv" | b"urim" | b"mett" | b"metx" | b"av01"
-            | b"hvc1" | b"hev1" | b"avc1" | b"avc3" | b"vvc1" | b"vvi1" | b"jpeg" | b"mjpg"
-            | b"j2ki" | b"uncv" | b"mski" => {
+            b"enca" | b"encv" | b"drms" | b"resv" | b"urim" | b"gpmd" | b"fdsc" | b"mett"
+            | b"metx" | b"av01" | b"hvc1" | b"hev1" | b"avc1" | b"avc3" | b"vvc1" | b"vvi1"
+            | b"jpeg" | b"mjpg" | b"j2ki" | b"uncv" | b"mski" => {
                 return Err(Error::Unsupported("non-audio or protected description"));
             }
             b"sowt" | b"twos" if self.sample_size != 16 => {
