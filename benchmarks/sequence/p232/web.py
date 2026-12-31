@@ -50,6 +50,7 @@ def local_assets(assets):
 
 def check(args):
     assets = {"": "<!doctype html><title>Parameter updates</title>", "worker.mjs": HERE / "worker.mjs"}
+    assets["lifetime.mjs"] = HERE / "lifetime.mjs"
     for name in ("webcodecs.mjs", "heif_webcodecs.wasm", "heif_software.wasm"):
         assets[name] = args.work / name
     for i in range(4):
@@ -64,12 +65,12 @@ def check(args):
                 assets[name] = args.run / name
                 cases.append(dict(name=name, count=count))
     hashes = [hashlib.sha256((args.run / f"base-{i}.rgba").read_bytes()).hexdigest() for i in range(4)]
-    rows = []
+    rows, cycles = [], []
     with local_assets(assets) as url, sync_playwright() as pw:
         for profile in PROFILES:
             prefs = {"dom.media.webcodecs.h265.enabled": True} if profile == "firefox-h265" else {}
             browser = (
-                pw.chromium.launch(executable_path=args.chromium)
+                pw.chromium.launch(executable_path=args.chromium, args=["--js-flags=--expose-gc"])
                 if profile == "chromium"
                 else pw.firefox.launch(firefox_user_prefs=prefs)
             )
@@ -79,7 +80,7 @@ def check(args):
                     "console", lambda m: print(profile, m.text, flush=True) if m.type == "info" else None
                 )
                 page.goto(url)
-                result = page.evaluate(
+                result, pairs = page.evaluate(
                     """
                 data => new Promise((resolve, reject) => {
                   const worker = new Worker('./worker.mjs', { type: 'module' });
@@ -95,6 +96,9 @@ def check(args):
                 })""",
                     dict(cases=cases, hashes=hashes),
                 )
+                if len(pairs) != 4 or (profile == "chromium" and any(not row[-5] for row in pairs)):
+                    raise ValueError((profile, pairs))
+                cycles.extend([profile, browser.version, *pair] for pair in pairs)
                 for case, row in zip(cases, result, strict=True):
                     name, count, config, packets, *outcome = row
                     assert name == case["name"] and count == case["count"] // 2
@@ -115,6 +119,16 @@ def check(args):
                         ]
                     )
                     print(profile, name, *outcome, flush=True)
+    with args.output.with_name("p232-lifetime.csv").open("w", newline="") as f:
+        w = csv.writer(f, lineterminator="\n")
+        w.writerow(
+            (
+                "profile version stage victim left_chunks left_frames left_returns left_transfers "
+                "left_capacity right_chunks right_frames right_returns right_transfers right_capacity "
+                "listeners forced_gc memories freed_memories output_views freed_views"
+            ).split()
+        )
+        w.writerows(cycles)
     with args.output.open("w", newline="") as f:
         w = csv.writer(f, lineterminator="\n")
         w.writerow(

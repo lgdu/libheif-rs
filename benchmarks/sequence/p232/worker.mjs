@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
 // Each worker runs two streams against one compiled module. Abort one
 // pending consumer and force memory growth in the other input owner.
+import { lifetime } from "./lifetime.mjs";
 import { createHeicAnimationDecoder, createHeicReader, decodeSegments } from "./webcodecs.mjs";
 
 const hex = async data => Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", data)),
@@ -149,7 +150,7 @@ async function check({cases, hashes}) {
       result.formats.join() === "RGBA" ? maxDelta : "",
       ...[surfaces, matrices, ranges, matches].map(s => [...s].join(" "))]);
   }
-  return results;
+  return [results, await lifetime(decode, renderer)];
 }
 
 self.onmessage = e => check(e.data).then(rows => self.postMessage({rows}),
