@@ -3,8 +3,10 @@
 from pathlib import Path
 import tempfile
 import unittest
+from unittest.mock import patch
 
 from conditional import align, cases
+from conditional_pair import compare, inventory
 
 
 class BatchTests(unittest.TestCase):
@@ -38,3 +40,36 @@ class BatchTests(unittest.TestCase):
         ]:
             with self.subTest(runs=runs, logs=logs), self.assertRaises(ValueError):
                 list(align(runs, logs))
+
+    def test_conditional_pair_rechecks_logs_and_avoids_double_counting(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            work = Path(tmp)
+            case = ('heif_core', 'tests/alpha.rs', 'fixture')
+            csv = work / 'conditional.csv'
+            csv.write_text('group,crate,harness,test,result\nfixtures,heif_core,tests/alpha.rs,fixture,ok\n')
+            with patch('conditional_pair.replayed') as replay, patch('conditional_pair.cases') as passed:
+                replay.return_value = [('fixtures', *case, 'ok')]
+                passed.return_value = [case]
+                with self.assertRaisesRegex(ValueError, 'counted twice'):
+                    inventory(work, 'neon')
+                passed.return_value = [('heif_core', 'tests/alpha.rs', 'regular_one')]
+                replay.return_value = [('fixtures', *case[:-1], 'different', 'ok')]
+                with self.assertRaisesRegex(ValueError, 'differs'):
+                    inventory(work, 'neon')
+
+    def test_conditional_pair_keeps_architecture_specific_rows(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            work = Path(tmp)
+            (work / 'conditional.csv').write_text('group,crate,harness,test,result\n')
+            common = ('heif_core', 'tests/alpha.rs', 'fixture')
+            only = ('heif_heic', 'unittests src/lib.rs', 'hdr::neon::tests::matrix_stages')
+            with patch('conditional_pair.inventory', side_effect=[
+                {common: 'pinned'}, {common: 'pinned', only: 'neon'},
+            ]):
+                compare({'x86_64': work, 'aarch64': work}, work / 'summary')
+            output = (work / 'summary/rust-tests.csv').read_text().splitlines()
+            self.assertEqual(output, [
+                'crate,harness,test,x86_64,aarch64',
+                'heif_core,tests/alpha.rs,fixture,pinned,pinned',
+                'heif_heic,unittests src/lib.rs,hdr::neon::tests::matrix_stages,,neon',
+            ])

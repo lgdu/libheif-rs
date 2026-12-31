@@ -2,7 +2,7 @@
 
 [Release history](https://github.com/lgdu/libheif-rs/releases) · [Validation and remaining differences (中文)](p24.zh-CN.md)
 
-The workspace version is **0.3.0**. The published SDK links still point to v0.2.0. For a trial build, pin the [tested source](https://github.com/lgdu/libheif-rs/tree/eec45d4) across the workspace. Keep the existing system installation while testing the application privately.
+The workspace version is **0.3.0**. The published SDK links still point to v0.2.0. For a trial build, pin the [tested source](https://github.com/lgdu/libheif-rs/tree/af08c1bc66abec3081b9e13d38e18ea8042cc210) across the workspace. Keep the existing system installation while testing the application privately.
 
 The [P22](https://github.com/lgdu/libheif-rs/tree/d3047e1f6210119b9c3b6f85a1fbd1c08e5534c0), [P23](https://github.com/lgdu/libheif-rs/tree/99eba5b91e3748f9fa1f19fd0a80ee5184701a42) and P24 builds all report 0.3.0. Compare the commit in the SDK inventory before using a cached package.
 
@@ -62,13 +62,13 @@ Keep a wildcard arm for the new non-exhaustive `heif_avc::FieldOrder` and `heif_
 
 ## C and C++ applications
 
-The compatibility target stays at libheif 1.23.7, with 465 functions and the public data object `heif_error_success`. Test the exact [architecture and library form](p23/sdks.csv) used by the app. Native dependencies vary by package.
+The compatibility target stays at libheif 1.23.7, with 465 functions and the public data object `heif_error_success`. Test the exact [architecture and library form](p24/sdks.csv) used by the app. Native dependencies vary by package.
 
 - Keep a custom reader, its user data and any borrowed input alive through the last retained handle. After reloading a context, request a new handle for the new file. A retained Rust-backed handle continues to point to its original image, even if the item ID is reused.
 - The [historical client panel](p23/p235-history.csv) exercises headers from 1.15.2 through 1.23.7 on Linux, macOS and MinGW. Allocate options with the matching API and set the documented version when passing an older struct. The probes use the same calls for all ten header versions, with each version’s own option size and decoder plugin layout.
 - A failed media read can be retried on the handle. Release unwanted output frames before retrying under a memory limit. Rust accounts for live plugin v5 planes too. A rejected allocation keeps the pending frame available.
-- To remove a shared reference from one parent only, use `RegionWriter::write_without_image_reference` from Rust. The default C build preserves libheif 1.23.7's `4/0` for writing a loaded context. To save edits, build `heif-capi` with `--features imported-writeback` or set `-DWITH_IMPORTED_WRITEBACK=ON` in CMake. Check the result before replacing the original file.
-- For multidimensional image tiles, enable `-DWITH_EXPERIMENTAL_IMAGE_API=ON` and include [heif_rs_tiling.h](../crates/heif-capi/include/heif_rs_tiling.h). The ordinary XY calls select slice zero. Use the two `_at` extension functions to address a specific slice.
+- To remove a shared reference from one parent only, use `RegionWriter::write_without_image_reference` from Rust. The default C build preserves libheif 1.23.7's `4/0` for writing a loaded context. To save edits, build `heif-capi` with `--features imported-writeback` or set `-DWITH_IMPORTED_WRITEBACK=ON` in CMake. Check the result before replacing the original file. [The public write-back replay](p24/p24-public-write.csv) covers unchanged copies and compatible brand edits. The editor preserves local data references and properties attached to stereo groups. It rejects external references and ambiguous changes to entity IDs.
+- For multidimensional image tiles, configure the library with `-DWITH_EXPERIMENTAL_IMAGE_API=ON`. Compile the client with `-DHEIF_ENABLE_EXPERIMENTAL_FEATURES=1` to expose the upstream tile creation declaration, then include [heif_rs_tiling.h](../crates/heif-capi/include/heif_rs_tiling.h). The ordinary XY calls select slice zero. Use the two `_at` extension functions to address a specific slice.
 - Release sessions before an explicit module update. The [unload tests](p23/p235-reload-rust-1.csv) include automatic discovery and explicit opens of the same path. A third-party plugin that owns internal scratch space must report it through the supported allocation callbacks for that space to count against the limit.
 - VVdeC 3.3.0 and 3.4.0-dev use the scalar decoder on ARM64. This preserves the tested output of nine encoder settings (eight distinct payloads) across both versions. The setting only applies to this optional VVC backend.
 

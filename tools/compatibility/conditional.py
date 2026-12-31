@@ -55,7 +55,10 @@ def cases(work, group, result):
     return found
 
 
-def main(work, simd='avx2'):
+FIELDS = ['group', 'crate', 'harness', 'test', 'result']
+
+
+def replayed(work, simd):
     expected = Counter(cases(work, 'workspace', 'ignored'))
     rows = []
     for group in ['pinned', 'fixtures', 'parameters', 'av1', 'eight-avif', 'eight-heic', simd, 'modern']:
@@ -65,10 +68,15 @@ def main(work, simd='avx2'):
     seen = Counter(row[1:4] for row in rows)
     if seen != expected or max(seen.values()) != 1:
         raise ValueError(f'missing {expected-seen}, unexpected {seen-expected}')
+    return sorted(rows)
+
+
+def main(work, simd='avx2'):
+    rows = replayed(work, simd)
     with (work / 'conditional.csv').open('w', newline='') as output:
         writer = csv.writer(output, lineterminator='\n')
-        writer.writerow(['group', 'crate', 'harness', 'test', 'result'])
-        writer.writerows(sorted(rows))
+        writer.writerow(FIELDS)
+        writer.writerows(rows)
     print(len(cases(work, 'workspace', 'ok')), 'regular,', len(rows), 'conditional Rust tests passed')
 
 

@@ -1,0 +1,79 @@
+phase,panel,row_key,field,x86_64,aarch64
+p22,presentation,file=bear-1280x720-hevc-10bit.mp4 variant=input,pcm_sha256,26c7c6aee44ea6f8313d7e1e8b95faf643d596cb88d6c7c3242d15e382ef4872,3a342039304fb721d0f25046f2907ecc2d3746b54f286399cffd5704396fd275
+p22,presentation,file=bear-1280x720-hevc-10bit.mp4 variant=player,pcm_sha256,26c7c6aee44ea6f8313d7e1e8b95faf643d596cb88d6c7c3242d15e382ef4872,3a342039304fb721d0f25046f2907ecc2d3746b54f286399cffd5704396fd275
+p22,presentation,file=bear-1280x720-hevc-10bit.mp4 variant=sync,pcm_sha256,26c7c6aee44ea6f8313d7e1e8b95faf643d596cb88d6c7c3242d15e382ef4872,3a342039304fb721d0f25046f2907ecc2d3746b54f286399cffd5704396fd275
+p22,presentation,file=bear-1280x720-hevc-10bit.mp4 variant=time,pcm_sha256,26c7c6aee44ea6f8313d7e1e8b95faf643d596cb88d6c7c3242d15e382ef4872,3a342039304fb721d0f25046f2907ecc2d3746b54f286399cffd5704396fd275
+p22,presentation,file=bear-1280x720-hevc.mp4 variant=input,pcm_sha256,26c7c6aee44ea6f8313d7e1e8b95faf643d596cb88d6c7c3242d15e382ef4872,3a342039304fb721d0f25046f2907ecc2d3746b54f286399cffd5704396fd275
+p22,presentation,file=bear-1280x720-hevc.mp4 variant=player,pcm_sha256,26c7c6aee44ea6f8313d7e1e8b95faf643d596cb88d6c7c3242d15e382ef4872,3a342039304fb721d0f25046f2907ecc2d3746b54f286399cffd5704396fd275
+p22,presentation,file=bear-1280x720-hevc.mp4 variant=sync,pcm_sha256,26c7c6aee44ea6f8313d7e1e8b95faf643d596cb88d6c7c3242d15e382ef4872,3a342039304fb721d0f25046f2907ecc2d3746b54f286399cffd5704396fd275
+p22,presentation,file=bear-1280x720-hevc.mp4 variant=time,pcm_sha256,26c7c6aee44ea6f8313d7e1e8b95faf643d596cb88d6c7c3242d15e382ef4872,3a342039304fb721d0f25046f2907ecc2d3746b54f286399cffd5704396fd275
+p22,presentation,file=bear-av1-opus.mp4 variant=input,pcm_sha256,af193ae7b964c634cdd9b72661566c1b81994680154e325a4f9d4ba655356ea3,52c747ab81abf9e4369169caefaae195c56f81bce468de1a2f56eae68e55819f
+p22,presentation,file=bear-av1-opus.mp4 variant=player,pcm_sha256,af193ae7b964c634cdd9b72661566c1b81994680154e325a4f9d4ba655356ea3,52c747ab81abf9e4369169caefaae195c56f81bce468de1a2f56eae68e55819f
+p22,presentation,file=bear-av1-opus.mp4 variant=sync,pcm_sha256,af193ae7b964c634cdd9b72661566c1b81994680154e325a4f9d4ba655356ea3,52c747ab81abf9e4369169caefaae195c56f81bce468de1a2f56eae68e55819f
+p22,presentation,file=bear-av1-opus.mp4 variant=time,pcm_sha256,af193ae7b964c634cdd9b72661566c1b81994680154e325a4f9d4ba655356ea3,52c747ab81abf9e4369169caefaae195c56f81bce468de1a2f56eae68e55819f
+p23,p234-pool,reader=rust api=5 one_byte_short=0,before_hwm_kib,7272,5640
+p23,p234-pool,reader=rust api=5 one_byte_short=0,after_hwm_kib,27576,25716
+p23,p234-pool,reader=rust api=5 one_byte_short=1,before_hwm_kib,7232,5628
+p23,p234-pool,reader=rust api=5 one_byte_short=1,after_hwm_kib,27536,25764
+p23,p234-pool,reader=rust api=6 one_byte_short=0,before_hwm_kib,7232,5636
+p23,p234-pool,reader=rust api=6 one_byte_short=0,after_hwm_kib,27536,25772
+p23,p234-pool,reader=rust api=6 one_byte_short=1,before_hwm_kib,7268,5644
+p23,p234-pool,reader=rust api=6 one_byte_short=1,after_hwm_kib,27572,25780
+p23,p234-pool,reader=upstream api=5 one_byte_short=0,before_hwm_kib,6572,5448
+p23,p234-pool,reader=upstream api=5 one_byte_short=0,after_hwm_kib,26472,25224
+p23,p234-pool,reader=upstream api=5 one_byte_short=1,before_hwm_kib,6572,5436
+p23,p234-pool,reader=upstream api=5 one_byte_short=1,after_hwm_kib,26472,25212
+p23,p234-pool,reader=upstream api=6 one_byte_short=0,before_hwm_kib,6576,5440
+p23,p234-pool,reader=upstream api=6 one_byte_short=0,after_hwm_kib,26476,25216
+p23,p234-pool,reader=upstream api=6 one_byte_short=1,before_hwm_kib,6536,5436
+p23,p234-pool,reader=upstream api=6 one_byte_short=1,after_hwm_kib,26496,25272
+p23,p235-camera,writer=rust input=avif skew_half=0 turn=3 output=avif reencoder=rust,axes_max_px,3.59734926e-07,3.59734922e-07
+p23,p235-camera,writer=rust input=avif skew_half=0 turn=3 output=avif reencoder=upstream,axes_max_px,3.59734926e-07,3.59734922e-07
+p23,p235-camera,writer=rust input=avif skew_half=0 turn=3 output=heic reencoder=rust,axes_max_px,3.59734926e-07,3.59734922e-07
+p23,p235-camera,writer=rust input=avif skew_half=0 turn=3 output=heic reencoder=upstream,axes_max_px,3.59734926e-07,3.59734922e-07
+p23,p235-camera,writer=rust input=avif skew_half=1 turn=1 output=avif reencoder=,retained_max_px,2.842e-14,2.132e-14
+p23,p235-camera,writer=rust input=avif skew_half=1 turn=1 output=heic reencoder=,retained_max_px,2.842e-14,2.132e-14
+p23,p235-camera,writer=rust input=avif skew_half=1 turn=3 output=avif reencoder=,retained_max_px,2.842e-14,3.326e-14
+p23,p235-camera,writer=rust input=avif skew_half=1 turn=3 output=heic reencoder=,retained_max_px,2.842e-14,3.326e-14
+p23,p235-camera,writer=rust input=heic skew_half=0 turn=3 output=avif reencoder=rust,axes_max_px,3.59734926e-07,3.59734922e-07
+p23,p235-camera,writer=rust input=heic skew_half=0 turn=3 output=avif reencoder=upstream,axes_max_px,3.59734926e-07,3.59734922e-07
+p23,p235-camera,writer=rust input=heic skew_half=0 turn=3 output=heic reencoder=rust,axes_max_px,3.59734926e-07,3.59734922e-07
+p23,p235-camera,writer=rust input=heic skew_half=0 turn=3 output=heic reencoder=upstream,axes_max_px,3.59734926e-07,3.59734922e-07
+p23,p235-camera,writer=rust input=heic skew_half=1 turn=1 output=avif reencoder=,retained_max_px,2.842e-14,2.132e-14
+p23,p235-camera,writer=rust input=heic skew_half=1 turn=1 output=heic reencoder=,retained_max_px,2.842e-14,2.132e-14
+p23,p235-camera,writer=rust input=heic skew_half=1 turn=3 output=avif reencoder=,retained_max_px,2.842e-14,3.326e-14
+p23,p235-camera,writer=rust input=heic skew_half=1 turn=3 output=heic reencoder=,retained_max_px,2.842e-14,3.326e-14
+p23,p235-camera,writer=upstream input=avif skew_half=0 turn=3 output=avif reencoder=rust,axes_max_px,3.59734926e-07,3.59734922e-07
+p23,p235-camera,writer=upstream input=avif skew_half=0 turn=3 output=avif reencoder=upstream,axes_max_px,3.59734926e-07,3.59734922e-07
+p23,p235-camera,writer=upstream input=avif skew_half=0 turn=3 output=heic reencoder=rust,axes_max_px,3.59734926e-07,3.59734922e-07
+p23,p235-camera,writer=upstream input=avif skew_half=0 turn=3 output=heic reencoder=upstream,axes_max_px,3.59734926e-07,3.59734922e-07
+p23,p235-camera,writer=upstream input=avif skew_half=1 turn=1 output=avif reencoder=,retained_max_px,2.842e-14,2.132e-14
+p23,p235-camera,writer=upstream input=avif skew_half=1 turn=1 output=heic reencoder=,retained_max_px,2.842e-14,2.132e-14
+p23,p235-camera,writer=upstream input=avif skew_half=1 turn=3 output=avif reencoder=,retained_max_px,2.842e-14,3.326e-14
+p23,p235-camera,writer=upstream input=avif skew_half=1 turn=3 output=heic reencoder=,retained_max_px,2.842e-14,3.326e-14
+p23,p235-camera,writer=upstream input=heic skew_half=0 turn=3 output=avif reencoder=rust,axes_max_px,3.59734926e-07,3.59734922e-07
+p23,p235-camera,writer=upstream input=heic skew_half=0 turn=3 output=avif reencoder=upstream,axes_max_px,3.59734926e-07,3.59734922e-07
+p23,p235-camera,writer=upstream input=heic skew_half=0 turn=3 output=heic reencoder=rust,axes_max_px,3.59734926e-07,3.59734922e-07
+p23,p235-camera,writer=upstream input=heic skew_half=0 turn=3 output=heic reencoder=upstream,axes_max_px,3.59734926e-07,3.59734922e-07
+p23,p235-camera,writer=upstream input=heic skew_half=1 turn=1 output=avif reencoder=,retained_max_px,2.842e-14,2.132e-14
+p23,p235-camera,writer=upstream input=heic skew_half=1 turn=1 output=heic reencoder=,retained_max_px,2.842e-14,2.132e-14
+p23,p235-camera,writer=upstream input=heic skew_half=1 turn=3 output=avif reencoder=,retained_max_px,2.842e-14,3.326e-14
+p23,p235-camera,writer=upstream input=heic skew_half=1 turn=3 output=heic reencoder=,retained_max_px,2.842e-14,3.326e-14
+p23,p235-display,codec=avif intent=1,source_max16,0.008038,0.007232
+p23,p235-display,codec=avif intent=3,source_max16,0.008038,0.007232
+p23,p235-display,codec=heic intent=1,source_max16,0.008038,0.007232
+p23,p235-display,codec=heic intent=3,source_max16,0.008038,0.007232
+p23,p235-parallel-alpha,codec=avif case=grid tiles=sp strict=0 chroma=11,upstream_flags,"0,1",1
+p23,p235-parallel-alpha,codec=avif case=grid tiles=sp strict=0 chroma=99,upstream_flags,"0,1",1
+p23,p235-parallel-alpha,codec=avif case=grid tiles=sp strict=1 chroma=11,upstream_flags,"0,1",1
+p23,p235-parallel-alpha,codec=avif case=grid tiles=sp strict=1 chroma=99,upstream_flags,"0,1",1
+p23,p235-pools,library=rust reverse=0 requested=0 layout=flip stop=3 threads=3,observed_tasks,8,7
+p23,p235-pools,library=rust reverse=0 requested=6 layout=flip stop=5 threads=3,observed_tasks,7,8
+p23,p235-pools,library=rust reverse=1 requested=0 layout=swap stop=7 threads=3,observed_tasks,8,7
+p23,p235-pools,library=rust reverse=1 requested=5 layout=flip stop=3 threads=3,observed_tasks,8,7
+p23,p235-pools,library=rust reverse=1 requested=5 layout=flip stop=7 threads=3,observed_tasks,7,8
+p23,p235-pools,library=rust reverse=1 requested=6 layout=flip stop=7 threads=3,observed_tasks,8,7
+p23,p235-pools,library=rust reverse=1 requested=6 layout=swap stop=3 threads=3,observed_tasks,7,8
+p23,p235-pools,library=rust reverse=1 requested=6 layout=swap stop=7 threads=3,observed_tasks,8,7
+p23,p235-pools,library=upstream reverse=0 requested=6 layout=flip stop=3 threads=3,observed_tasks,8,7
+p23,p235-pools,library=upstream reverse=0 requested=6 layout=flip stop=5 threads=3,observed_tasks,8,7

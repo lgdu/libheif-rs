@@ -70,6 +70,40 @@ def checked_remotely(owner, row, audit, reports, revision):
         return {f"{owner}-{i}": h for i, h in enumerate(hashes)}
 
 
+def player_archives(roots, reports):
+    """Verify P24's additional runs without replacing any primary result."""
+    tagged = {}
+    for row in read(reports / "player-runs.csv"):
+        phase, arch = row["phase"], row["arch"]
+        require(phase in ("first", "repeat", "preflight", "paired") and arch in ARCHES,
+                "unexpected player source")
+        require((phase, arch) not in tagged, "duplicate player report")
+        tagged[phase, arch] = row["run_id"]
+        paired = phase == "paired"
+        require(row["artifact"] == ("player-" if paired else "reports-") + arch, "wrong report")
+        path = "tail.csv" if paired else "p23/p232-entry.csv"
+        table = members(locate(roots, row))
+        require(row["path"] == path and table.get(path) == row["table_sha256"], "wrong player data")
+        if not paired:
+            with (reports.parent / "p23/p232-players.csv").open("rb") as stream:
+                require(table.get("p23/p232-players.csv") == digest(stream), "sequential playback changed")
+        if phase in ("first", "repeat"):
+            require(table.get("p24-gst-entry.csv") == row["cold_sha256"], "cold trial data changed")
+    require(len(tagged) == 4 * len(ARCHES), "incomplete player history")
+    for arch in ARCHES:
+        payloads = []
+        for row in read(reports / "linux-rebuilds.csv"):
+            if row["arch"] == arch:
+                require(row["phase"] in ("first", "repeat") and row["artifact"] == "candidate-" + arch and
+                        tagged[row["phase"], arch] == row["run_id"], "wrong candidate for player job")
+                expected = {f"libheif-rs-p13-linux-{arch}.tar.gz": row["package_sha256"]}
+                require(members(locate(roots, row)) == expected, "candidate package changed")
+                payloads.append((row["phase"], row["package_sha256"]))
+        require(len(payloads) == 2 and {r[0] for r in payloads} == {"first", "repeat"} and
+                payloads[0][1] == payloads[1][1], "inconsistent candidate pair")
+    print("8 player reports and 4 native candidate archives verified, including overlapping primary runs")
+
+
 def verify(roots, reports, *, hosted_mobile=False):
     runs = read(reports / "workflows.csv")
     owners = {r["run_id"]: r["purpose"] for r in runs if r["conclusion"] == "success"}
@@ -150,5 +184,9 @@ if __name__ == "__main__":
     parser.add_argument("--reports", type=Path, default=DOCS / "p22")
     parser.add_argument("--hosted-mobile", action="store_true",
                         help="use the two independent candidate upload checks for the mobile ZIPs")
+    parser.add_argument("--player-runs", action="store_true",
+                        help="also verify the separate P24 player and Linux rebuild receipts")
     args = parser.parse_args()
     verify(args.roots, args.reports, hosted_mobile=args.hosted_mobile)
+    if args.player_runs:
+        player_archives(args.roots, args.reports)

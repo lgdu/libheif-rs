@@ -1,7 +1,11 @@
 # SPDX-License-Identifier: LGPL-3.0-or-later
+from hashlib import sha256
+import io
 from pathlib import Path
+import struct
 import subprocess
 import sys
+import tarfile
 from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
@@ -10,7 +14,7 @@ from zipfile import ZipFile
 from p219_report import digest, read, sequence_replay
 from p24_support import platform_changes
 from p219_sdks import tool
-from p225_archives import checked_remotely
+from p225_archives import checked_remotely, player_archives
 from p24_mobile import check_archive
 from p24_packages import from_audit
 from p24_report import ARCHES, PANELS, REPLAY, reconcile, stem, write
@@ -19,9 +23,53 @@ with patch.object(sys, "path", [str(Path(__file__).parent / "p24"), *sys.path]):
     from p24.cli import stable_output
     from p24.cli_plugins import payload
     from p24.public_write import check_edit
+    from p24.desktop.rebuilds import macho, pe
+    from p24.installed import decoder_link
+    from p24.linux_rebuilds import inspect as inspect_native
 
 
 class P24Comparison(unittest.TestCase):
+    def test_client_uses_selected_hevc_decoder(self):
+        with TemporaryDirectory() as tmp, patch("subprocess.check_output") as ldd:
+            a, b = (Path(tmp) / name for name in ("decoder A", "decoder B"))
+            a.touch()
+            b.touch()
+            ldd.return_value = f"libde265.so.0 => {a} (0xabcd)\n"
+            decoder_link("client", {}, a, True)
+            with self.assertRaisesRegex(ValueError, "wrong HEVC decoder"):
+                decoder_link("client", {}, b, True)
+            with self.assertRaises(ValueError):
+                decoder_link("client", {}, a, False)
+            ldd.return_value += "libheif.so.1 => /sdk/libheif.so.1 (0xef01)\n"
+            decoder_link("client", {}, a, False)
+            with self.assertRaises(ValueError):
+                decoder_link("client", {}, a, True)
+
+    def test_rebuilt_library_code_and_metadata_are_separate(self):
+        dll = bytearray(640)
+        struct.pack_into("<I", dll, 60, 128)
+        struct.pack_into("<4s2xH12xH2xH", dll, 128, b"PE\0\0", 2, 240, 0x20b)
+        struct.pack_into("<I", dll, 152 + 112, 0x2010)
+        struct.pack_into("<8s4xIII", dll, 392, b".text", 0x1000, 4, 480)
+        struct.pack_into("<8s4xIII", dll, 432, b".edata", 0x2000, 64, 512)
+        dll[480:484] = b"text"
+        expected = sha256(b"text").hexdigest()
+        self.assertEqual(pe(dll), ([136, 216, 532], expected))
+        dll[532] = 4
+        self.assertEqual(pe(dll)[1], expected)
+        dll[480] = 0
+        self.assertNotEqual(pe(dll)[1], expected)
+
+        apple = bytearray(212)
+        struct.pack_into("<I12xI", apple, 0, 0xfeedfacf, 2)
+        struct.pack_into("<II8xI", apple, 32, 0x32, 24, (15 << 16) | (5 << 8))
+        struct.pack_into("<II56xI", apple, 56, 0x19, 152, 1)
+        struct.pack_into("<16s24xQI", apple, 128, b"__text", 4, 208)
+        apple[208:] = b"text"
+        self.assertEqual(macho(apple), ("15.5.0", expected))
+        with self.assertRaisesRegex(ValueError, "short __text"):
+            macho(apple[:-1])
+
     def test_archive_reader_diagnostics(self):
         obj = "lib.a(member): no symbols\n"
         with patch("p219_sdks.subprocess.run") as run:
@@ -223,6 +271,86 @@ class ReplayScope(unittest.TestCase):
 
 
 class UploadedSdk(unittest.TestCase):
+    def test_native_rebuild_digests_cover_both_libraries_and_headers(self):
+        rev = "a" * 40
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            folder = "libheif-rs-p13-linux-x86_64"
+            parts = {"COMMIT": rev.encode(), "lib/libheif.so.1": b"shared", "lib/libheif.a": b"static",
+                     "include/libheif/heif.h": b"header"}
+            parts["SHA256SUMS"] = b"".join(
+                f"{sha256(blob).hexdigest()}  ./{name}\n".encode() for name, blob in parts.items()
+            )
+
+            def build(commit):
+                buf = io.BytesIO()
+                with tarfile.open(fileobj=buf, mode="w:gz") as tar:
+                    for name, blob in parts.items():
+                        info = tarfile.TarInfo(f"{folder}/{name}")
+                        info.size = len(blob)
+                        tar.addfile(info, io.BytesIO(blob))
+                with ZipFile(root / "candidate-x86_64.zip", "w") as archive:
+                    archive.writestr(folder + ".tar.gz", buf.getvalue())
+                return inspect_native(root, "x86_64", commit)
+
+            payload, row = build(rev)
+            self.assertEqual(row["package_sha256"], sha256(payload).hexdigest())
+            self.assertEqual(row["static_sha256"], sha256(b"static").hexdigest())
+            self.assertEqual(row["shared_sha256"], sha256(b"shared").hexdigest())
+            with self.assertRaisesRegex(ValueError, "revision"):
+                build("b" * 40)
+            parts["include/libheif/heif.h"] = b"different"
+            with self.assertRaisesRegex(ValueError, "SHA256SUMS"):
+                build(rev)
+
+    def test_player_supplement_rejects_missing_or_substituted_observations(self):
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            p23, reports = root / "p23", root / "p24"
+            p23.mkdir()
+            reports.mkdir()
+            (p23 / "p232-players.csv").write_bytes(b"sequential")
+            history, packages = [], []
+            for i, phase in enumerate(["preflight", "first", "repeat", "paired"]):
+                run = str(i + 10)
+                (root / run).mkdir()
+
+                def receipt(artifact, members):
+                    path = root / run / (artifact + ".zip")
+                    with ZipFile(path, "w") as z:
+                        for name, value in members.items():
+                            z.writestr(name, value)
+                    return dict(phase=phase, run_id=run, arch=arch, artifact=artifact,
+                                bytes=path.stat().st_size, sha256=digest(path))
+
+                for arch in ARCHES:
+                    cold = phase in ("first", "repeat")
+                    key = "tail.csv" if phase == "paired" else "p23/p232-entry.csv"
+                    files = {key: b"entries", "p23/p232-players.csv": b"sequential"}
+                    if cold:
+                        files["p24-gst-entry.csv"] = b"cold"
+                        member = f"libheif-rs-p13-linux-{arch}.tar.gz"
+                        packages.append(dict(**receipt("candidate-" + arch, {member: b"tarball"}),
+                                             package_sha256=sha256(b"tarball").hexdigest()))
+                    name = ("player-" if phase == "paired" else "reports-") + arch
+                    history.append(dict(**receipt(name, files), path=key, table_sha256=sha256(b"entries").hexdigest(),
+                                        cold_sha256=sha256(b"cold").hexdigest() if cold else ""))
+            write(reports, "linux-rebuilds", packages)
+
+            def verify(rows):
+                write(reports, "player-runs", rows)
+                player_archives([root], reports)
+
+            verify(history)
+            with self.assertRaisesRegex(ValueError, "incomplete"):
+                verify(history[1:])
+            with self.assertRaisesRegex(ValueError, "duplicate"):
+                verify(history + history[:1])
+            with self.assertRaisesRegex(ValueError, "wrong player data"):
+                verify([dict(history[0], table_sha256="0" * 64), *history[1:]])
+            with self.assertRaisesRegex(ValueError, "cold trial"):
+                verify([dict(r, cold_sha256="0" * 64) for r in history])
+
     def test_mobile_audit_binds_archive_and_libraries(self):
         with TemporaryDirectory() as tmp:
             work = Path(tmp)

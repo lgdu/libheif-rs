@@ -86,7 +86,8 @@ def interfaces(rows):
             rows[i] = latest(row, "实验构建创建 tili，支持二维和最多 8 个附加维度。按维度乘积计费，"
                              "原有 XY 调用访问默认切片，heif_rs 扩展按完整坐标取放。",
                              "crates/heif-capi/include/heif_rs_tiling.h benchmarks/c-api/p24/slices.c "
-                             "docs/p24/p24-slices.csv", verified=True)
+                             "docs/p24/p24-slices.csv docs/p24/installed.csv benchmarks/c-api/p24/installed.py",
+                             verified=True)
             continue
         if row.kind not in {"C 函数", "C 数据"}:
             continue
@@ -96,7 +97,9 @@ def interfaces(rows):
         rows[i] = replace(row, evidence=evidence)
         if row.name in {"heif_context_write", "heif_context_write_to_file"}:
             rows[i] = latest(rows[i], row.gap + " 已读文档默认沿用原版 4/0。开启 WITH_IMPORTED_WRITEBACK 后"
-                             "可保存编辑，验证短写、失败重试和压缩头。", "docs/p24/p24-write.csv docs/p24/p24-deflate.csv")
+                             "可保存编辑，验证短写、失败重试、压缩头与公开样本。",
+                             "docs/p24/p24-write.csv docs/p24/p24-deflate.csv docs/p24/p24-public-write.csv "
+                             "docs/p24/installed-public.csv docs/p24/installed.csv benchmarks/c-api/p24/installed.py")
         if row.name in {"heif_track_encode_sequence_image", "heif_track_encode_end_of_sequence",
                         "heif_encoder_set_lossless", "heif_encoder_set_lossy_quality",
                         "heif_encoder_set_parameter_integer", "heif_encoder_set_parameter_boolean"}:
@@ -111,7 +114,8 @@ def interfaces(rows):
         if row.name in {"heif_image_handle_decode_image_tile", "heif_image_handle_get_image_tiling",
                         "heif_context_add_image_tile"}:
             rows[i] = latest(rows[i], row.gap + " 实验性 tili 以全零附加坐标作为默认切片。",
-                             "crates/heif-capi/include/heif_rs_tiling.h docs/p24/p24-slices.csv")
+                             "crates/heif-capi/include/heif_rs_tiling.h docs/p24/p24-slices.csv "
+                             "docs/p24/installed.csv benchmarks/c-api/p24/installed.py")
 
 
 def formats(rows):

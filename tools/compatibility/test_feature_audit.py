@@ -110,6 +110,22 @@ class FeatureReview(unittest.TestCase):
         self.assertCountEqual(ids, [r["编号"].lower() for r in self.records if r["验证状态"] != "已验证"])
         self.assertLessEqual(set(re.findall(r"compatibility\.zh-CN\.md#(f[0-9]{3})\)", report)), set(anchors))
 
+    def test_transition_links_count_an_id_only_once(self):
+        rows = [dict(r) for r in self.records]
+        first = rows[0]
+        first.update({"P24.0 实现": "已实现", "P24.0 验证": "已验证",
+                      "实现状态": "部分实现", "验证状态": "局部验证"})
+        before_after = ("实现", "验证")
+        changed, back = [], []
+        for row in rows:
+            if any(row["P24.0 " + k] != row[k + "状态"] for k in before_after):
+                changed.append(row["编号"].lower())
+            if any(row["P24.0 " + k] == "已" + k != row[k + "状态"] for k in before_after):
+                back.append(row)
+        report = audit_report(rows).split("## 这次改了什么", 1)[1].split("## 按模块复算", 1)[0]
+        self.assertIn(f"回退 {len(back)} 项", report)
+        self.assertCountEqual(re.findall(r"compatibility\.zh-CN\.md#(f[0-9]{3})\)", report), changed)
+
     def test_projection_is_idempotent_and_rejects_stale_evidence(self):
         again = list(self.active)
         audit.apply(again)

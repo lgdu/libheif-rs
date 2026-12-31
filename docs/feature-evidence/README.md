@@ -2,7 +2,9 @@
 
 [返回功能复核](../feature-audit.zh-CN.md) · [HEVC 配置 F021](../compatibility.zh-CN.md#f021) · [4:4:4 解码 F059](../compatibility.zh-CN.md#f059)
 
-本次在 Linux x86-64 复查 [7ba07b5](https://github.com/lgdu/libheif-rs/tree/7ba07b5e4512c1c9d376b8cc113d79320ceb7cc5) 的未修改编解码代码。对照使用 libheif 1.23.7、libde265 1.1.3、[libde265-rs v0.1.2](https://github.com/lgdu/libde265-rs/tree/v0.1.2)、x265 4.1 和 FFmpeg 7.1.5。
+P24.0 在 Linux x86-64 复查 [7ba07b5](https://github.com/lgdu/libheif-rs/tree/7ba07b5e4512c1c9d376b8cc113d79320ceb7cc5) 的未修改编解码代码。对照使用 libheif 1.23.7、libde265 1.1.3、[libde265-rs v0.1.2](https://github.com/lgdu/libde265-rs/tree/v0.1.2)、x265 4.1 和 FFmpeg 7.1.5。
+
+**P24 复测。** 普通 4:4:4 的解码器差异和 [独立色彩平面 SPS](#独立色彩平面) 分开验收。Linux x86-64 与 ARM64 在 [P23.5 的 2,160 行对照](../p23/p235-quality.csv)上使用 x265 3.5，摘要见 [P24 双架构复测](../p24/p23-pair.csv) 的 `p235-quality` 行。开发机另用 x265 4.1，在不链接 libheif 的情况下重放下文的 120 组量化实验，[逐组结果](heic444-qp.csv)与 P24.0 逐字节相同。两个实验均按实际编码器重建的平面比较。
 
 ## HEIC 4:4:4 的低质量色差
 
@@ -69,7 +71,11 @@ python3 benchmarks/c-api/heic444_public.py \
 
 ## 独立色彩平面
 
-每端另有 1 个[拒绝测试](../../crates/heif-heic/tests/decode.rs#L559)。它在普通码流中只更改 SPS 标志。该测试能证明 [heif-core 的前置检查](../../crates/heif-core/src/hevc_sps.rs#L129)拒绝 `separate_colour_plane_flag=1`，不能证明任何解码器对合法独立编码码流的实际表现。[libde265-rs 重建路径](https://github.com/lgdu/libde265-rs/blob/v0.1.2/crates/de265-core/src/recon/mod.rs#L1297)另有独立限制。原版 C 解码器对这种特殊模式的能力仍需用有效码流单独验证。
+P24.0 在[旧版 heif-core](https://github.com/lgdu/libheif-rs/blob/7ba07b5e4512c1c9d376b8cc113d79320ceb7cc5/crates/heif-core/src/hevc_sps.rs#L129)中遇到 `separate_colour_plane_flag=1` 就拒绝。[原有用例](../../crates/heif-heic/tests/decode.rs#L559)只更改普通 4:4:4 的 SPS 标志，可以检查拒绝行为，无法判断三个独立平面的重建能力。
+
+P24 将两步分开。[配置解析](../../crates/heif-core/src/hevc_sps.rs#L134)保留标志并计算正确尺寸。[像素解码适配器](../../crates/heif-heic/src/hevc.rs#L93)在向当前后端提交前返回不支持，避免把三张独立单色平面当成三帧。[libde265-rs 0.1.2 的重建路径](https://github.com/lgdu/libde265-rs/blob/v0.1.2/crates/de265-core/src/recon/mod.rs#L1297)仍有单独限制。
+
+[构造和检查程序](../../benchmarks/c-api/p24/planes.py)组合三份单色压缩负载，用 FFmpeg 核对头字段和三个平面 ID，覆盖 8、10、12 位、有无裁剪和三种 NAL 长度。[18 份结果](../p24/p24-separate.csv)中，两套容器库均能读取配置。原版 libheif 1.23.7 搭配 libde265 1.1.3 有 12 份返回 `2/0`，6 份返回成功但可见平面未全部匹配。Rust 解码接口 18 份均返回 `4/0`。F021 的通过条件只包含配置解析，不能据此宣称已能解码这种图像。
 
 ## P23.5 本机复跑
 
@@ -92,4 +98,4 @@ python3 benchmarks/c-api/heic444_public.py \
 
 ## 复核边界
 
-这次只重跑 Linux x86-64。使用[条件测试脚本](../../tools/compatibility/conditional.sh)复跑 1,558 项常规和 79 项条件 Rust 测试，全部通过。[条件用例](../p23/conditional-x86_64.csv)的名称和结果与本机重跑逐项相同。基准工具 80 项测试通过。C/C++ 客户端在原版与 Rust 动态库上均通过，466 个导出匹配，Go 与 Node 绑定检查通过。ARM64 采用 [P23 已有报告](../p23/p23-pair.csv)，没有进行实体设备或显示仪器验证。
+P24.0 本机复核只重跑 Linux x86-64。使用[条件测试脚本](../../tools/compatibility/conditional.sh)复跑 1,558 项常规和 79 项条件 Rust 测试，全部通过。[条件用例](../p23/conditional-x86_64.csv)的名称和结果与本机重跑逐项相同。基准工具 80 项测试通过。C/C++ 客户端在原版与 Rust 动态库上均通过，466 个导出匹配，Go 与 Node 绑定检查通过。ARM64 采用 [P23 已有报告](../p23/p23-pair.csv)，没有进行实体设备或显示仪器验证。
