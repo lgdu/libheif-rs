@@ -43,7 +43,11 @@ impl Grid {
         let kind = index.item(id).ok_or(Failure::NoItem)?.kind;
         if &kind == b"tili" {
             let tiled = index.tiled_layout(id).map_err(Failure::from)?;
-            h.limits().check_tiles(tiled.columns, tiled.rows)?;
+            h.limits()
+                .check_tiles(tiled.tile_count().map_err(Failure::from)?, 1)?;
+            let n = tiled.extra_dimensions.len();
+            layout.number_of_extra_dimensions = n as u8;
+            layout.extra_dimension_size[..n].copy_from_slice(&tiled.extra_dimensions);
             layout.version = 0;
             layout.num_columns = tiled.columns;
             layout.num_rows = tiled.rows;

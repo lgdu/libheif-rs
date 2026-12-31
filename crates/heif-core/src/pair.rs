@@ -690,12 +690,32 @@ impl SequenceCover {
         if file.len() > MAX_BYTES {
             return Err(Limit);
         }
+        // Normalize mixed idat/mdat grids before calculating movie offsets.
+        // The cover writer still validates every layer and base relation.
+        let prepared;
+        let initial = crate::ImageIndex::parse(file)?;
+        let groups = initial.pyramids()?;
+        let file = if groups.is_empty() {
+            file
+        } else {
+            prepared = crate::RegionWriter::new(file)?.write()?;
+            &prepared
+        };
         let mut src = Reader(file);
         let brands = child(&mut src, b"ftyp")?;
         let major = brands.get(..4).ok_or(Invalid("still brand"))?;
         let av1 = match major {
             b"avif" => true,
             b"heic" | b"heix" => false,
+            // A primary Grid can use a generic HEIF brand. Infer the
+            // codec only for a validated pyramid and check every coded
+            // member, including hidden tiles, against that choice below.
+            b"mif1" if !groups.is_empty() => initial
+                .items()
+                .iter()
+                .find(|i| matches!(&i.kind, b"av01" | b"hvc1"))
+                .map(|i| &i.kind == b"av01")
+                .ok_or(Invalid("pyramid codec"))?,
             _ => return Err(Unsupported("cover codec")),
         };
         let meta = child(&mut src, b"meta")?;
@@ -713,7 +733,9 @@ impl SequenceCover {
         {
             return Err(Unsupported("cover item layout"));
         }
-        if visible > 1
+        if !groups.is_empty() {
+            Self::validate_pyramids(&index, codec, &groups)?;
+        } else if visible > 1
             || (index.items().iter().all(|i| &i.kind == codec)
                 && index.depth_image_id(id)?.is_some())
         {
@@ -733,7 +755,16 @@ impl SequenceCover {
             .map_err(|_| Limit)?;
         atom(&mut bytes, b"ftyp", |out| {
             out.extend_from_slice(b"    \0\0\0\0msf1isom    mif1");
-            out.extend_from_slice(major);
+            let still = if major == b"mif1"
+                && brands
+                    .get(8..)
+                    .is_some_and(|tail| tail.chunks_exact(4).any(|b| b == b"miaf"))
+            {
+                b"miaf"
+            } else {
+                major
+            };
+            out.extend_from_slice(still);
         });
         let payload = bytes.len() + 8;
         atom(&mut bytes, b"meta", |out| out.extend_from_slice(meta));
@@ -784,6 +815,69 @@ impl SequenceCover {
         }
         atom(&mut bytes, b"mdat", |out| out.extend_from_slice(media));
         Ok(Self { bytes, mdat, av1 })
+    }
+
+    fn validate_pyramids(
+        index: &crate::ImageIndex<'_>,
+        codec: &[u8; 4],
+        groups: &[crate::Pyramid],
+    ) -> Result<()> {
+        use std::collections::BTreeSet;
+        let mut seen = BTreeSet::new();
+        let mut expected = BTreeSet::new();
+        for group in groups {
+            let base = group.layers.last().ok_or(Invalid("empty pyramid"))?.id;
+            let (_, size, _) = index.directory_geometry(base)?;
+            let mut previous = (0, 0);
+            for layer in &group.layers {
+                let id = layer.id;
+                let item = index.item(id).ok_or(Invalid("pyramid layer"))?;
+                if !seen.insert(id) || !item.is_top_level() {
+                    return Err(Invalid("pyramid member"));
+                }
+                let (_, dimensions, _) = index.directory_geometry(id)?;
+                if dimensions.0 == 0
+                    || dimensions.1 == 0
+                    || dimensions.0 < previous.0
+                    || dimensions.1 < previous.1
+                    || size.0 / dimensions.0 != u32::from(layer.binning)
+                {
+                    return Err(Invalid("pyramid scale"));
+                }
+                previous = dimensions;
+                let (rows, columns) = if &item.kind == codec {
+                    index.resolve(id)?;
+                    (1, 1)
+                } else if &item.kind == b"grid" {
+                    let grid = index.selected_grid(id)?;
+                    for tile in &grid.tiles {
+                        if &tile.kind != codec || index.item(tile.id).is_none_or(|v| !v.hidden) {
+                            return Err(Unsupported("pyramid tile"));
+                        }
+                        seen.insert(tile.id);
+                        expected.insert((*b"dimg", id, tile.id));
+                    }
+                    (grid.rows, grid.columns)
+                } else {
+                    return Err(Unsupported("pyramid layer type"));
+                };
+                if (layer.rows, layer.columns) != (rows, columns) {
+                    return Err(Invalid("pyramid tiling"));
+                }
+                if id != base {
+                    expected.insert((*b"base", id, base));
+                }
+            }
+        }
+        for edge in index.references() {
+            if !expected.remove(&(edge.kind, edge.from, edge.to)) {
+                return Err(Unsupported("pyramid cover reference"));
+            }
+        }
+        if !expected.is_empty() || seen.len() != index.items().len() {
+            return Err(Invalid("pyramid cover"));
+        }
+        Ok(())
     }
 
     /// True for AVIF, false for HEIC.

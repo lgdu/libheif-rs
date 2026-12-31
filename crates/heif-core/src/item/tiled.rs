@@ -10,7 +10,7 @@ use std::borrow::Cow;
 const OFFSET_BYTES: [usize; 4] = [4, 5, 6, 8];
 const SIZE_BYTES: [usize; 4] = [0, 3, 4, 8];
 
-/// A two-dimensional experimental tiling. The tile template contains the
+/// An experimental tiling with up to eight additional axes. The tile template contains the
 /// shared codec configuration and dimensions, without a bitstream.
 #[derive(Debug)]
 pub struct TiledLayout<'a> {
@@ -19,6 +19,8 @@ pub struct TiledLayout<'a> {
     pub display_size: (u32, u32),
     pub columns: u32,
     pub rows: u32,
+    /// Sizes of the extra axes in directory order, fastest first.
+    pub extra_dimensions: Vec<u32>,
     pub template: PrimaryItem<'a>,
     pub offset_bits: u8,
     pub size_bits: u8,
@@ -40,6 +42,23 @@ fn flags(offset: u8, size: u8, sequential: bool) -> Result<u8> {
     )
 }
 
+fn count(columns: u32, rows: u32, extra: &[u32]) -> Result<u32> {
+    if extra.len() > 8 {
+        return Err(Error::Limit);
+    }
+    [columns, rows]
+        .iter()
+        .chain(extra)
+        .try_fold(1u32, |n, &size| {
+            if size == 0 {
+                return Err(Error::Invalid("tili zero dimension"));
+            }
+            n.checked_mul(size)
+                .filter(|v| *v <= 4096 * 4096)
+                .ok_or(Error::Limit)
+        })
+}
+
 impl TiledLayout<'_> {
     /// Visible width and height in storage coordinates. The coded packet
     /// covers the entire tile, including right and bottom edge extension.
@@ -57,22 +76,42 @@ impl TiledLayout<'_> {
         ))
     }
 
-    pub(super) fn range(
-        &self,
-        data: &[u8],
-        column: u32,
-        row: u32,
-    ) -> Result<std::ops::Range<usize>> {
-        if column >= self.columns || row >= self.rows {
+    /// Total number of directory entries across all planes.
+    pub fn tile_count(&self) -> Result<u32> {
+        count(self.columns, self.rows, &self.extra_dimensions)
+    }
+
+    fn position(&self, x: u32, y: u32, extra: Option<&[u32]>) -> Result<u32> {
+        self.tile_count()?;
+        if x >= self.columns || y >= self.rows {
+            return Err(Error::Invalid("tili coordinates"));
+        }
+        let mut plane = 0;
+        if let Some(extra) = extra {
+            if extra.len() != self.extra_dimensions.len() {
+                return Err(Error::Invalid("tili axes"));
+            }
+            for (&coordinate, &size) in extra.iter().zip(&self.extra_dimensions).rev() {
+                if coordinate >= size {
+                    return Err(Error::Invalid("tili coordinates"));
+                }
+                plane = plane * size + coordinate;
+            }
+        }
+        Ok((plane * self.rows + y) * self.columns + x)
+    }
+
+    pub(super) fn range(&self, data: &[u8], position: u32) -> Result<std::ops::Range<usize>> {
+        let count = self.tile_count()? as usize;
+        let pos = position as usize;
+        if pos >= count {
             return Err(Error::Invalid("tili coordinates"));
         }
         let off = usize::from(self.offset_bits / 8);
         let size = usize::from(self.size_bits / 8);
         let stride = off + size;
-        let count = self.columns.checked_mul(self.rows).ok_or(Error::Limit)? as usize;
         let directory = count.checked_mul(stride).ok_or(Error::Limit)?;
         let table = data.get(..directory).ok_or(Error::Truncated)?;
-        let pos = (row * self.columns + column) as usize;
         let mut entry = Reader(&table[pos * stride..]);
         let start = entry.uint(off)?;
         let end = if size != 0 {
@@ -127,6 +166,7 @@ impl<'a> ImageIndex<'a> {
             if !mono
                 || mask.template.pixel_depths.is_some_and(|p| p.len() != 1)
                 || shape(&layout) != shape(&mask)
+                || layout.extra_dimensions != mask.extra_dimensions
                 || transforms(id)? != transforms(child)?
             {
                 return Err(Error::Invalid("tili alpha layout"));
@@ -170,8 +210,16 @@ impl<'a> ImageIndex<'a> {
             return Err(Error::Invalid("tili tile dimensions"));
         }
         let codec = r.fourcc()?;
-        if !matches!(&codec, b"hvc1" | b"av01") || r.uint(1)? != 0 {
-            return Err(Error::Unsupported("tili codec or dimensions"));
+        if !matches!(&codec, b"hvc1" | b"av01") {
+            return Err(Error::Unsupported("tili codec"));
+        }
+        let axes = r.uint(1)?;
+        if axes > 8 {
+            return Err(Error::Limit);
+        }
+        let mut extra_dimensions = Vec::with_capacity(axes);
+        for _ in 0..axes {
+            extra_dimensions.push(r.uint(4)? as u32);
         }
         let mut tile = PrimaryItem::empty(id, codec);
         if version == 0 {
@@ -222,15 +270,14 @@ impl<'a> ImageIndex<'a> {
         tile.height = height;
         let columns = canvas.width.div_ceil(width);
         let rows = canvas.height.div_ceil(height);
-        if u64::from(columns) * u64::from(rows) > 4096 * 4096 {
-            return Err(Error::Limit);
-        }
+        count(columns, rows, &extra_dimensions)?;
         Ok(TiledLayout {
             width: canvas.width,
             height: canvas.height,
             display_size,
             columns,
             rows,
+            extra_dimensions,
             offset_bits,
             size_bits,
             sequential,
@@ -240,10 +287,34 @@ impl<'a> ImageIndex<'a> {
 
     /// Select one coded tile by its stored zero-based coordinates. The
     /// result retains the parent item ID. Contiguous packets borrow input.
+    /// As in libheif, two coordinates select the first plane of a volume.
     pub fn tiled_item(&self, id: u32, column: u32, row: u32) -> Result<PrimaryItem<'a>> {
+        self.select_tile(id, column, row, None)
+    }
+
+    /// Select one packet using all stored axes. The first extra dimension
+    /// advances after one complete two-dimensional tile plane.
+    pub fn tiled_item_at(
+        &self,
+        id: u32,
+        column: u32,
+        row: u32,
+        extra: &[u32],
+    ) -> Result<PrimaryItem<'a>> {
+        self.select_tile(id, column, row, Some(extra))
+    }
+
+    fn select_tile(
+        &self,
+        id: u32,
+        column: u32,
+        row: u32,
+        extra: Option<&[u32]>,
+    ) -> Result<PrimaryItem<'a>> {
         let mut layout = self.tiled_layout(id)?;
+        let pos = layout.position(column, row, extra)?;
         let data = self.raw_item_data(id, MAX_ITEM_BYTES)?;
-        let range = layout.range(&data, column, row)?;
+        let range = layout.range(&data, pos)?;
         layout.template.data = match data {
             Cow::Borrowed(data) => Cow::Borrowed(&data[range]),
             Cow::Owned(mut data) => {

@@ -28,22 +28,22 @@ impl Edit {
             sequential: layout.sequential,
         };
         let step = usize::from(fields.offset_bits + fields.size_bits) / 8;
-        let size = (layout.columns as usize)
-            .checked_mul(layout.rows as usize)
-            .and_then(|n| n.checked_mul(step))
+        let count = layout.tile_count()?;
+        let size = (count as usize)
+            .checked_mul(step)
             .filter(|&n| n <= budget && n <= source.len())
             .ok_or(Error::Limit)?;
         let mut out = Vec::new();
         out.try_reserve_exact(size).map_err(|_| Error::Limit)?;
         out.resize(size, 0);
         let mut cursor = 0;
-        for y in 0..layout.rows {
-            for x in 0..layout.columns {
-                // Validate every source extent, even the one being replaced.
-                let range = layout.range(source, x, y)?;
-                let packet = changes.get(&(x, y)).map_or(&source[range], Vec::as_slice);
-                fields.append_packet(&mut out, &mut cursor, packet, budget)?;
-            }
+        for pos in 0..count {
+            // The 2-D edit addresses plane zero. Preserve the rest of the
+            // directory, including any extra slices and their packet bytes.
+            let range = layout.range(source, pos)?;
+            let xy = (pos % layout.columns, pos / layout.columns);
+            let packet = changes.get(&xy).map_or(&source[range], Vec::as_slice);
+            fields.append_packet(&mut out, &mut cursor, packet, budget)?;
         }
         Ok(Cow::Owned(out))
     }

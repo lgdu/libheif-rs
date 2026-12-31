@@ -31,13 +31,14 @@ fn make() -> Result<()> {
         ("g10", I400p10, 64, 64),
         ("g12", I400p12, 64, 64),
         ("420", I420, 64, 64),
+        ("420b", I420, 64, 64),
         ("420h", I420p10, 64, 64),
         ("422", I422, 64, 64),
         ("444h", I444p10, 64, 64),
         ("g128", I400, 128, 128),
         ("g256", I400, 256, 256),
     ] {
-        let raster = image(w, h, format, 1);
+        let raster = image(w, h, format, if name == "420b" { 6 } else { 1 });
         fs::write(format!("{name}.yuv"), &raster.bytes)?;
         for codec in ["heic", "avif"] {
             let data = if codec == "heic" {
@@ -95,6 +96,7 @@ fn calibration() -> heif_core::DepthRepresentation {
 fn main() -> Result<()> {
     match std::env::args().nth(1).as_deref() {
         None => make(),
+        Some("volume") => volume(),
         Some("strict") => {
             let data = fs::read("hidden.bin")?;
             assert!(ImageIndex::parse(&data).is_err());
@@ -235,5 +237,69 @@ fn edit(op: &str) -> Result<()> {
         output = w.write()?;
     }
     fs::write("edited.bin", output)?;
+    Ok(())
+}
+
+fn volume() -> Result<()> {
+    let bytes = fs::read("base.bin")?;
+    let index = ImageIndex::parse(&bytes)?;
+    let layout = index.tiled_layout(1)?;
+    let dims = &layout.extra_dimensions;
+    let first = index.tiled_item(1, 0, 0)?;
+    let zeros = vec![0; dims.len()];
+    assert_eq!(first.data, index.tiled_item_at(1, 0, 0, &zeros)?.data);
+    let axes = dims.iter().map(|v| v - 1).collect::<Vec<_>>();
+    let last = index.tiled_item_at(1, 1, 1, &axes)?;
+    assert_ne!(first.data, last.data);
+    let n = layout.tile_count()?;
+    assert_eq!(n, 4 * dims.iter().product::<u32>());
+    for k in 0..n {
+        let mut coordinate = k / 4;
+        let coords = dims
+            .iter()
+            .map(|&v| {
+                let c = coordinate % v;
+                coordinate /= v;
+                c
+            })
+            .collect::<Vec<_>>();
+        let selected = index.tiled_item_at(1, k % 2, (k / 2) % 2, &coords)?;
+        let expected = if k == n - 1 || k % 7 == 2 {
+            &last.data
+        } else {
+            &first.data
+        };
+        assert_eq!(selected.data, *expected);
+    }
+    assert!(
+        index
+            .tiled_item_at(1, 0, 0, &vec![0; dims.len() + 1])
+            .is_err()
+    );
+    if !dims.is_empty() {
+        assert!(index.tiled_item_at(1, 0, 0, &[]).is_err());
+        assert!(index.tiled_item_at(1, 0, 0, dims).is_err());
+    }
+    let mut edit = heif_core::RegionWriter::new(&bytes)?;
+    edit.replace_tile(1, &[(0, 0)], &last)?;
+    let out = edit.write()?;
+    let changed = ImageIndex::parse(&out)?;
+    assert_eq!(changed.tiled_item(1, 0, 0)?.data, last.data);
+    for k in 1..n {
+        let mut coordinate = k / 4;
+        let coords = dims
+            .iter()
+            .map(|&v| {
+                let c = coordinate % v;
+                coordinate /= v;
+                c
+            })
+            .collect::<Vec<_>>();
+        assert_eq!(
+            changed.tiled_item_at(1, k % 2, (k / 2) % 2, &coords)?.data,
+            index.tiled_item_at(1, k % 2, (k / 2) % 2, &coords)?.data
+        );
+    }
+    fs::write("edited.bin", out)?;
     Ok(())
 }

@@ -8,6 +8,20 @@ impl StillEdits {
     /// group is added. Publish the new records and base links atomically.
     #[doc(hidden)]
     pub fn add_pyramid(&mut self, index: &ImageIndex<'_>, ids: &[u32]) -> Result<u32> {
+        self.add_pyramid_with_group(index, ids, self.pyramids.len() as u32 + 1)
+    }
+
+    /// The C writer may share the ID namespace with tracks and images.
+    #[doc(hidden)]
+    pub fn add_pyramid_with_group(
+        &mut self,
+        index: &ImageIndex<'_>,
+        ids: &[u32],
+        group_id: u32,
+    ) -> Result<u32> {
+        if group_id == 0 || self.pyramids.iter().any(|p| p.id == group_id) {
+            return Err(Invalid("pyramid group ID"));
+        }
         if ids.is_empty() || ids.len() > 64 {
             return Err(Invalid("pyramid layer count"));
         }
@@ -27,9 +41,6 @@ impl StillEdits {
             }
             if !info.is_top_level()
                 || info.protected
-                || format
-                    .replace(info.kind)
-                    .is_some_and(|kind| kind != info.kind)
                 || index
                     .references()
                     .any(|e| e.from == id && &e.kind == b"base")
@@ -37,14 +48,27 @@ impl StillEdits {
                 return Err(Unsupported("pyramid layer"));
             }
             let (_, size, _) = index.directory_geometry(id)?;
-            let (tile, rows, columns) = match &info.kind {
-                b"hvc1" | b"av01" => (size, 1, 1),
+            let (tile, rows, columns, codec) = match &info.kind {
+                b"hvc1" | b"av01" => (size, 1, 1, info.kind),
                 b"grid" => {
                     let grid = index.selected_grid(id)?;
-                    (grid.tile_dimensions()?, grid.rows, grid.columns)
+                    (
+                        grid.tile_dimensions()?,
+                        grid.rows,
+                        grid.columns,
+                        grid.tiles
+                            .first()
+                            .ok_or(Invalid("empty pyramid grid"))?
+                            .kind,
+                    )
                 }
                 _ => return Err(Unsupported("pyramid image type")),
             };
+            if !matches!(&codec, b"hvc1" | b"av01")
+                || format.replace(codec).is_some_and(|k| k != codec)
+            {
+                return Err(Unsupported("pyramid layer codec"));
+            }
             if size.0 == 0 || size.1 == 0 {
                 return Err(Invalid("pyramid dimensions"));
             }
@@ -65,7 +89,7 @@ impl StillEdits {
         }
         let &((width, _), (tw, th), base) = entries.last().ok_or(Invalid("pyramid image"))?;
         let mut group = Pyramid {
-            id: self.pyramids.len() as u32 + 1,
+            id: group_id,
             tile_width: tw.try_into().map_err(|_| Limit)?,
             tile_height: th.try_into().map_err(|_| Limit)?,
             layers: Vec::with_capacity(ids.len()),

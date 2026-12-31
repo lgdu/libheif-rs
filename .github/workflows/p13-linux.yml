@@ -156,6 +156,11 @@ jobs:
       - name: Verify both providers, SharpYUV and strict transparent AVIF grids
         if: inputs.public_samples
         run: bash benchmarks/c-api/native.sh p20
+      - name: Compare experimental pyramids and tiling using isolated providers
+        env:
+          CARGO_PROFILE_DEV_DEBUG: '0'
+          CARGO_INCREMENTAL: '0'
+        run: bash benchmarks/c-api/p235/layers.sh
       - name: Collect only native comparison tables and test results
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v4.3.6

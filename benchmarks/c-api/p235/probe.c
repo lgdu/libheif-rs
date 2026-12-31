@@ -55,6 +55,17 @@ static void timeline(heif_context *c, unsigned id) {
     heif_track_release(t);
 }
 
+static void icc_field(heif_context *c,unsigned id) {
+    heif_image_handle *h=NULL;
+    OK(heif_context_get_image_handle(c,id,&h));
+    size_t n=heif_image_handle_get_raw_color_profile_size(h);
+    uint8_t profile[16384];
+    assert(n<sizeof profile);
+    if(n) OK(heif_image_handle_get_raw_color_profile(h,profile));
+    printf("%zu,%016" PRIx64,n,hash(base,profile,n));
+    heif_image_handle_release(h);
+}
+
 static void light(heif_context *c, unsigned id) {
     heif_image_handle *h = NULL;
     OK(heif_context_get_image_handle(c, id, &h));
@@ -168,6 +179,39 @@ static void planes(heif_image *img, const char *out) {
     }
     if (fp)
         assert(!fclose(fp));
+}
+
+static void tiles(heif_context *c, unsigned id, int argc, char **argv) {
+    heif_image_handle *h = NULL;
+    OK(heif_context_get_image_handle(c, id, &h));
+    if (argc > 7)
+        heif_context_get_security_limits(c)->max_number_of_tiles = atoi(argv[7]);
+    heif_image_tiling t = {0};
+    heif_error e = heif_image_handle_get_image_tiling(h, 1, &t);
+    status(e);
+    if (!e.code) {
+        printf(",%u.%u.%u.%u.%u.%u.%u", t.num_columns, t.num_rows, t.tile_width, t.tile_height,
+               t.image_width, t.image_height, t.number_of_extra_dimensions);
+        assert(t.number_of_extra_dimensions <= 8);
+        for (unsigned j = 0; j < t.number_of_extra_dimensions; ++j)
+            printf(".%u", t.extra_dimension_size[j]);
+    }
+    if (!e.code && argc > 6) {
+        heif_image *img = NULL;
+        heif_decoding_options *o = heif_decoding_options_alloc();
+        o->num_codec_threads = 1;
+        e = heif_image_handle_decode_image_tile(h, &img, heif_colorspace_YCbCr, heif_chroma_420, o,
+                                                atoi(argv[5]), atoi(argv[6]));
+        heif_decoding_options_free(o);
+        putchar(',');
+        status(e);
+        if (!e.code) {
+            putchar(',');
+            planes(img, NULL);
+            heif_image_release(img);
+        }
+    }
+    heif_image_handle_release(h);
 }
 
 static void decode(heif_context *c, unsigned id, int argc, char **argv) {
@@ -332,6 +376,7 @@ int main(int argc, char **argv) {
             props(c, id);
         else if (!strcmp(op, "groups"))
             groups(c, id, argv[5]);
+        else if (!strcmp(op, "icc")) icc_field(c,id);
         else if (!strcmp(op, "timeline"))
             timeline(c, id);
         else if (!strcmp(op, "light"))
@@ -340,6 +385,8 @@ int main(int argc, char **argv) {
             choose(c, id);
         else if (!strcmp(op, "relations"))
             relations(c, id, atoi(argv[5]));
+        else if (!strcmp(op, "tile"))
+            tiles(c, id, argc, argv);
         else if (!strcmp(op, "decode"))
             decode(c, id, argc, argv);
         else

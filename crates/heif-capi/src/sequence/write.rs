@@ -197,7 +197,15 @@ impl Movie {
                 // Adding a still after allocating a conflicting track ID
                 // cannot silently change the handle's externally visible ID.
                 let index = crate::decode::parse_index(data)?;
-                if self.tracks.iter().any(|t| index.item(t.id).is_some()) {
+                let groups = index.pyramids().map_err(Failure::from)?;
+                if groups
+                    .iter()
+                    .any(|g| g.id == 0 || index.item(g.id).is_some())
+                    || self
+                        .tracks
+                        .iter()
+                        .any(|t| index.item(t.id).is_some() || groups.iter().any(|g| g.id == t.id))
+                {
                     return Err(BAD);
                 }
             }

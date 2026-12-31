@@ -32,16 +32,26 @@ unsafe extern "C" fn heif_context_add_pyramid_entity_group(
         if ids.iter().any(|&id| index.item(id).is_none()) {
             return Err(Failure::NoItem.into());
         }
-        let group = collection
-            .edits
-            .add_pyramid(&index, ids)
-            .map_err(|e| match e {
-                heif_core::ItemError::Invalid("pyramid dimensions") => {
-                    error(2, 2006, c"Invalid pyramid dimensions")
-                }
-                other => Failure::from(other).into(),
-            })?;
+        let unified = ctx.settings.movie().unified;
+        let group = if unified {
+            let id = collection.next_id();
+            // Use the same reserved holes as movie tracks. Neither a group
+            // nor a track gets an infe, an iloc entry or a codec packet.
+            collection.edits.reserve_track(id).map_err(Failure::from)?;
+            collection.edits.add_pyramid_with_group(&index, ids, id)
+        } else {
+            collection.edits.add_pyramid(&index, ids)
+        }
+        .map_err(|e| match e {
+            heif_core::ItemError::Invalid("pyramid dimensions") => {
+                error(2, 2006, c"Invalid pyramid dimensions")
+            }
+            other => Failure::from(other).into(),
+        })?;
         collection.publish(ctx, primary, primary)?;
+        if unified {
+            ctx.settings.notes().last = group;
+        }
         if let Some(out) = out {
             *out = group;
         }

@@ -87,7 +87,53 @@ pub(super) fn base_link(meta: &[u8], id: usize, base: usize, kind: [u8; 4]) -> R
         group.layers.last().is_some_and(|l| l.id as usize == base)
             && group.layers.iter().any(|l| l.id as usize == id)
     });
-    Ok(valid && item_type(required(meta, b"iinf")?, base)? == kind)
+    if !valid {
+        return Ok(false);
+    }
+    let iinf = required(meta, b"iinf")?;
+    let target = item_type(iinf, base)?;
+    if kind == target {
+        return Ok(true);
+    }
+    // A pyramid can have a coded preview and a tiled base. A base
+    // reference describes resolution, not an elementary-stream dependency.
+    // Verify the actual grid tile types before allowing the mixed layout.
+    let (grid, codec) = match (&kind, &target) {
+        (b"grid", b"hvc1" | b"av01") => (id, target),
+        (b"hvc1" | b"av01", b"grid") => (base, kind),
+        _ => return Ok(false),
+    };
+    let mut types = std::collections::BTreeMap::new();
+    super::visit_items(iinf, |_, _, id, mut r| {
+        let protection = r.uint(2)?;
+        let kind = r.fourcc()?;
+        if protection == 0 && types.insert(id, kind).is_some() {
+            return Err(Error::Invalid("duplicate item ID"));
+        }
+        Ok(())
+    })?;
+    let mut refs = Reader(required(meta, b"iref")?);
+    let n = super::id_size(refs.full(1, 0)?.0 == 1);
+    let mut found = false;
+    for edge in children(refs.0) {
+        let edge = edge?;
+        let mut r = Reader(edge.payload);
+        if &edge.kind != b"dimg" || r.uint(n)? != grid {
+            continue;
+        }
+        let count = r.uint(2)?;
+        if found || !(1..=MAX_ITEMS).contains(&count) {
+            return Ok(false);
+        }
+        for _ in 0..count {
+            if types.get(&r.uint(n)?) != Some(&codec) {
+                return Ok(false);
+            }
+        }
+        r.end()?;
+        found = true;
+    }
+    Ok(found)
 }
 
 impl ImageIndex<'_> {

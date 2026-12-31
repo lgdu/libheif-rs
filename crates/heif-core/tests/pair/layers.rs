@@ -274,3 +274,34 @@ fn independently_select_layers_in_disjoint_pyramids() {
         assert!(collection.write_pyramids(&[&[1, 2], &[4, 2]]).is_err());
     }
 }
+
+#[test]
+fn pyramid_cover_checks_members_and_relocates_all_id_fields() {
+    use heif_core::{RegionWriter, SequenceCover};
+    for av1 in [true, false] {
+        let small = single(av1, 1, 64, 64);
+        let large = single(av1, 1, 128, 128);
+        let images = ImageCollection::new(&[&small, &large], 2).unwrap();
+        let mut edits = StillEdits::default();
+        let file = images.write().unwrap();
+        let index = ImageIndex::parse(&file).unwrap();
+        assert!(edits.add_pyramid_with_group(&index, &[1, 2], 0).is_err());
+        assert_eq!(edits.add_pyramid_with_group(&index, &[1, 2], 4).unwrap(), 4);
+        let data = images.write_with_items(&edits).unwrap();
+        let mut edit = RegionWriter::new(&data).unwrap();
+        assert!(edit.write_with_item_ids(&[(2, 4)]).is_err());
+        assert!(edit.write_with_item_ids(&[(1, 2)]).is_err());
+        edit.add_compatible_brand(*b"unif").unwrap();
+        let data = edit.write_with_item_ids(&[(1, 200), (2, 1)]).unwrap();
+        let index = ImageIndex::parse(&data).unwrap();
+        assert_eq!(index.primary_id(), 1);
+        assert_eq!(index.select_pyramid_layer(4, (50, 50)).unwrap().id, 200);
+        assert_eq!(index.resolve(200).unwrap().width, 64);
+        assert_eq!(SequenceCover::parse(&data).unwrap().is_avif(), av1);
+        let mut wrong = data;
+        let pos = offset(&wrong, b"pymd");
+        // FullBox header, group ID/count, two IDs and tile dimensions.
+        wrong[pos + 24..pos + 26].copy_from_slice(&3u16.to_be_bytes());
+        assert!(SequenceCover::parse(&wrong).is_err());
+    }
+}
