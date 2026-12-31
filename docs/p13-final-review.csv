@@ -81,15 +81,15 @@ P13.6,encoding,heif_context_set_unif,libheif/api/libheif/heif_encoding.h#L400,li
 P13.6,encoding,heif_context_get_encoder_descriptors,libheif/api/libheif/heif_encoding.h#L420,libheif/api/libheif/heif_encoding.cc#L838,crates/heif-capi/src/encoder.rs#L230,3,3,已实现,已验证,核对旧式上下文接口的格式和名称过滤结果与全局描述符对应。
 P13.8,entity_groups,heif_context_get_entity_groups,libheif/api/libheif/heif_entity_groups.h#L207,libheif/api/libheif/heif_entity_groups.cc#L30,crates/heif-capi/src/auxiliary.rs#L136,4,4,已实现,已验证,核对 altr 与未注册分组共存、类型和成员过滤、空结果与成员数量预算。
 P13.8,entity_groups,heif_entity_groups_release,libheif/api/libheif/heif_entity_groups.h#L214,libheif/api/libheif/heif_entity_groups.cc#L93,crates/heif-capi/src/auxiliary.rs#L152,4,4,已实现,已验证,释放类型及成员过滤后的数组，覆盖零匹配时的非空返回值。
-P13.7,image,heif_image_get_width,libheif/api/libheif/heif_image.h#L164,libheif/api/libheif/heif_image.cc#L57,crates/heif-capi/src/image.rs#L473,9,9,已实现,已验证,核对奇数宽度、色度子采样、裁剪、缩放、扩展和交错解码后的通道宽度。
-P13.7,image,heif_image_get_height,libheif/api/libheif/heif_image.h#L174,libheif/api/libheif/heif_image.cc#L63,crates/heif-capi/src/image.rs#L476,9,9,已实现,已验证,核对奇数高度、色度子采样、裁剪、缩放、扩展和交错解码后的通道高度。
+P13.7,image,heif_image_get_width,libheif/api/libheif/heif_image.h#L164,libheif/api/libheif/heif_image.cc#L57,crates/heif-capi/src/image.rs#L476,9,9,已实现,已验证,核对奇数宽度、色度子采样、裁剪、缩放、扩展和交错解码后的通道宽度。
+P13.7,image,heif_image_get_height,libheif/api/libheif/heif_image.h#L174,libheif/api/libheif/heif_image.cc#L63,crates/heif-capi/src/image.rs#L479,9,9,已实现,已验证,核对奇数高度、色度子采样、裁剪、缩放、扩展和交错解码后的通道高度。
 P13.7,image,heif_image_crop,libheif/api/libheif/heif_image.h#L222,libheif/api/libheif/heif_image.cc#L81,crates/heif-capi/src/image/area.rs#L292,1,1,已实现,已验证,对 8、10、12 位 4:2:0 加 Alpha 的四个平面执行非对称裁剪，比较可见行和警告。
 P13.7,image,heif_image_extract_area,libheif/api/libheif/heif_image.h#L226,libheif/api/libheif/heif_image.cc#L111,crates/heif-capi/src/image/area.rs#L325,1,1,已实现,已验证,提取 33×25 子区域，释放源图后验证四平面数据和像素宽高比。
-P13.7,image,heif_image_get_bits_per_pixel,libheif/api/libheif/heif_image.h#L238,libheif/api/libheif/heif_image.cc#L130,crates/heif-capi/src/image.rs#L481,9,9,已实现,已验证,比较 8 位、宽字和交错 RGBA 平面的存储位数。
-P13.7,image,heif_image_get_bits_per_pixel_range,libheif/api/libheif/heif_image.h#L247,libheif/api/libheif/heif_image.cc#L139,crates/heif-capi/src/image.rs#L486,9,9,已实现,已验证,核对有效位深 8、10、12 与容器位宽的区别。
-P13.7,image,heif_image_has_channel,libheif/api/libheif/heif_image.h#L250,libheif/api/libheif/heif_image.cc#L148,crates/heif-capi/src/image.rs#L449,9,9,已实现,已验证,逐一查询裁剪、提取、缩放和扩展输出上的有效通道。
-P13.7,image,heif_image_get_plane_readonly,libheif/api/libheif/heif_image.h#L258,libheif/api/libheif/heif_image.cc#L154,crates/heif-capi/src/image.rs#L492,9,9,已实现,已验证,检查旧接口行距足以覆盖每行像素，验证与 size_t 接口返回同一地址。
-P13.7,image,heif_image_get_plane_readonly2,libheif/api/libheif/heif_image.h#L280,libheif/api/libheif/heif_image.cc#L206,crates/heif-capi/src/image.rs#L512,9,9,已实现,已验证,对照两种行距接口和逐行摘要，验证追加其他平面后首地址仍有效。
+P13.7,image,heif_image_get_bits_per_pixel,libheif/api/libheif/heif_image.h#L238,libheif/api/libheif/heif_image.cc#L130,crates/heif-capi/src/image.rs#L484,9,9,已实现,已验证,比较 8 位、宽字和交错 RGBA 平面的存储位数。
+P13.7,image,heif_image_get_bits_per_pixel_range,libheif/api/libheif/heif_image.h#L247,libheif/api/libheif/heif_image.cc#L139,crates/heif-capi/src/image.rs#L489,9,9,已实现,已验证,核对有效位深 8、10、12 与容器位宽的区别。
+P13.7,image,heif_image_has_channel,libheif/api/libheif/heif_image.h#L250,libheif/api/libheif/heif_image.cc#L148,crates/heif-capi/src/image.rs#L452,9,9,已实现,已验证,逐一查询裁剪、提取、缩放和扩展输出上的有效通道。
+P13.7,image,heif_image_get_plane_readonly,libheif/api/libheif/heif_image.h#L258,libheif/api/libheif/heif_image.cc#L154,crates/heif-capi/src/image.rs#L495,9,9,已实现,已验证,检查旧接口行距足以覆盖每行像素，验证与 size_t 接口返回同一地址。
+P13.7,image,heif_image_get_plane_readonly2,libheif/api/libheif/heif_image.h#L280,libheif/api/libheif/heif_image.cc#L206,crates/heif-capi/src/image.rs#L515,9,9,已实现,已验证,对照两种行距接口和逐行摘要，验证追加其他平面后首地址仍有效。
 P13.7,image,heif_image_scale_image,libheif/api/libheif/heif_image.h#L295,libheif/api/libheif/heif_image.cc#L240,crates/heif-capi/src/image/scale.rs#L102,1,1,已实现,已验证,把奇数尺寸 4:2:0 与 Alpha 同步缩到 31×27，释放源图后比较各平面。
 P13.7,image,heif_image_extend_to_size_fill_with_zero,libheif/api/libheif/heif_image.h#L307,libheif/api/libheif/heif_image.cc#L266,crates/heif-capi/src/image/writable.rs#L386,1,1,已实现,已验证,将 33×25 的提取图扩展到 42×30，比较保留区域和新增区域的完整摘要。
 P13.7,image,heif_image_get_decoding_warnings,libheif/api/libheif/heif_image.h#L317,libheif/api/libheif/heif_image.cc#L278,crates/heif-capi/src/warnings.rs#L145,9,9,已实现,已验证,核对从第二条起取一条、越过末尾、仅查数量及裁剪后的警告。

@@ -9,6 +9,7 @@ static int dump(const avifImage *image) {
     printf("%u,%u,%d,%d\n", image->width, image->height, !!image->alphaPlane, image->alphaPremultiplied);
     for (int c = AVIF_CHAN_Y; c <= AVIF_CHAN_A; ++c) {
         const uint8_t *plane = avifImagePlane(image, c);
+        if (c == AVIF_CHAN_A && !image->alphaPlane) continue;
         if (!plane) return 1;
         uint32_t width = avifImagePlaneWidth(image, c);
         uint32_t height = avifImagePlaneHeight(image, c);

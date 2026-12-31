@@ -348,6 +348,9 @@ pub(crate) unsafe extern "C" fn heif_decode_image(
         if h.info.invalid_derivation {
             return Err(Failure::Invalid.into());
         }
+        if h.info.irregular_grid {
+            return Err(Failure::GridComponents.into());
+        }
         if !h.info.unci {
             h.require_decoder()?;
         }

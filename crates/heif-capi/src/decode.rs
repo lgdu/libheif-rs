@@ -38,6 +38,7 @@ pub(super) struct Info {
     avif_matrix: bool,
     mixed_grid: bool,
     pub tile_alpha: bool,
+    pub irregular_grid: bool,
     pub invalid_derivation: bool,
 }
 
@@ -76,6 +77,7 @@ impl Info {
             avif_matrix: false,
             mixed_grid: false,
             tile_alpha: false,
+            irregular_grid: false,
             invalid_derivation: false,
         }
     }
@@ -403,6 +405,7 @@ pub(super) fn describe(index: &ImageIndex<'_>, id: u32) -> Result<Info, Failure>
     let mut profile = None;
     let mut identity = false;
     let mut mixed_grid = false;
+    let mut irregular_grid = false;
     let (stored, display, format, alpha) = match &kind {
         b"tili" => {
             let layout = index.tiled_layout(id)?;
@@ -450,7 +453,20 @@ pub(super) fn describe(index: &ImageIndex<'_>, id: u32) -> Result<Info, Failure>
             // Probe the container before applying the codec's stricter
             // checks. Mixed layouts are reported by decode, not by open.
             let grid = if primary {
-                index.grid()?
+                let grid = index.primary_grid_directory()?;
+                if let Err(e) = grid.tile_dimensions() {
+                    let kind = grid.tiles.first().ok_or(Failure::Invalid)?.kind;
+                    if !matches!(e, ItemError::Invalid("inconsistent grid tiles"))
+                        || grid.tiles.iter().any(|t| t.kind != kind)
+                    {
+                        return Err(e.into());
+                    }
+                    // Short edge items from the upstream batch writer still
+                    // have useful dimensions, references and readable tiles.
+                    // Keep full-image and tile error stages distinct.
+                    irregular_grid = true;
+                }
+                grid
             } else {
                 index.selected_grid(id)?
             };
@@ -523,6 +539,7 @@ pub(super) fn describe(index: &ImageIndex<'_>, id: u32) -> Result<Info, Failure>
         avif_matrix,
         mixed_grid,
         tile_alpha: &kind == b"grid" && alpha && alpha_id.is_none(),
+        irregular_grid,
         invalid_derivation: false,
         preferred,
         overlay,

@@ -52,6 +52,8 @@ static heif_image* tile(int w, int h, int slot, int depth, int mask, bool padded
 
 static void write_grid(heif_context* ctx, const char* name, std::string mode,
                        int w, int h, int bits, int mask, int orientation, bool sub) {
+    const bool branded = mode.compare(0, 8, "branded-") == 0;
+    if (branded) mode.erase(0, 8);
     auto codec = std::string(name).find(".avif") == std::string::npos ?
         heif_compression_HEVC : heif_compression_AV1;
     heif_encoder* enc = nullptr;
@@ -84,6 +86,11 @@ static void write_grid(heif_context* ctx, const char* name, std::string mode,
             OK(heif_context_add_image_tile(ctx, handle, i%2, i/2, tiles[i], enc));
     }
     REQUIRE(heif_image_get_width(tiles[3], heif_channel_Y) == (mode=="padded" ? 64 : w-64));
+    if (branded) {
+        REQUIRE(codec == heif_compression_AV1);
+        heif_context_set_major_brand(ctx, heif_fourcc('a', 'v', 'i', 'f'));
+        heif_context_add_compatible_brand(ctx, heif_fourcc('a', 'v', 'i', 'f'));
+    }
     OK(heif_context_write_to_file(ctx, name));
     heif_encoding_options_free(options);
     heif_image_handle_release(handle);

@@ -307,6 +307,14 @@ fn positions(order: &[(u32, usize)], id: u32) -> impl Iterator<Item = usize> + '
         .map(|&(_, i)| i)
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum GridRead {
+    Color,
+    Alpha,
+    Uncompressed,
+    Directory,
+}
+
 impl<'a> ImageIndex<'a> {
     /// Check the grid descriptor and reference list without opening any codec.
     #[doc(hidden)]
@@ -376,12 +384,16 @@ impl<'a> ImageIndex<'a> {
     /// Resolve the primary grid and all of its image locations in one pass
     /// over iloc and one pass over ipma. Hidden tile images are valid.
     pub fn grid(&self) -> Result<Grid<'a>> {
+        self.primary_grid(GridRead::Color)
+    }
+
+    fn primary_grid(&self, what: GridRead) -> Result<Grid<'a>> {
         let id = self.primary_id();
         let info = self.item(id).ok_or(Error::Missing("primary item"))?;
         if &info.kind != b"grid" || info.protected || !info.is_top_level() {
             return Err(Error::Unsupported("grid primary"));
         }
-        self.resolve_grid(id)
+        self.read_grid(id, what)
     }
 
     /// A directly addressed, flat Grid. Unlike a derived graph, an alpha
@@ -410,7 +422,7 @@ impl<'a> ImageIndex<'a> {
         if &info.kind != b"grid" || info.protected || !info.is_top_level() {
             return Err(Error::Unsupported("grid primary"));
         }
-        self.read_grid(id, false, true)
+        self.read_grid(id, GridRead::Uncompressed)
     }
 
     // The caller checks the selected role: a visible primary, or a typed
@@ -424,10 +436,27 @@ impl<'a> ImageIndex<'a> {
     // extent budget and canvas descriptor for both planes. All tiles must
     // agree on whether colour is premultiplied in the normal Rust API.
     pub(super) fn grid_plane(&self, id: u32, tile_alpha: bool) -> Result<Grid<'a>> {
-        self.read_grid(id, tile_alpha, false)
+        self.read_grid(
+            id,
+            if tile_alpha {
+                GridRead::Alpha
+            } else {
+                GridRead::Color
+            },
+        )
     }
 
-    fn read_grid(&self, id: u32, tile_alpha: bool, uncompressed: bool) -> Result<Grid<'a>> {
+    /// Directory-only lookup for the C handle. A valid grid descriptor
+    /// may name a short edge tile. Do not pass this to a decoder without
+    /// checking Grid::tile_dimensions, even when the canvas looks aligned.
+    #[doc(hidden)]
+    pub fn primary_grid_directory(&self) -> Result<Grid<'a>> {
+        self.primary_grid(GridRead::Directory)
+    }
+
+    fn read_grid(&self, id: u32, what: GridRead) -> Result<Grid<'a>> {
+        let tile_alpha = what == GridRead::Alpha;
+        let uncompressed = what == GridRead::Uncompressed;
         let mut tiles = Vec::new();
         let mut primary = PrimaryItem::empty(id, *b"grid");
         let mut has_auxiliary = false;
@@ -651,7 +680,7 @@ impl<'a> ImageIndex<'a> {
         };
         // The uncompressed reader checks coverage itself: libheif permits
         // additional rows or columns entirely outside an unci canvas.
-        if !uncompressed {
+        if matches!(what, GridRead::Color | GridRead::Alpha) {
             grid.tile_dimensions()?;
         }
         grid.display_dimensions()?;
