@@ -147,7 +147,20 @@ fn bad_target_or_ambiguous_primaries_never_imply_srgb() {
             assert_eq!(result.headroom, 2.);
         }
     }
-    for id in [0, 2, 11, 22] {
+    file[at] = 11;
+    let cinema = ImageIndex::parse(&file).unwrap().grid().unwrap();
+    let p = heif_heic::RgbPrimaries::from_grid(&cinema).unwrap();
+    assert_eq!(p, heif_heic::RgbPrimaries::DCI_P3);
+    assert!(HdrPrimaries::from_grid(&cinema).is_err());
+    let red = p.convert_linear(HdrPrimaries::DisplayP3.into(), [1., 0., 0.]);
+    assert!((red[0] - 0.94464538).abs() < 1e-8 && red[1] < 0.);
+    assert_eq!(
+        render(&file, options(1., HdrPrimaries::DisplayP3))
+            .unwrap()
+            .headroom,
+        2.
+    );
+    for id in [0, 2, 10, 22] {
         file[at] = id;
         assert!(render(&file, options(1., HdrPrimaries::DisplayP3)).is_err());
     }

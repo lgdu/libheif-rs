@@ -869,7 +869,21 @@ fn check_reverse_pq(unit_gamma: bool) {
         file[base + 7] = 16; // PQ
         file
     };
-    for missing in [None, Some(2), Some(11)] {
+    let cinema = build(Some(11));
+    let alt = ImageIndex::parse(&cinema)
+        .unwrap()
+        .iso_gain_map()
+        .unwrap()
+        .unwrap();
+    assert!(HdrPrimaries::from_tmap(&alt).is_err());
+    assert_eq!(
+        heif_heic::RgbPrimaries::from_tmap(&alt).unwrap(),
+        heif_heic::RgbPrimaries::DCI_P3
+    );
+    let rendered = decode_iso_hdr(&cinema).unwrap();
+    let p3 = decode_iso_hdr(&build(Some(12))).unwrap();
+    assert!(rendered.rgb16_le != p3.rgb16_le);
+    for missing in [None, Some(2), Some(10)] {
         let file = build(missing);
         assert!(decode_iso_gain_map_rgb(&file).is_ok());
         assert!(decode_iso_hdr(&file).is_err());
