@@ -3,7 +3,11 @@ use heif_pixels::{
     ChromaDownsampling, ChromaUpsampling, ColorLayout::*, ColorState, SequenceColorOptions,
 };
 use std::fs;
-fn main() {
+
+#[test]
+#[ignore = "run through benchmarks/c-api/p201_color.py with libheif 1.23.7"]
+fn compare_order() {
+    let root = std::path::PathBuf::from(std::env::var_os("P201_DIR").unwrap());
     let options = SequenceColorOptions {
         version: 1,
         downsampling: ChromaDownsampling::Average,
@@ -33,14 +37,14 @@ fn main() {
                     ..full
                 };
                 let key = format!("{w}-{bits}-{mode}");
-                let input = fs::read(format!("{key}-input")).unwrap();
+                let input = fs::read(root.join(format!("{key}-input"))).unwrap();
                 let mid = src.convert_libheif(w, h, &input, full, options).unwrap();
-                fs::write(format!("{key}-444.rsraw"), &mid).unwrap();
+                fs::write(root.join(format!("{key}-444.rsraw")), &mid).unwrap();
                 if !transition {
                     let direct = src.convert_libheif(w, h, &input, half, options).unwrap();
                     let staged = full.convert_libheif(w, h, &mid, half, options).unwrap();
-                    fs::write(format!("{key}-direct.rsraw"), direct).unwrap();
-                    fs::write(format!("{key}-staged.rsraw"), staged).unwrap();
+                    fs::write(root.join(format!("{key}-direct.rsraw")), direct).unwrap();
+                    fs::write(root.join(format!("{key}-staged.rsraw")), staged).unwrap();
                 }
             }
         }

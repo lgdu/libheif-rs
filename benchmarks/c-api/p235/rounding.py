@@ -3,7 +3,6 @@
 
 from array import array
 import csv
-import os
 from pathlib import Path
 import platform
 import subprocess
@@ -184,26 +183,25 @@ def verify(work, native, sharp):
 
 
 def compare(root, exe, env, rust, work, native, sharp):
-    target = Path(os.environ.get("CARGO_TARGET_DIR", root / "target")).resolve() / "debug"
     subprocess.run(
         [exe, "P23 rounding order", "--rng-seed", "135", "-r", "compact"], cwd=work, env=env, check=True
     )
-    subprocess.run(["cargo", "build", "--locked", "-p", "heif-pixels"], cwd=root, env=rust, check=True)
     subprocess.run(
         [
-            "rustc",
-            "--edition=2024",
-            Path(__file__).with_suffix(".rs"),
-            "-L",
-            f"dependency={target / 'deps'}",
-            "--extern",
-            f"heif_pixels={target / 'libheif_pixels.rlib'}",
-            "-o",
-            work / "rounding",
+            "cargo",
+            "test",
+            "--locked",
+            "-p",
+            "heif-pixels",
+            "--test",
+            "color_state",
+            "--",
+            "--ignored",
+            "--exact",
+            "rounding::compare_order",
         ],
         cwd=root,
-        env=rust,
+        env=dict(rust, P201_DIR=str(work)),
         check=True,
     )
-    subprocess.run([work / "rounding"], env=rust, cwd=work, check=True)
     verify(work, native, sharp)

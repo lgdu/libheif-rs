@@ -8,6 +8,8 @@ use std::io::{BufWriter, Write};
 
 #[path = "color_state/edges.rs"]
 mod edges;
+#[path = "color_state/rounding.rs"]
+mod rounding;
 
 fn states() -> Vec<ColorState> {
     states_at(&[8, 12])
