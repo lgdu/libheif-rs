@@ -7,6 +7,7 @@ provider=${2:?absolute provider path}
 discovery=${3:?0 or 1}
 root=${4:?work directory}
 mkdir -p "$root"
+bash benchmarks/c-api/p235/reload.sh "$include" "$provider" "$discovery" "$root" rust
 work=$(mktemp -d "$root/p203.XXXXXXXX")
 work=$(cd "$work" && pwd)
 dir=$(dirname "$provider")

@@ -21,13 +21,15 @@ case "$(uname -s)" in
     Darwin|MSYS*|MINGW*)
         cmake -S "$source_tree" -B "$work/build" -G Ninja \
             -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_FLAGS=-ffp-contract=off \
-            -DBUILD_SHARED_LIBS=ON -DENABLE_PLUGIN_LOADING=OFF -DBUILD_TESTING=OFF \
+            -DBUILD_SHARED_LIBS=ON -DENABLE_PLUGIN_LOADING=ON -DBUILD_TESTING=OFF \
             -DBUILD_DOCUMENTATION=OFF -DWITH_EXAMPLES=OFF -DWITH_GDK_PIXBUF=OFF \
             -DWITH_LIBSHARPYUV=OFF -DWITH_LIBDE265=ON -DWITH_LIBDE265_PLUGIN=OFF \
             -DWITH_DAV1D=ON -DWITH_DAV1D_PLUGIN=OFF -DWITH_X265=OFF \
             -DWITH_AOM_ENCODER=OFF -DWITH_AOM_DECODER=OFF -DWITH_JPEG_DECODER=OFF \
             -DWITH_RAV1E=OFF -DWITH_SvtEnc=OFF -DWITH_OpenH264_DECODER=OFF
         cmake --build "$work/build" --target heif --parallel 3
+        mkdir "$work/empty"
+        export LIBHEIF_PLUGIN_PATH="$work/empty"
         link=()
         if [[ $(uname -s) == Darwin ]]; then
             name=libheif.1.dylib
@@ -75,3 +77,6 @@ done
 python3 "$src/p222_native.py" "$work" "$report"
 python3 "$src/p235/owners.py"
 python3 "$src/p235/private.py"
+if [[ $(uname -s) != Linux ]]; then
+    bash "$src/p235/reload.sh" "$headers" "$ref" 1 "$P235_REPORT" upstream
+fi

@@ -85,11 +85,13 @@ case "$1" in
     fi
     LIBHEIF_EXTRA="$extra" bash benchmarks/c-api/plugins.sh
     LIBHEIF_EXTRA="$extra" bash benchmarks/c-api/discovery.sh
-    mkdir -p "$work/p219" "$work/registries"
+    mkdir -p "$work/p219" "$work/registries" "$work/p23"
+    bash benchmarks/c-api/p235/reload.sh "$prefix/include" "$extra" 1 "$work/p23" upstream
     for discovery in 0 1; do
       provider=$rust
       if [[ $discovery == 1 ]]; then provider=$work/discovery/libheif.so.1; fi
       bash benchmarks/c-api/p203_plugins.sh "$prefix/include" "$provider" "$discovery" "$work/registries"
+      cp "$work/registries/p235-reload-rust-$discovery.csv" "$work/p23/"
     done
     {
       echo 'discovery,rounds,workers,init,cleanup,sessions'
