@@ -89,3 +89,16 @@ LD_LIBRARY_PATH="$ref/de265-install/lib:$ref/checkout/target/libheif-bench/insta
   python3 check-reference.py "${photos[@]}"
 python3 highlights.py --pixels full-1/pixels.csv "${photos[@]}" > highlights.csv
 ```
+
+### 旋转、镜像与较早的 Apple 增益图
+
+`orientation.py` 针对半宽半高增益图，使用 NumPy、Pillow 和上面构建的两个工作进程。输入限定为方向 3、5 或 8，底图和增益图具有同样的属性顺序。只把按方向和 XMP 版本汇总的结果写入 CSV。参考程序的 `orientation` 输出含原图元数据和像素，脚本在本地管道内消费。
+
+```bash
+python3 orientation.py --reference bin/reference --rust bin/rust \
+  --libheif "$ref/checkout/target/libheif-bench/install/lib" \
+  --de265 "$ref/de265-install/lib" --sdk sdk/lib \
+  "${rotated_photos[@]}" > p233-orientation.csv
+```
+
+先用原版分别打开与关闭方向变换，再按每一层的 HEIF 属性独立旋转和翻转。Exif 方向只用于核对。XMP 版本 65536 通过主图 Exif 中 Apple MakerNote 的 33 和 48 两个字段按 [Apple 公式](https://developer.apple.com/documentation/appkit/applying-apple-hdr-effect-to-your-photos)计算余量，版本 131072 使用增益图自己的 XMP。按像素中心用双精度重建线性 RGB16，允许每通道至多 1 个码值的差异。单线程和四线程的整张输出必须相同。

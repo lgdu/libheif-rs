@@ -21,7 +21,7 @@ pub struct AppleGainMap<'a> {
     /// Number of rotations and mirrors before the clean aperture, or zero
     /// when the auxiliary has no aperture.
     pub crop_index: usize,
-    /// Linear HDR headroom from this auxiliary's XMP packet, when present.
+    /// Linear HDR headroom from XMP v2 or the primary's Apple MakerNote for v1.
     pub headroom: Option<f32>,
 }
 
@@ -30,7 +30,7 @@ pub struct AppleGainMap<'a> {
 pub struct DerivedAppleGainMap<'a> {
     /// The root holds the auxiliary's own transforms and displayed size.
     pub image: DerivedImage<'a>,
-    /// Linear HDR headroom from XMP attached to the root, when present.
+    /// Linear HDR headroom from the root's XMP v2 or Apple MakerNote for v1.
     pub headroom: Option<f32>,
 }
 
@@ -72,7 +72,8 @@ impl<'a> ImageIndex<'a> {
     /// Resolve the unique Apple HDR gain map attached to the primary image.
     /// Neither an unrelated XMP packet nor a bare ISO tmap item is an Apple map.
     /// Accepts uncompressed Apple camera XMP up to 64 KiB, with a finite
-    /// headroom of 1–128. Unsupported layouts and ambiguous maps are errors.
+    /// headroom of 1–128. XMP v1 permits one linked primary Exif up to 1 MiB
+    /// for MakerNote calibration. Unsupported layouts and ambiguous maps are errors.
     /// Use [Self::derived_apple_gain_map] for identities and nested grids.
     pub fn apple_gain_map(&self) -> Result<Option<AppleGainMap<'a>>> {
         let Some(id) = self.apple_gain_id()? else {
@@ -156,7 +157,10 @@ impl<'a> ImageIndex<'a> {
         })?;
         let Some(key) = xmp else { return Ok(None) };
         let data = item_data(self.file, self.meta, key, MAX_XMP)?;
-        parse_headroom(&data)
+        match parse_headroom(&data)? {
+            Headroom::Direct(value) => Ok(value),
+            Headroom::Legacy => self.apple_maker_headroom(),
+        }
     }
 }
 
@@ -168,7 +172,12 @@ const BAD_XMP: Error = Error::Invalid("gain map XMP");
 const VERSION: &str = "HDRGainMap:HDRGainMapVersion";
 const HEADROOM: &str = "HDRGainMap:HDRGainMapHeadroom";
 
-fn parse_headroom(data: &[u8]) -> Result<Option<f32>> {
+enum Headroom {
+    Direct(Option<f32>),
+    Legacy,
+}
+
+fn parse_headroom(data: &[u8]) -> Result<Headroom> {
     let mut s = std::str::from_utf8(data).map_err(|_| BAD_XMP)?;
     let mut version = None;
     let mut headroom = None;
@@ -276,8 +285,9 @@ fn parse_headroom(data: &[u8]) -> Result<Option<f32>> {
     if tail.trim() != "</x:xmpmeta>" {
         return Err(BAD_XMP);
     }
-    if version != Some(131072) {
-        return Err(Error::Unsupported("Apple gain map version"));
+    match version {
+        Some(131072) => Ok(Headroom::Direct(headroom)),
+        Some(65536) if headroom.is_none() => Ok(Headroom::Legacy),
+        _ => Err(Error::Unsupported("Apple gain map version")),
     }
-    Ok(headroom)
 }

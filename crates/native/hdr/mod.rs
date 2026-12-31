@@ -206,7 +206,8 @@ fn gain_pixels<const N: usize>(
 /// Apply the Apple gain map at full file headroom, in the base primaries.
 /// Supports an opaque HEVC base, grid or identity with 8-bit sRGB transfer (including
 /// Display P3) and a half-width, half-height Apple Y8 auxiliary with
-/// explicit XMP headroom. ISO-only maps are not interpreted as Apple maps.
+/// XMP v2 headroom or XMP v1 and Apple MakerNote tags 33 and 48.
+/// ISO-only maps are not interpreted as Apple maps.
 #[cfg(not(heif_av1))]
 pub fn decode_hdr(data: &[u8]) -> Result<HdrImage> {
     decode_hdr_with_threads(data, 1)

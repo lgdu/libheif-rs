@@ -7,6 +7,7 @@ pub(crate) mod annotations;
 mod derived;
 mod diagnostics;
 mod embedded;
+mod exif;
 mod gain;
 mod grid;
 mod hdr;

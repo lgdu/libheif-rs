@@ -3,6 +3,7 @@
 // image and its XMP. The application supplies the Apple map compositor.
 #include <libheif/heif.h>
 #include <libheif/heif_metadata.h>
+#include <libheif/heif_properties.h>
 #include <algorithm>
 #include <array>
 #include <charconv>
@@ -118,11 +119,11 @@ struct Plane {
     const uint8_t* row(int y) const { return bytes + stride * y; }
 };
 
-Plane decode(heif_image_handle* handle, bool map) {
+Plane decode(heif_image_handle* handle, bool map, bool stored = false) {
     auto opts = own(heif_decoding_options_alloc(), heif_decoding_options_free);
     opts->decoder_id = "libde265";
     opts->num_codec_threads = 1;
-    opts->ignore_transformations = 0;
+    opts->ignore_transformations = stored;
     opts->strict_decoding = 1;
     if (map) opts->output_image_nclx_profile_passthrough = 1;
     heif_image* decoded = nullptr;
@@ -210,6 +211,59 @@ void emit(const void* data, size_t bytes) {
     if (std::fwrite(data, 1, bytes, stdout) != bytes) throw Error("output failed");
 }
 
+// Local rotation oracle. Metadata and pixels go into a pipe consumed by
+// orientation.py. They must never be included in published reports.
+#ifndef HEIF_HEIC_METER
+void packet(heif_image_handle* h, const char* type) {
+    int n = heif_image_handle_get_number_of_metadata_blocks(h, type);
+    if (n < 1 || n > 32) throw Error("unexpected metadata count");
+    std::vector<heif_item_id> ids(n);
+    if (heif_image_handle_get_list_of_metadata_block_IDs(h, type, ids.data(), n) != n)
+        throw Error("inconsistent metadata list");
+    bool found = false;
+    for (auto id : ids) {
+        if (!std::strcmp(type, "mime")) {
+            auto content = heif_image_handle_get_metadata_content_type(h, id);
+            if (!content || std::strcmp(content, "application/rdf+xml")) continue;
+        }
+        auto size = heif_image_handle_get_metadata_size(h, id);
+        if (found || !size || size > 1024 * 1024) throw Error("ambiguous or large packet");
+        std::vector<uint8_t> data(size);
+        check(heif_image_handle_get_metadata(h, id, data.data()));
+        std::printf("%zu\n", size);
+        emit(data.data(), data.size());
+        found = true;
+    }
+    if (!found) throw Error("missing metadata");
+}
+
+void planes(heif_context* ctx, heif_image_handle* h, bool gain) {
+    auto id = heif_image_handle_get_item_id(h);
+    auto n = heif_item_get_transformation_properties(ctx, id, nullptr, 0);
+    if (n < 0 || n > 32) throw Error("unexpected transform count");
+    std::vector<heif_property_id> ids(n);
+    if (n && heif_item_get_transformation_properties(ctx, id, ids.data(), n) != n)
+        throw Error("inconsistent transformation list");
+    for (auto p : ids) {
+        switch (heif_item_get_property_type(ctx, id, p)) {
+        case heif_item_property_type_transform_mirror:
+            std::printf("m%d ", int(heif_item_get_property_transform_mirror(ctx, id, p)));
+            break;
+        case heif_item_property_type_transform_rotation:
+            std::printf("r%d ", heif_item_get_property_transform_rotation_ccw(ctx, id, p));
+            break;
+        default: throw Error("unexpected crop");
+        }
+    }
+    std::putchar('\n');
+    for (auto stored : {true, false}) {
+        auto image = decode(h, gain, stored);
+        std::printf("%d %d\n", image.w, image.h);
+        for (int y=0; y<image.h; ++y) emit(image.row(y), size_t(image.w) * (gain ? 1 : 3));
+    }
+}
+#endif
+
 void run(int workers, std::string_view mode) {
     auto input = input_file();
 #ifdef HEIF_HEIC_METER
@@ -245,6 +299,13 @@ void run(int workers, std::string_view mode) {
         for (int y = 0; y < rgb.h; ++y) emit(rgb.row(y), 3 * rgb.w);
     } else if (mode != "time") throw Error("expected hdr|time for layer checks");
 #else
+    if (mode == "orientation") {
+        packet(raw, "Exif");
+        packet(aux.get(), "mime");
+        planes(context.get(), raw, false);
+        planes(context.get(), aux.get(), true);
+        return;
+    }
     float range = headroom(aux.get());
     if (mode == "map") {
         auto map = decode(aux.get(), true);
@@ -270,10 +331,10 @@ void run(int workers, std::string_view mode) {
 int main(int argc, char** argv) try {
     const uint16_t test = 1;
     if (*reinterpret_cast<const uint8_t*>(&test) != 1) throw Error("little endian required");
-    if (argc != 3) throw Error("expected 1|4 time|rgb|map|hdr");
+    if (argc != 3) throw Error("expected 1|4 time|rgb|map|hdr|orientation");
     std::string_view n(argv[1]), mode(argv[2]);
     if ((n != "1" && n != "4") ||
-        (mode != "time" && mode != "hdr" && mode != "map" && mode != "rgb"))
+        (mode != "time" && mode != "hdr" && mode != "map" && mode != "rgb" && mode != "orientation"))
         throw Error("invalid argument");
     check(heif_init(nullptr));
     run(n == "1" ? 1 : 4, mode);

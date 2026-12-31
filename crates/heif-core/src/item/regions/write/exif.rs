@@ -2,7 +2,7 @@
 //! Edit only IFD0's inline Orientation value. A MakerNote may contain
 //! offsets relative to the original TIFF, so rebuilding an IFD is unsafe.
 use super::{Addition, Error, ImageIndex, MAX_ITEM_BYTES, RegionWriter, Result};
-use std::borrow::Cow;
+use crate::item::exif::Tiff;
 
 struct Entry {
     offset: usize,
@@ -11,73 +11,26 @@ struct Entry {
 }
 
 fn orientation(packet: &[u8]) -> Result<Option<Entry>> {
-    let header = packet.first_chunk::<4>().ok_or(Error::Truncated)?;
-    // The four-byte HEIF offset is big endian and relative to its end.
-    let after = &packet[4..];
-    let tiff = after
-        .get(u32::from_be_bytes(*header) as usize..)
-        .ok_or(Error::Truncated)?;
-    let head = tiff.first_chunk::<8>().ok_or(Error::Truncated)?;
-    let little = match &head[..4] {
-        b"II*\0" => true,
-        b"MM\0*" => false,
-        _ => return Err(Error::Invalid("Exif TIFF header")),
+    let (tiff, start) = Tiff::parse(packet)?;
+    let Some(field) = tiff.find(start, 0x112)? else {
+        return Ok(None);
     };
-    let short = |v| {
-        if little {
-            u16::from_le_bytes(v)
-        } else {
-            u16::from_be_bytes(v)
-        }
+    let value = if tiff.little {
+        field.value as u16
+    } else {
+        (field.value >> 16) as u16
     };
-    let long = |v| {
-        if little {
-            u32::from_le_bytes(v)
-        } else {
-            u32::from_be_bytes(v)
-        }
-    };
-    let start = long(head[4..].try_into().unwrap()) as usize;
-    if start < 8 {
-        return Err(Error::Invalid("Exif IFD0 offset"));
+    if field.kind != 3 || field.count != 1 || !(1..=8).contains(&value) {
+        return Err(Error::Invalid("Exif orientation entry"));
     }
-    let ifd = tiff.get(start..).ok_or(Error::Truncated)?;
-    let count = usize::from(short(*ifd.first_chunk().ok_or(Error::Truncated)?));
-    let end = 2 + 12 * count;
-    if ifd.len() < end + 4 {
-        return Err(Error::Truncated);
-    }
-    let mut found = None;
-    for (index, e) in ifd[2..end].chunks_exact(12).enumerate() {
-        if short([e[0], e[1]]) != 0x112 {
-            continue;
-        }
-        let value = short([e[8], e[9]]);
-        if found.is_some()
-            || short([e[2], e[3]]) != 3
-            || long(e[4..8].try_into().unwrap()) != 1
-            || !(1..=8).contains(&value)
-        {
-            return Err(Error::Invalid("Exif orientation entry"));
-        }
-        found = Some(Entry {
-            offset: packet.len() - ifd.len() + 2 + index * 12 + 8,
-            little,
-            value: value as u8,
-        });
-    }
-    Ok(found)
+    Ok(Some(Entry {
+        offset: packet.len() - tiff.bytes.len() + field.offset,
+        little: tiff.little,
+        value: value as u8,
+    }))
 }
 
 impl<'a> ImageIndex<'a> {
-    fn exif_packet(&self, id: u32, limit: usize) -> Result<Cow<'a, [u8]>> {
-        let item = self.item(id).ok_or(Error::Missing("Exif item"))?;
-        if item.kind != *b"Exif" || item.protected {
-            return Err(Error::Unsupported("Exif item type or protection"));
-        }
-        self.raw_item_data(id, limit)
-    }
-
     /// Read the TIFF Orientation tag on a specific Exif item. HEIF display
     /// transforms are independent and must not be applied a second time.
     pub fn exif_orientation(&self, id: u32) -> Result<Option<u8>> {
