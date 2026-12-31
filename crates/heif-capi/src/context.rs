@@ -18,6 +18,11 @@ use std::sync::{
 
 enum Input {
     Owned(Vec<u8>),
+    // Keep a minimized original intact when no edits were requested.
+    Expanded {
+        original: Box<Input>,
+        expanded: Vec<u8>,
+    },
     // Keep the original Vec allocation, even if a track survives its context.
     // Converting a Vec directly to Arc<[u8]> would copy the whole movie.
     Movie(Arc<Vec<u8>>),
@@ -36,6 +41,7 @@ impl Input {
     fn bytes(&self) -> &[u8] {
         match self {
             Self::Owned(v) => v,
+            Self::Expanded { expanded, .. } => expanded,
             Self::Movie(v) => v,
             Self::Stream(s) => s.metadata(),
             // SAFETY: construction checks null and length; see the no-copy contract.
@@ -233,13 +239,20 @@ impl Context {
 
     pub(super) fn imported_still(&self) -> bool {
         self.pending.is_none()
-            && self.doc.as_ref().is_some_and(|doc| {
-                !doc.writing
-                    && !matches!(doc.input, Input::Stream(_))
-                    && !heif_core::Boxes::new(doc.input.bytes())
-                        .flatten()
-                        .any(|b| &b.kind == b"moov")
-            })
+            && self
+                .doc
+                .as_ref()
+                .is_some_and(|doc| !doc.writing && doc.primary.id != 0)
+    }
+
+    // An edit must not promote the reader's partial header to a file. Once
+    // materialized, subsequent reads and updates use an immutable snapshot.
+    pub(super) fn prepare_import(&mut self) -> Result<(), Error> {
+        if let Some(Input::Stream(stream)) = self.doc.as_ref().map(|d| &d.input) {
+            let file = stream.snapshot(self.limits.input_limit())?;
+            self.replace_still(file)?;
+        }
+        Ok(())
     }
 
     // A completed unci still has an owned file, but no packet collection.
@@ -272,6 +285,13 @@ impl Context {
         let next = Arc::get_mut(&mut doc).ok_or(Failure::Invalid)?;
         next.settings = self.settings.clone();
         next.writing = self.authored();
+        if let Some(previous) = &self.doc {
+            let selected = previous.primary_id();
+            if selected != 0 && !next.ids.contains(&selected) {
+                return Err(Failure::NoItem.into());
+            }
+            next.selected.store(selected, Ordering::Relaxed);
+        }
         self.doc = Some(doc);
         Ok(())
     }
@@ -334,9 +354,12 @@ impl Context {
         struct Snapshot(Option<Arc<Document>>, Option<Vec<u8>>);
         impl AsRef<[u8]> for Snapshot {
             fn as_ref(&self) -> &[u8] {
-                self.1
-                    .as_deref()
-                    .unwrap_or_else(|| self.0.as_ref().map_or(&[][..], |d| d.input.bytes()))
+                self.1.as_deref().unwrap_or_else(|| {
+                    self.0.as_ref().map_or(&[][..], |d| match &d.input {
+                        Input::Expanded { original, .. } => original.bytes(),
+                        input => input.bytes(),
+                    })
+                })
             }
         }
         if self.pending.is_some() {
@@ -354,7 +377,42 @@ impl Context {
         }
         let doc = self.doc.as_ref().ok_or(Failure::NoPrimary)?;
         if !doc.writing {
-            return Err(super::UNSUPPORTED);
+            let limit = self.limits.input_limit();
+            let loaded = match &doc.input {
+                Input::Stream(s) => Some(s.snapshot(limit)?),
+                _ => None,
+            };
+            let data = loaded.as_deref().unwrap_or_else(|| doc.input.bytes());
+            if data.len() > limit {
+                return Err(Failure::Limit.into());
+            }
+            if doc.primary.id != 0 {
+                decode::parse_index(data)?
+                    .validate_item_extents(limit)
+                    .map_err(Failure::from)?;
+            }
+            let edits = doc
+                .settings
+                .imported(data, doc.primary.id, doc.primary_id(), limit)?;
+            if let Some(bytes) = edits.as_deref() {
+                if bytes.len() > limit {
+                    return Err(Failure::Limit.into());
+                }
+                self.limits.check_input(bytes)?;
+                if doc.primary.id != 0 {
+                    if bytes.get(8..12) == Some(b"mif3")
+                        && heif_core::Boxes::new(bytes)
+                            .nth(1)
+                            .and_then(Result::ok)
+                            .is_some_and(|b| &b.kind == b"mini")
+                    {
+                        heif_core::mini::MiniImage::parse(bytes).map_err(Failure::from)?;
+                    } else {
+                        decode::inspect(bytes)?;
+                    }
+                }
+            }
+            return Ok(Snapshot(Some(doc.clone()), edits.or(loaded)));
         }
         if doc.authored.is_some() {
             let index = decode::parse_index(doc.input.bytes())?;
@@ -403,7 +461,10 @@ impl Context {
     pub(super) fn select_read_primary(&self, handle: &Handle) -> Result<(), Error> {
         let doc = self.doc.as_ref().ok_or(super::UNSUPPORTED)?;
         // Never accept an ID from a previous read or a different context.
-        if doc.writing || !Arc::ptr_eq(doc, &handle.doc) || !doc.ids.contains(&handle.info.id) {
+        if doc.writing
+            || !Arc::ptr_eq(&doc.settings, &handle.doc.settings)
+            || !doc.ids.contains(&handle.info.id)
+        {
             return Err(super::UNSUPPORTED);
         }
         doc.selected.store(handle.info.id, Ordering::Relaxed);
@@ -508,11 +569,11 @@ impl Context {
                 s.replacen("\nBox: mini", "\n\nBox: mini", 1)
                     .into_boxed_str()
             });
-            Input::Owned(crate::auxiliary::expand(
-                input.bytes(),
-                &self.limits,
-                &mut tables,
-            )?)
+            let expanded = crate::auxiliary::expand(input.bytes(), &self.limits, &mut tables)?;
+            Input::Expanded {
+                original: Box::new(input),
+                expanded,
+            }
         } else {
             input
         };
@@ -812,7 +873,10 @@ unsafe extern "C" fn heif_context_read_from_reader(
                 ctx.limits.snapshot().max_sequence_frames,
             )
         }?;
-        ctx.read(Input::Stream(Arc::new(stream)))
+        ctx.read(match stream {
+            crate::reader::Opened::Sparse(s) => Input::Stream(s),
+            crate::reader::Opened::Complete(bytes) => Input::Owned(bytes),
+        })
     })
 }
 

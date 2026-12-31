@@ -138,7 +138,28 @@ def fingerprint(table):
     return sha256(json.dumps(data, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
 
 
-def reconcile(root, output, pinned=PINNED):
+def revised_pin(name, pin):
+    """Derive only the approved P24 write-back changes from the frozen P23 rows."""
+    changes = {
+        "p235-directory": ("property", "added.bin", "0/0,4/0,0,4/0", "0/0,0/0,5,0/0", 8),
+        "p235-edits": ("brand", "branded.bin", "0/0,4/0", "0/0,0/0", 6),
+    }
+    if name not in changes:
+        return pin
+    op, arg, previous, updated, expected = changes[name]
+    table = canonical(name, read(PINNED.parent / f"{name}.csv"))
+    require(fingerprint(table) == pin["normalized_sha256"], f"{name}: invalid archive")
+    count = 0
+    for row in table.values():
+        if row["operation"] == op and row["arguments"] == arg:
+            require(row["rust"] == row["upstream"] == previous, f"{name}: incorrect baseline")
+            row.update(rust=updated, same="0")
+            count += 1
+    require(count == expected, f"{name}: wrong number of write-back probes")
+    return dict(pin, normalized_sha256=fingerprint(table))
+
+
+def reconcile(root, output, pinned=PINNED, p24=False):
     reference = read(pinned)
     unique(reference, len(PANELS), "panel")
     by_name = {row["panel"]: row for row in reference}
@@ -153,7 +174,10 @@ def reconcile(root, output, pinned=PINNED):
             key = next(k for k in sorted(a.keys() | b.keys()) if a.get(k) != b.get(k))
             raise ValueError(f"{name}: cross-platform difference for {key}")
         signature = dict(panel=name, rows_per_host=str(count), normalized_sha256=fingerprint(a))
-        require(signature == by_name.get(name), f"{name}: changed normalized observations")
+        pin = by_name.get(name)
+        if p24:
+            pin = revised_pin(name, pin)
+        require(signature == pin, f"{name}: changed normalized observations")
         report.append(
             dict(
                 **signature,
@@ -174,5 +198,6 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("root", type=Path)
     parser.add_argument("--output", required=True, type=Path)
+    parser.add_argument("--p24", action="store_true", help="compare against the imported writer contract")
     args = parser.parse_args()
-    reconcile(args.root, args.output)
+    reconcile(args.root, args.output, p24=args.p24)

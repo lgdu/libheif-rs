@@ -560,3 +560,65 @@ fn metadata_blocks_keep_loaded_pictures_and_text_references() {
         }
     }
 }
+
+#[test]
+fn directory_write_retries_short_writes_without_consuming_edits() {
+    #[derive(Default)]
+    struct Short {
+        output: Vec<u8>,
+        stop: usize,
+    }
+    impl std::io::Write for Short {
+        fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+            let n = bytes.len().min(3).min(self.stop - self.output.len());
+            self.output.extend_from_slice(&bytes[..n]);
+            Ok(n)
+        }
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+
+    for av1 in [false, true] {
+        let single = single(av1, 1, 64, 64);
+        let source = mux_images(&[&single, &single], 1).unwrap();
+        let mut edit = RegionWriter::preserving_media(&source, 1 << 20).unwrap();
+        edit.set_primary_image(2).unwrap();
+        edit.set_display_property(2, *b"clli", &[0, 1, 0, 2])
+            .unwrap();
+        edit.set_display_property(2, *b"clli", &[0, 3, 0, 4])
+            .unwrap();
+        assert!(edit.set_display_property(2, *b"pasp", &[0; 8]).is_err());
+        let mut sink = Short {
+            stop: 11,
+            ..Short::default()
+        };
+        assert_eq!(
+            edit.write_to(&mut sink).unwrap_err().kind(),
+            std::io::ErrorKind::WriteZero
+        );
+        assert_eq!(sink.output.len(), 11);
+        sink.output.clear();
+        sink.stop = usize::MAX;
+        edit.write_to(&mut sink).unwrap();
+        assert_eq!(sink.output, edit.write().unwrap());
+        let index = ImageIndex::parse(&sink.output).unwrap();
+        assert_eq!(index.primary().unwrap().id, 2);
+        for i in [1, 2] {
+            let fields: Vec<_> = index
+                .associated_properties(i)
+                .unwrap()
+                .into_iter()
+                .filter(|p| &p.kind == b"clli")
+                .map(|p| p.payload)
+                .collect();
+            if i == 1 {
+                assert!(fields.is_empty());
+            } else {
+                assert_eq!(fields, [&[0u8, 3, 0, 4][..]]);
+            }
+        }
+        index.validate_item_extents(sink.output.len()).unwrap();
+        assert!(index.validate_item_extents(1).is_err());
+    }
+}

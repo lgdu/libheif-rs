@@ -92,6 +92,14 @@ impl Notes {
     }
 
     pub(crate) fn write(&self, base: &[u8]) -> Result<Option<Vec<u8>>, Error> {
+        self.write_mode(base, None)
+    }
+
+    pub(crate) fn write_mode(
+        &self,
+        base: &[u8],
+        limit: Option<usize>,
+    ) -> Result<Option<Vec<u8>>, Error> {
         let file = self
             .unci
             .as_ref()
@@ -103,7 +111,11 @@ impl Notes {
         }
         let base = file.as_deref().unwrap_or(base);
         let index = ImageIndex::parse(base).map_err(Failure::from)?;
-        let mut w = RegionWriter::new(base).map_err(Failure::from)?;
+        let mut w = match limit {
+            Some(cap) => RegionWriter::preserving_media(base, cap),
+            None => RegionWriter::new(base),
+        }
+        .map_err(Failure::from)?;
         for (&id, v) in &self.properties {
             // The image handle can predate a later taic/itai association.
             // A projection or content ID edit must not discard that clock.

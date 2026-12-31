@@ -56,6 +56,7 @@ fn references(ctx: &mut Context, kind: [u8; 4], from: u32, targets: &[u32]) -> R
     if targets.is_empty() || targets.contains(&from) {
         return Err(INVALID);
     }
+    ctx.prepare_import()?;
     let index = ImageIndex::parse(ctx.bytes()).map_err(Failure::from)?;
     let child = index.item(from).ok_or(Failure::NoItem)?;
     let relation = matches!(&kind, b"thmb" | b"auxl");
@@ -112,7 +113,7 @@ fn references(ctx: &mut Context, kind: [u8; 4], from: u32, targets: &[u32]) -> R
         {
             return Err(INVALID);
         }
-        let data = RegionWriter::new(ctx.bytes())
+        let data = RegionWriter::preserving_media(ctx.bytes(), ctx.limits.input_limit())
             .and_then(|w| w.write_with_reference(kind, from, targets))
             .map_err(Failure::from)?;
         if &kind == b"auxl" {
@@ -243,13 +244,14 @@ unsafe extern "C" fn heif_item_set_item_name(
     guarded(|| {
         let ctx = ctx.ok_or(NULL)?;
         if ctx.imported_still() {
+            ctx.prepare_import()?;
             let index = ImageIndex::parse(ctx.bytes()).map_err(Failure::from)?;
             if index.item(id).is_none() {
                 return Err(error(1, 2000, c"Item does not exist"));
             }
             // SAFETY: the caller provides a terminated item name.
             let name = unsafe { string(name) }?;
-            let data = RegionWriter::new(ctx.bytes())
+            let data = RegionWriter::preserving_media(ctx.bytes(), ctx.limits.input_limit())
                 .and_then(|w| w.write_with_name(id, &name))
                 .map_err(Failure::from)?;
             return ctx.replace_still(data);
@@ -326,9 +328,14 @@ impl Block<'_> {
                 return Err(Failure::NoItem.into());
             }
             // Preserve IDs already assigned to pending captions and regions.
-            let staged = ctx.settings.notes().write(ctx.bytes())?;
-            let mut writer = RegionWriter::new(staged.as_deref().unwrap_or_else(|| ctx.bytes()))
-                .map_err(Failure::from)?;
+            ctx.prepare_import()?;
+            let cap = ctx.limits.input_limit();
+            let staged = ctx.settings.notes().write_mode(ctx.bytes(), Some(cap))?;
+            let mut writer = RegionWriter::preserving_media(
+                staged.as_deref().unwrap_or_else(|| ctx.bytes()),
+                cap,
+            )
+            .map_err(Failure::from)?;
             let id = writer
                 .add_metadata_block(
                     parent.map_or(0, |h| h.info.id),
@@ -537,7 +544,20 @@ fn associate(
     out: Slot<'_>,
 ) -> Result<(), Error> {
     let single = ctx.authored_unci();
-    let collection = single.is_none().then(|| ctx.collection()).transpose()?;
+    let imported = ctx.imported_still();
+    if imported {
+        ctx.prepare_import()?;
+        if ImageIndex::parse(ctx.bytes())
+            .map_err(Failure::from)?
+            .item(id)
+            .is_none()
+        {
+            return Err(error(1, 2006, c"Item does not exist"));
+        }
+    }
+    let collection = (single.is_none() && !imported)
+        .then(|| ctx.collection())
+        .transpose()?;
     if id == 0
         || single.is_some_and(|primary| id != primary)
         || collection.as_ref().is_some_and(|c| id >= c.next_id())
@@ -566,9 +586,13 @@ fn associate(
     }
     let number = props.len() as u32 + 1;
     let Some(mut c) = collection else {
-        let data = RegionWriter::new(ctx.bytes())
-            .and_then(|w| w.write_with_property(id, kind, &payload, essential))
-            .map_err(Failure::from)?;
+        let data = (if imported {
+            RegionWriter::preserving_media(ctx.bytes(), ctx.limits.input_limit())
+        } else {
+            RegionWriter::new(ctx.bytes())
+        })
+        .and_then(|w| w.write_with_property(id, kind, &payload, essential))
+        .map_err(Failure::from)?;
         ctx.replace_still(data)?;
         report(out, number);
         return Ok(());

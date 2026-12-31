@@ -177,13 +177,15 @@ struct Addition {
 mod directory;
 mod exif;
 mod import;
+mod preserve;
 mod tiles;
 use import::Imported;
 
 /// Edit regions, masks and captions in a self-contained image or movie cover.
 /// Rebuilds the item tables and copies compressed data without transcoding.
 /// By default existing IDs are preserved. Files with ISO alternative or pyramid groups
-/// allow edits to existing items only, to keep their entity IDs intact.
+/// allow edits to existing items only in the default mode. Directory-only
+/// rewrites also allow inserting items with non-conflicting entity IDs.
 /// External data, protected items
 /// and unknown top-level boxes cannot be relocated by this writer.
 pub struct RegionWriter<'a> {
@@ -197,12 +199,16 @@ pub struct RegionWriter<'a> {
     updates: BTreeMap<u32, Properties>,
     cameras: BTreeMap<u32, Properties>,
     remaining: usize,
+    // Only directory edits use this path. Existing media remain in their
+    // original boxes, including bytes shared by a cover and movie samples.
+    preserve: Option<usize>,
+    groups: BTreeSet<usize>,
 }
 
 // Limit group relocation to known,
 // item-only groups. Even a valid altr that includes movie tracks needs a
 // different resolver and cannot be copied on the basis of the item table.
-fn check_groups(index: &ImageIndex<'_>, groups: &[u8]) -> Result<()> {
+fn check_groups(index: &ImageIndex<'_>, groups: &[u8]) -> Result<BTreeSet<usize>> {
     let mut ids = BTreeSet::new();
     let mut left = MAX_ITEMS;
     for group in children(groups) {
@@ -238,7 +244,7 @@ fn check_groups(index: &ImageIndex<'_>, groups: &[u8]) -> Result<()> {
     }
     index.iso_rendition_order()?;
     index.pyramids()?;
-    Ok(())
+    Ok(ids)
 }
 
 impl<'a> RegionWriter<'a> {
@@ -248,7 +254,21 @@ impl<'a> RegionWriter<'a> {
     // GPAC also wrote avis movies with a single untitled still but no
     // pitm. Only permit this during a track-only edit, without adding a pitm.
     pub(crate) fn open(file: &'a [u8], track_only: bool) -> Result<Self> {
-        let remaining = MAX_ITEM_BYTES.checked_sub(file.len()).ok_or(Error::Limit)?;
+        Self::open_mode(file, track_only, None)
+    }
+
+    /// Edit a self-contained file without repacketizing its tracks. This
+    /// includes covers of fragmented movies. Limit both the output file and
+    /// the sum of the referenced item extents, including aliases.
+    pub fn preserving_media(file: &'a [u8], limit: usize) -> Result<Self> {
+        Self::open_mode(file, false, Some(limit.min(MAX_ITEM_BYTES)))
+    }
+
+    fn open_mode(file: &'a [u8], track_only: bool, preserve: Option<usize>) -> Result<Self> {
+        let remaining = preserve
+            .unwrap_or(MAX_ITEM_BYTES)
+            .checked_sub(file.len())
+            .ok_or(Error::Limit)?;
         let index = match ImageIndex::parse(file) {
             Ok(index) => index,
             Err(e) if track_only => {
@@ -265,7 +285,21 @@ impl<'a> RegionWriter<'a> {
             return Err(Error::Unsupported("region source items"));
         }
         for b in children(file) {
-            if !matches!(&b?.kind, b"ftyp" | b"meta" | b"mdat" | b"free" | b"moov") {
+            let tag = b?.kind;
+            if !matches!(&tag, b"ftyp" | b"meta" | b"mdat" | b"free" | b"moov")
+                && !(preserve.is_some()
+                    && matches!(
+                        &tag,
+                        b"moof"
+                            | b"styp"
+                            | b"sidx"
+                            | b"mfra"
+                            | b"skip"
+                            | b"wide"
+                            | b"emsg"
+                            | b"prft"
+                    ))
+            {
                 return Err(Error::Unsupported("region file layout"));
             }
         }
@@ -285,9 +319,10 @@ impl<'a> RegionWriter<'a> {
                 return Err(Error::Unsupported("region metadata layout"));
             }
         }
-        if let Some(groups) = unique(index.meta, b"grpl")? {
-            check_groups(&index, groups)?;
-        }
+        let groups = unique(index.meta, b"grpl")?
+            .map(|g| check_groups(&index, g))
+            .transpose()?
+            .unwrap_or_default();
         Ok(Self {
             index,
             directory: directory::Edits::default(),
@@ -299,6 +334,8 @@ impl<'a> RegionWriter<'a> {
             updates: BTreeMap::new(),
             cameras: BTreeMap::new(),
             remaining,
+            preserve,
+            groups,
         })
     }
 
@@ -306,9 +343,13 @@ impl<'a> RegionWriter<'a> {
         if self.index.items().len() + self.additions.len() >= MAX_ITEMS {
             return Err(Error::Limit);
         }
-        let id = self.index.items().last().ok_or(Error::Missing("image"))?.id
-            + self.additions.len() as u32
-            + 1;
+        let last = self.index.items().last().ok_or(Error::Missing("image"))?.id;
+        let mut id = self.additions.last().map_or(last, |e| u32::from(e.id)) + 1;
+        if self.preserve.is_some() {
+            while self.groups.contains(&(id as usize)) {
+                id += 1;
+            }
+        }
         entry.id = u16::try_from(id).map_err(|_| Error::Limit)?;
         self.remaining = self
             .remaining
@@ -689,6 +730,14 @@ impl<'a> RegionWriter<'a> {
                 links.entry(id).or_default().push(n as u8);
             }
         }
+        for ((id, kind), payload) in &self.directory.added {
+            n += 1;
+            if n > MAX_PROPERTIES {
+                return Err(Error::Limit);
+            }
+            w.leaf(kind, payload);
+            links.entry(*id).or_default().push(n as u8);
+        }
         if let Some(prop) = extra {
             n += 1;
             if n > MAX_PROPERTIES {
@@ -876,7 +925,7 @@ impl<'a> RegionWriter<'a> {
         if let Some(groups) = unique(index.meta, b"grpl")? {
             // Entity groups reference IDs, never offsets. Do not introduce
             // additional item IDs in the group's shared numbering space.
-            if !self.additions.is_empty() {
+            if self.preserve.is_none() && !self.additions.is_empty() {
                 return Err(Error::Unsupported("adding items to grouped image"));
             }
             w.leaf(b"grpl", groups);
@@ -1007,6 +1056,18 @@ impl<'a> RegionWriter<'a> {
             w.0.truncate(ir);
         } else {
             w.end(ir);
+        }
+        if let Some(limit) = self.preserve {
+            if !edits.is_empty()
+                || !tracks.is_empty()
+                || !self.tiles.is_empty()
+                || !self.imported.is_empty()
+            {
+                return Err(Error::Unsupported(
+                    "media replacement during directory edit",
+                ));
+            }
+            return self.finish_directory(w, meta, limit);
         }
         let mut budget = MAX_ITEM_BYTES;
         let mut packets = Vec::new();

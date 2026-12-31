@@ -99,12 +99,17 @@ def optional(test, codec):
                 props = test.call("props", 1)[1]
                 check(props.split()[x] == f"{x + 1}.{kind.hex()}.4.{fnv(payload)}", props)
                 test.raw(1, 1)
-                check(test.call("property", 1, "added.bin")[1:] == ["4/0", "0", "4/0"], case)
+                test.call(
+                    "property", 1, "added.bin",
+                    difference=lambda a, b: a == [OK, "4/0", "0", "4/0"] and b == [OK, OK, "5", OK],
+                )
+                added = (WORK / "added.bin").read_bytes()
                 run("./make", "edit")
                 after = (WORK / "edited.bin").read_bytes()
                 before = properties(file)[1]
                 check(
-                    before[x] == (x + 1, kind, value)
+                    properties(added) == properties(after)
+                    and before[x] == (x + 1, kind, value)
                     and properties(after)[1] == before + [(5, b"pasp", pack(">II", 4, 3))],
                     case,
                 )

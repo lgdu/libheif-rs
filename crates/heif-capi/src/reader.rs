@@ -64,6 +64,17 @@ struct Idat {
     dst: Range<usize>,
 }
 
+enum Layout {
+    Still,
+    Flat(Range<u64>),
+    Complete,
+}
+
+pub(super) enum Opened {
+    Sparse(Arc<Stream>),
+    Complete(Vec<u8>),
+}
+
 struct Source {
     idat: Option<Idat>,
     table: Reader,
@@ -280,9 +291,10 @@ impl Source {
 
     // Traverse top-level headers by declared length. Sparse media or padding
     // never require a destination allocation the size of a file offset.
-    fn scan(&mut self, mut meta: Option<&mut Vec<u8>>) -> Result<Option<Range<u64>>> {
+    fn scan(&mut self, mut meta: Option<&mut Vec<u8>>) -> Result<Layout> {
         let mut movie = None;
-        let mut ambiguous = false;
+        let mut fragmented = false;
+        let mut mini = false;
         let mut found = meta.is_none();
         if self.next == 0 {
             self.covered = self.request(0, INITIAL)?;
@@ -340,8 +352,13 @@ impl Source {
             }
             self.next = end;
             match &kind {
-                b"moov" => ambiguous |= movie.replace(start..end).is_some(),
-                b"moof" => ambiguous = true,
+                b"moov" => {
+                    if movie.replace(start..end).is_some() {
+                        return Err(BAD_STREAM);
+                    }
+                }
+                b"moof" => fragmented = true,
+                b"mini" => mini = true,
                 _ => {}
             }
             if &kind == b"mdat" {
@@ -374,19 +391,26 @@ impl Source {
                 found = start != 0;
             }
         }
+        // A sparse stbl cannot describe trun packets or an independent
+        // still directory. Use the same bounded parser as memory input.
+        if meta.is_some()
+            && ((movie.is_some() && (found || fragmented))
+                || (mini && meta.as_ref().and_then(|v| v.get(8..12)) == Some(b"mif3")))
+        {
+            return Ok(Layout::Complete);
+        }
         if !found {
-            if !ambiguous
-                && movie.is_some()
+            if !fragmented
                 && !self.media.is_empty()
                 && meta.is_some_and(|v| {
                     matches!(v.get(8..12), Some(b"msf1" | b"hevc" | b"hevx" | b"avis"))
                 })
             {
-                return Ok(movie);
+                return movie.map(Layout::Flat).ok_or(BAD_STREAM);
             }
             return Err(BAD_STREAM);
         }
-        Ok(None)
+        Ok(Layout::Still)
     }
 }
 
@@ -419,11 +443,16 @@ impl Stream {
         user: *mut c_void,
         limit: u64,
         max_sequence_frames: u32,
-    ) -> Result<Self> {
+    ) -> Result<Opened> {
         // SAFETY: The caller guarantees the declared table prefix and lifetime.
         let mut source = unsafe { Source::new(table, user) }?;
         let mut metadata = Vec::new();
-        if let Some(range) = source.scan(Some(&mut metadata))? {
+        let layout = source.scan(Some(&mut metadata))?;
+        if matches!(layout, Layout::Complete) {
+            drop(metadata);
+            return source.snapshot(limit).map(Opened::Complete);
+        }
+        if let Layout::Flat(range) = layout {
             let len = usize::try_from(range.end - range.start).map_err(|_| Failure::Limit)?;
             let from = metadata.len();
             if len as u64 > limit || source.request(range.start, range.end)? < range.end {
@@ -458,14 +487,14 @@ impl Stream {
                     }
                     Err(e) => return Err(e),
                 };
-            return Ok(Self {
+            return Ok(Opened::Sparse(Arc::new(Self {
                 source: Mutex::new(source),
                 metadata,
                 mdat: 0,
                 pending: Vec::new(),
                 movie,
                 coded,
-            });
+            })));
         }
         let (descriptors, pending) = extents(&metadata)?;
         let mdat = metadata.len();
@@ -478,16 +507,48 @@ impl Stream {
             extent.patch(&mut metadata, mdat + 8, 1);
         }
         source.materialize(&mut metadata, mdat, descriptors.iter(), limit)?;
-        Ok(Self {
+        Ok(Opened::Sparse(Arc::new(Self {
             source: Mutex::new(source),
             metadata: Arc::new(metadata),
             coded: None,
             mdat,
             pending,
             movie: None,
-        })
+        })))
     }
 
+    /// The metadata snapshot has placeholder extents. Only a write needs
+    /// the complete original file, including any unselected items.
+    pub(super) fn snapshot(&self, limit: usize) -> Result<Vec<u8>> {
+        self.source
+            .try_lock()
+            .map_err(|_| BAD_STREAM)?
+            .snapshot(limit as u64)
+    }
+}
+
+impl Source {
+    fn snapshot(&self, limit: u64) -> Result<Vec<u8>> {
+        let cap = limit.min(MAX_BYTES as u64);
+        let mut end = self.next;
+        if end == MAX_POS {
+            // A final size-zero mdat extends through EOF.
+            end = self.request(0, cap + 1)?;
+        }
+        if end > cap {
+            return Err(Failure::Limit.into());
+        }
+        if end == 0 || self.covered > end || self.request(0, end)? < end {
+            return Err(Failure::Truncated.into());
+        }
+        let mut file = Vec::new();
+        grow(&mut file, end as usize)?;
+        self.read(0, &mut file)?;
+        Ok(file)
+    }
+}
+
+impl Stream {
     pub(crate) fn header(&self) -> Arc<Vec<u8>> {
         self.metadata.clone()
     }
@@ -883,6 +944,9 @@ mod tests {
         }
         .ok()
         .unwrap();
+        let super::Opened::Sparse(stream) = stream else {
+            panic!("materialized sparse image")
+        };
         assert!(stream.metadata().len() < 160);
         assert_eq!(stream.load(1, 3, None).err().unwrap().subcode, 1000);
         std::thread::scope(|scope| {

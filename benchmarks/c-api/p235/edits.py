@@ -164,7 +164,13 @@ def brands(test, codec):
         check(test.raw(1) == image, step)
         check(test.call("light", 1)[1] == "1.1000.400", step)
         check(test.call("timeline", 1) == [OK, "0/0.2000.900", "0/0.2000.900", "13/0"], step)
-        check(test.call("brand", 0, "branded.bin") == [OK, "4/0"], step)
+        test.call(
+            "brand", 0, "branded.bin",
+            difference=lambda a, b: a == [OK, "4/0"] and b == [OK, OK],
+        )
+        branded = (WORK / "branded.bin").read_bytes()
+        check_cover(branded, codec)
+        check(samples(branded) == old and part(branded, b"ftyp") == ft + b"q235s235", step)
         copy = change("movie")
         check_cover(copy, codec)
         check(samples(copy) == old and part(copy, b"ftyp") == ft + b"q235s235", step)

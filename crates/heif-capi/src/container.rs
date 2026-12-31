@@ -73,6 +73,78 @@ impl Settings {
         value
     }
 
+    // Imported inputs have no packet collection. Keep their existing
+    // associations and track boxes, then apply the final handle selection.
+    pub(super) fn imported(
+        &self,
+        data: &[u8],
+        physical: u32,
+        primary: u32,
+        limit: usize,
+    ) -> Result<Option<Vec<u8>>, Error> {
+        let edits = self.lock();
+        if edits.overflow {
+            return Err(Failure::Limit.into());
+        }
+        let branded = !edits.compatible.is_empty() || edits.unified;
+        let mut bytes = None;
+        if primary != physical || branded || !edits.fields.is_empty() {
+            let base = FileType::parse(data).map_err(|_| Failure::Invalid)?;
+            let mut tags: Vec<_> = base.compatible_brands().collect();
+            for brand in edits
+                .compatible
+                .iter()
+                .copied()
+                .chain(edits.unified.then_some(*b"unif"))
+            {
+                if !tags.contains(&brand) {
+                    tags.push(brand);
+                }
+            }
+            if tags.len() > MAX_BRANDS {
+                return Err(Failure::Limit.into());
+            }
+            let ty = FileType::new(
+                edits.major.unwrap_or(base.major_brand),
+                base.minor_version,
+                &tags,
+            )
+            .map_err(|_| Failure::Limit)?;
+            if physical == 0 {
+                bytes = Some(
+                    heif_core::RegionWriter::rebrand_movie(data, ty, limit)
+                        .map_err(Failure::from)?,
+                );
+            } else {
+                let mut writer = heif_core::RegionWriter::preserving_media(data, limit)
+                    .map_err(Failure::from)?;
+                if branded {
+                    writer.set_file_type(ty).map_err(Failure::from)?;
+                }
+                if primary != physical {
+                    writer.set_primary_image(primary).map_err(Failure::from)?;
+                }
+                for (id, kind, payload) in &edits.fields {
+                    writer
+                        .set_display_property(*id, *kind, payload)
+                        .map_err(Failure::from)?;
+                }
+                bytes = Some(writer.write().map_err(Failure::from)?);
+            }
+        }
+        drop(edits);
+        let notes = self.notes();
+        if let Some(output) = notes.write_mode(bytes.as_deref().unwrap_or(data), Some(limit))? {
+            bytes = Some(output);
+        }
+        if notes.mini && !branded {
+            if let Some(output) = crate::auxiliary::minimize(bytes.as_deref().unwrap_or(data)) {
+                bytes = Some(output);
+            }
+        }
+        Ok(bytes)
+    }
+
     // Rebuild only at write time. The regular muxer handles all offsets
     // including split idat/mdat grids. No lock is held during C callbacks.
     pub(super) fn output(
@@ -122,14 +194,19 @@ impl Handle {
         let Some((kind, data)) = encode::display_properties(value).pop() else {
             return;
         };
-        if properties(self.bytes(), id)
+        let original = properties(self.bytes(), id)
             .iter()
-            .any(|b| b.kind == kind && b.payload == data)
-        {
+            .any(|b| b.kind == kind && b.payload == data);
+        let mut changes = self.settings().lock();
+        if !self.writing() {
+            // A setter on an imported image replaces only that image's
+            // association. Setting the original value again cancels it.
+            changes.fields.retain(|p| (p.0, p.1) != (id, kind));
+        }
+        if original {
             return;
         }
         let prop = (id, kind, data);
-        let mut changes = self.settings().lock();
         if !changes.fields.contains(&prop) {
             if changes.fields.len() >= 1000 {
                 changes.overflow = true;

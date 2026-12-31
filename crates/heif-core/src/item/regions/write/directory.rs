@@ -11,6 +11,26 @@ pub(super) struct Edits {
     file_type: Option<Vec<u8>>,
     primary: Option<u16>,
     pub display: BTreeMap<(u32, usize), Option<Vec<u8>>>,
+    pub added: BTreeMap<(u32, Brand), Vec<u8>>,
+}
+
+fn check_display(kind: &Brand, data: Option<&[u8]>) -> Result<()> {
+    let len = match kind {
+        b"clli" => 4,
+        b"mdcv" => 24,
+        b"amve" | b"pasp" | b"ndwt" => 8,
+        _ => return Err(Error::Unsupported("display property")),
+    };
+    let Some(bytes) = data else {
+        return Ok(());
+    };
+    if bytes.len() != len
+        || (kind == b"ndwt" && bytes[..4] != [0; 4])
+        || (kind == b"pasp" && bytes.chunks_exact(4).any(|p| p == [0; 4]))
+    {
+        return Err(Error::Invalid("display property"));
+    }
+    Ok(())
 }
 
 impl RegionWriter<'_> {
@@ -71,20 +91,7 @@ impl RegionWriter<'_> {
         let current = props
             .get(property - 1)
             .ok_or(Error::Missing("image property"))?;
-        let len = match &current.kind {
-            b"clli" => 4,
-            b"mdcv" => 24,
-            b"amve" | b"pasp" | b"ndwt" => 8,
-            _ => return Err(Error::Unsupported("display property")),
-        };
-        if let Some(bytes) = data {
-            if bytes.len() != len
-                || (&current.kind == b"ndwt" && bytes[..4] != [0; 4])
-                || (&current.kind == b"pasp" && bytes.chunks_exact(4).any(|p| p == [0; 4]))
-            {
-                return Err(Error::Invalid("display property"));
-            }
-        }
+        check_display(&current.kind, data)?;
         let key = (id, property);
         let previous = self
             .directory
@@ -96,6 +103,32 @@ impl RegionWriter<'_> {
             .checked_sub(data.map_or(0, <[u8]>::len))
             .ok_or(Error::Limit)?;
         self.directory.display.insert(key, data.map(<[u8]>::to_vec));
+        Ok(())
+    }
+
+    /// Set a display field only on the selected item, even when the source
+    /// property is shared. Collapse duplicates rather than leaving a stale
+    /// value that first-property and last-property readers interpret differently.
+    pub fn set_display_property(&mut self, id: u32, kind: Brand, payload: &[u8]) -> Result<()> {
+        if !self.index.item(id).is_some_and(|item| item.is_image) {
+            return Err(Error::Invalid("display item"));
+        }
+        check_display(&kind, Some(payload))?;
+        let mut replaced = false;
+        for (i, prop) in self.index.associated_properties(id)?.iter().enumerate() {
+            if prop.kind == kind {
+                self.edit_display_property(id, i + 1, (!replaced).then_some(payload))?;
+                replaced = true;
+            }
+        }
+        if !replaced {
+            let key = (id, kind);
+            let old = self.directory.added.get(&key).map_or(0, Vec::len);
+            self.remaining = (self.remaining + old)
+                .checked_sub(payload.len())
+                .ok_or(Error::Limit)?;
+            self.directory.added.insert(key, payload.to_vec());
+        }
         Ok(())
     }
 
