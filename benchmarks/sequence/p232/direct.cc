@@ -1,14 +1,15 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
-// Replay the two FATE access units without a demuxer or an application buffer pool.
+// Replay the FATE IDR pictures or complete IDR/P pairs without a demuxer or an application buffer pool.
 #include <libde265/de265.h>
 
 #include <cassert>
 #include <cstdio>
+#include <cstring>
 #include <fstream>
 #include <iterator>
 #include <vector>
 
-static void picture(de265_decoder_context *ctx, const char *path, int height) {
+static void picture(de265_decoder_context *ctx, const char *path, int height, int count) {
     std::ifstream stream(path, std::ios::binary);
     std::vector<char> data{std::istreambuf_iterator<char>(stream), std::istreambuf_iterator<char>()};
     assert(!data.empty() && data.size() < 32768);
@@ -34,19 +35,20 @@ static void picture(de265_decoder_context *ctx, const char *path, int height) {
             de265_release_next_picture(ctx);
         }
     }
-    assert(images == 1 && !more);
+    assert(images == count && !more);
 }
 
 int main(int argc, char **argv) {
-    assert(argc == 3 && de265_get_version_number() == 0x01010300);
+    assert((argc == 3 || (argc == 4 && !std::strcmp(argv[3], "2"))) && de265_get_version_number() == 0x01010300);
+    const int count = argc == 4 ? 2 : 1;
     for (int threads : {0, 2}) {
         auto *ctx = de265_new_decoder();
         assert(ctx);
         if (threads) assert(de265_start_worker_threads(ctx, threads) == DE265_OK);
         for (int i = 0; i < 16; ++i) {
-            picture(ctx, argv[1], 128);
+            picture(ctx, argv[1], 128, count);
             de265_reset(ctx);
-            picture(ctx, argv[2], 256);
+            picture(ctx, argv[2], 256, count);
             de265_reset(ctx);
         }
         de265_free_decoder(ctx);

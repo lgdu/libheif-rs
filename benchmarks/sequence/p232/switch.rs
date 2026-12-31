@@ -32,22 +32,27 @@ fn main() -> Result<()> {
     // its active description, never the first hvcC for the whole track.
     for i in [0, 2] {
         let cfg = track.sample_entry(i).unwrap();
-        let mut data = track.samples()[i].bytes;
+        let data = track.samples()[i].bytes;
         assert!(track.samples()[i].is_sync && cfg.is_irap(data)?);
         let mut annex = Vec::new();
         for nal in cfg.config_nals() {
             annex.extend([0, 0, 0, 1]);
             annex.extend_from_slice(nal);
         }
-        while !data.is_empty() {
-            let (len, rest) = data.split_at(cfg.nal_length_size);
-            let size = len.iter().fold(0usize, |n, b| n * 256 + usize::from(*b));
-            let (nal, rest) = rest.split_at(size);
-            annex.extend([0, 0, 0, 1]);
-            annex.extend_from_slice(nal);
-            data = rest;
+        // Keep an independently decodable IDR control as well as the complete
+        // two-picture sequence needed to enter at the final P picture.
+        assert!(!track.samples()[i + 1].is_sync);
+        for (name, mut data) in [("sync", data), ("pair", track.samples()[i + 1].bytes)] {
+            while !data.is_empty() {
+                let (len, rest) = data.split_at(cfg.nal_length_size);
+                let size = len.iter().fold(0usize, |n, b| n * 256 + usize::from(*b));
+                let (nal, rest) = rest.split_at(size);
+                annex.extend([0, 0, 0, 1]);
+                annex.extend_from_slice(nal);
+                data = rest;
+            }
+            fs::write(dest.join(format!("{name}-{i}.hevc")), &annex)?;
         }
-        fs::write(dest.join(format!("sync-{i}.hevc")), annex)?;
     }
     let configs = [0, 2].map(|i| SequenceConfig::Heic(track.sample_entry(i).unwrap().hevc_config));
     let mut writer =

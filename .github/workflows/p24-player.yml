@@ -1,0 +1,47 @@
+name: P24 HEVC player controls
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  replay:
+    name: Cold and ordered HEVC seeks on ${{ matrix.arch }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { runner: ubuntu-24.04, arch: x86_64 }
+          - { runner: ubuntu-24.04-arm, arch: aarch64 }
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 35
+    env:
+      ARCH: ${{ matrix.arch }}
+      CARGO_PROFILE_DEV_DEBUG: '0'
+      CARGO_INCREMENTAL: '0'
+      RUSTUP_TOOLCHAIN: stable
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install the same native player and codec dependencies as P13
+        run: |
+          test "$(uname -m)" = "$ARCH"
+          rustup toolchain install stable --profile minimal
+          rustc -vV | grep -Fx "host: $ARCH-unknown-linux-gnu"
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends build-essential cmake pkg-config curl ffmpeg \
+            libaom-dev libdav1d-dev libx265-dev libnuma-dev libssl-dev libbrotli-dev zlib1g-dev \
+            python3-gi gir1.2-gstreamer-1.0 gir1.2-gst-plugins-base-1.0 \
+            gstreamer1.0-plugins-base gstreamer1.0-plugins-good gstreamer1.0-plugins-bad
+          bash benchmarks/c-api/native.sh reference
+          bash benchmarks/c-api/p235/sdk.sh target/de265-rs
+      - name: Compare the two decoder libraries in both launch orders
+        run: bash benchmarks/sequence/p232/tail.sh
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: player-${{ matrix.arch }}
+          path: target/p24-player/*.csv
+          if-no-files-found: error
+          retention-days: 10
