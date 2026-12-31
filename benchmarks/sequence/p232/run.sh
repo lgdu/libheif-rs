@@ -16,6 +16,12 @@ cc -std=c11 -Wall -Wextra -Werror -Wno-unused-function -O2 -I"$prefix/include" "
 (cd "$run"; ./ranges > "$work/p23/p232-ranges.csv"; cp paused.csv "$work/p23/p232-paused.csv")
 python3 "$src/p232/probe.py" --run "$run" --reference "$prefix/lib" --rust "$run/rust" \
     --media "${P221_MEDIA:-$work/p221-media}" --report "$work/p23" "$@"
+if [[ -n "${P24_COLD_SEEK:-}" ]]; then
+    c++ -std=c++17 -Wall -Wextra -Werror -O2 "$src/p232/direct.cc" \
+        $(pkg-config --cflags --libs libde265) -o "$run/direct"
+    /usr/bin/python3 "$src/p232/cold_seek.py" --run "$run" \
+        --source "${P221_MEDIA:-$work/p221-media}/switch.mov" --output "$P24_COLD_SEEK"
+fi
 if [[ -n "${WEB_WORK:-}" ]]; then
     python3 "$src/p232/web.py" --work "$WEB_WORK" --run "$run" --output "$work/p23/p232-web.csv" \
         ${CHROMIUM:+--chromium "$CHROMIUM"}

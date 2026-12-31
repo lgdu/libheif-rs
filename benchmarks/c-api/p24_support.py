@@ -226,6 +226,27 @@ def public(paths, out):
     write(out, "public", summary)
 
 
+def cold_seeks(paths, out):
+    """Every fresh-process observation is retained, including timeouts."""
+    files = {"switch.mov", "switches-stsd-flat.mp4", "switches-hvc1-flat.mp4", "switches-hev1-flat.mp4"}
+    trials = set(product(files, map(str, range(1, 17))))
+    inputs, results = {}, []
+    frame = "7c337dd8d6417981dcb7ad844012035a1c18d64675d6b5b83d2014b72326660e"
+    for arch in ARCHES:
+        table = keyed(paths[arch] / "p24-gst-entry.csv", 64, "file trial")
+        require(set(table) == trials, "incomplete player trials")
+        for key, r in table.items():
+            require(r["arch"] == arch and r["target_ms"] == "80" and r["decoder_plugin"], key)
+            require(inputs.setdefault(r["file"], r["input_sha256"]) == r["input_sha256"], key)
+            require(r["libde265"] == "1.1.3" and r["direct_frames"] == "64" and r["direct_sha256"] ==
+                    "fdcec2181578fb26ef1c7803b1a871a93eaefba1bce4e794c6c350098957f75b", key)
+            require(r["gst"] in ("match", "no-output", "no-preroll", "timeout"), key)
+            require(r["gst_sha256"] == (frame if r["gst"] == "match" else ""), key)
+            require({r["invalid_size"], r["map_error"]} <= {"0", "1"}, key)
+            results.append(r)
+    write(out, "gst-entry", results)
+
+
 def main():
     parser = ArgumentParser(description=__doc__)
     parser.add_argument("downloads", type=Path, help="directory containing extracted workflow artifacts")
@@ -240,6 +261,7 @@ def main():
     vvc(hosts, args.replay, out)
     linux = {arch: downloads / f"reports-{arch}" for arch in ARCHES}
     public(linux, out)
+    cold_seeks(linux, out)
     platform_changes(linux, out)
     windows = downloads / "sdk-windows-x86_64-gnu/apps"
     desktop({**{f"linux-{a}": p / "p24" for a, p in linux.items()},

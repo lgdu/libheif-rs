@@ -28,6 +28,27 @@ fn main() -> Result<()> {
     {
         fs::write(dest.join(format!("base-{i}.rgba")), rgba?.image.rgba)?;
     }
+    // Both sync pictures have their own parameter sets. Extract each with
+    // its active description, never the first hvcC for the whole track.
+    for i in [0, 2] {
+        let cfg = track.sample_entry(i).unwrap();
+        let mut data = track.samples()[i].bytes;
+        assert!(track.samples()[i].is_sync && cfg.is_irap(data)?);
+        let mut annex = Vec::new();
+        for nal in cfg.config_nals() {
+            annex.extend([0, 0, 0, 1]);
+            annex.extend_from_slice(nal);
+        }
+        while !data.is_empty() {
+            let (len, rest) = data.split_at(cfg.nal_length_size);
+            let size = len.iter().fold(0usize, |n, b| n * 256 + usize::from(*b));
+            let (nal, rest) = rest.split_at(size);
+            annex.extend([0, 0, 0, 1]);
+            annex.extend_from_slice(nal);
+            data = rest;
+        }
+        fs::write(dest.join(format!("sync-{i}.hevc")), annex)?;
+    }
     let configs = [0, 2].map(|i| SequenceConfig::Heic(track.sample_entry(i).unwrap().hevc_config));
     let mut writer =
         SequenceWriter::with_optional_color(128, 256, 25, SequencePlays::Finite(1), track.color)?;

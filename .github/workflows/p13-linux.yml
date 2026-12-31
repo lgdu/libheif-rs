@@ -78,7 +78,7 @@ jobs:
           CARGO_INCREMENTAL: '0'
         run: |
           bash benchmarks/sequence/p221/run.sh --fetch
-          bash benchmarks/sequence/p232/run.sh --gst --fetch
+          P24_COLD_SEEK=target/c-api/p24-gst-entry.csv bash benchmarks/sequence/p232/run.sh --gst --fetch
       - name: Verify relocation of the exact candidate library
         run: bash benchmarks/c-api/native.sh candidate
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
@@ -184,6 +184,7 @@ jobs:
             target/c-api/p22/*.csv
             target/c-api/p23/*.csv
             target/c-api/p24/*.csv
+            target/c-api/p24-gst-entry.csv
             target/c-api/capi.txt
             target/c-api/p155-*.txt
             target/c-api/p155-ports.csv
