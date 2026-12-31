@@ -2,10 +2,7 @@
 //! A loaded plugin has two lifetimes. Load counts determine visibility, while
 //! sessions and snapshots keep the callbacks (and their global state) alive.
 use super::{Arc, Error, LOAD, Mutex, MutexGuard, PluginInfo, Registration, c_void, error};
-use std::{
-    sync::{Condvar, Weak},
-    thread::{self, ThreadId},
-};
+use std::sync::{Condvar, Weak};
 
 // Addresses are used only for equality. The dlopen handle or the static table
 // supplied by the caller pins them across registration and cleanup.
@@ -16,7 +13,7 @@ struct Slot {
     state: State,
 }
 enum State {
-    Changing(ThreadId),
+    Changing(usize),
     Active(Arc<Registration>, usize),
     Retained(Weak<Registration>),
 }
@@ -29,7 +26,7 @@ fn slots() -> MutexGuard<'static, Vec<Slot>> {
 }
 
 fn in_hook(entries: &[Slot]) -> bool {
-    let current = thread::current().id();
+    let current = super::lifecycle::thread_key();
     entries
         .iter()
         .any(|s| matches!(s.state, State::Changing(id) if id == current))
@@ -49,7 +46,7 @@ pub(super) fn reserve(raw: *const c_void, info: *const PluginInfo) -> Result<boo
         let Some(entry) = entries.iter_mut().find(|s| s.key == key) else {
             entries.push(Slot {
                 key,
-                state: State::Changing(thread::current().id()),
+                state: State::Changing(super::lifecycle::thread_key()),
             });
             return Ok(true);
         };
@@ -107,7 +104,7 @@ impl Drop for Registration {
                 .iter_mut()
                 .find(|s| s.key == key)
                 .expect("reserved slot");
-            slot.state = State::Changing(thread::current().id());
+            slot.state = State::Changing(super::lifecycle::thread_key());
         }
         if let Some(cleanup) = self.cleanup {
             // SAFETY: this is the last user and the module is still pinned.

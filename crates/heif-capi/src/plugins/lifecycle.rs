@@ -2,14 +2,11 @@
 //! Serialize the first load and final unload, never holding the state or
 //! registry mutex across a native plugin callback.
 use super::Error;
-use std::{
-    sync::{Condvar, Mutex, MutexGuard},
-    thread::{self, ThreadId},
-};
+use std::sync::{Condvar, Mutex, MutexGuard};
 
 struct State {
     users: usize,
-    changing: Option<ThreadId>,
+    changing: Option<usize>,
 }
 
 static STATE: Mutex<State> = Mutex::new(State {
@@ -23,7 +20,7 @@ fn state() -> Option<MutexGuard<'static, State>> {
     while let Some(owner) = state.changing {
         // A plugin can call back into descriptor lookup from its init hook.
         // Concurrent discovery can itself be blocked on the re-entering hook.
-        if owner == thread::current().id() || super::registry::in_callback() {
+        if owner == thread_key() || super::registry::in_callback() {
             return None;
         }
         state = READY.wait(state).unwrap_or_else(|e| e.into_inner());
@@ -34,7 +31,7 @@ fn state() -> Option<MutexGuard<'static, State>> {
 struct Transition;
 impl Transition {
     fn begin(mut state: MutexGuard<'_, State>) -> Self {
-        state.changing = Some(thread::current().id());
+        state.changing = Some(thread_key());
         Self
     }
 }
@@ -111,4 +108,16 @@ fn discover() -> Result<(), Error> {
         }
     }
     Ok(())
+}
+
+// C applications can deinitialize in atexit, after Darwin has destroyed
+// the Rust Thread handle. A const TLS byte has no destructor. Its address
+// distinguishes overlapping transitions, including reentrant plugin hooks.
+// No pointer escapes or is used after the owning transition completes.
+pub(super) fn thread_key() -> usize {
+    use std::cell::Cell;
+    thread_local! {
+        static KEY: Cell<u8> = const { Cell::new(0) };
+    }
+    KEY.with(|key| key.as_ptr().addr())
 }
