@@ -14,13 +14,7 @@ pub(super) fn encode(
     let n = image.source_color;
     // The original creates a fresh encoder for alpha, copying only public parameters.
     let custom = if alpha { &[][..] } else { e.custom.as_slice() };
-    let mode = if e.lossless || (alpha && e.lossless_alpha) {
-        EncodeMode::Lossless
-    } else if alpha {
-        EncodeMode::Lossy(e.alpha_quality.unwrap_or(e.quality))
-    } else {
-        EncodeMode::Lossy(e.quality)
-    };
+    let mode = e.encode_mode(alpha);
     if e.format == 1 {
         let (aspect_h, aspect_v) = aspect.unwrap_or((1, 1));
         let mut controls = heif_heic::StillControls {
@@ -98,16 +92,7 @@ pub(super) fn encode(
         }
         heif_heic::encode_controlled(image, mode, e.threads, alpha, &controls).map_err(|_| ENCODE)
     } else {
-        let (min_q, max_q) = if alpha && e.lossless_alpha {
-            (0, 0)
-        } else if alpha {
-            (
-                e.alpha_min_q.unwrap_or(e.min_q),
-                e.alpha_max_q.unwrap_or(e.max_q),
-            )
-        } else {
-            (e.min_q, e.max_q)
-        };
+        let (min_q, max_q) = e.quantizers(alpha);
         if e.tune == "iq" && mode == EncodeMode::Lossless {
             return Err(INVALID);
         }

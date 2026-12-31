@@ -240,8 +240,9 @@ Av1Sequence *heif_rs_aom_sequence_new(const SequenceConfig *s, SequencePacket *h
     cfg.g_lag_in_frames = 0;
     cfg.g_timebase = (aom_rational_t){1, 25};
     cfg.rc_end_usage = AOM_Q;
-    cfg.rc_min_quantizer = 0;
-    cfg.rc_max_quantizer = s->lossless ? 0 : 63;
+    if (s->min_q > s->max_q || s->max_q > 63) return NULL;
+    cfg.rc_min_quantizer = s->lossless ? 0 : s->min_q;
+    cfg.rc_max_quantizer = s->lossless ? 0 : s->max_q;
     cfg.kf_mode = AOM_KF_DISABLED;
     if (!s->content || s->keyint_min) cfg.kf_min_dist = s->keyint_min;
     if (s->keyint) cfg.kf_max_dist = s->keyint == 1 ? 0 : s->keyint;

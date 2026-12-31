@@ -43,6 +43,7 @@ impl From<EncoderBackend> for EncoderChoice {
 #[derive(Clone, Copy, Default)]
 pub(super) struct EncoderSettings {
     pub(super) choice: EncoderChoice,
+    pub(super) quantizers: Option<(u32, u32)>,
     #[cfg(heif_av1)]
     pub(super) parameters: Option<crate::Av1EncoderParameters>,
 }
@@ -51,8 +52,7 @@ impl From<EncoderChoice> for EncoderSettings {
     fn from(choice: EncoderChoice) -> Self {
         Self {
             choice,
-            #[cfg(heif_av1)]
-            parameters: None,
+            ..Self::default()
         }
     }
 }
@@ -63,6 +63,7 @@ impl From<crate::Av1EncoderParameters> for EncoderSettings {
         Self {
             choice: options.choice(),
             parameters: Some(options),
+            quantizers: None,
         }
     }
 }
@@ -460,6 +461,8 @@ fn still(
         content: 1,
         alpha: alpha.into(),
         gop: 0,
+        min_q: 0,
+        max_q: 63,
     };
     let input = prepare_planar(&image.bytes, w, h, format, width, height).map_err(|e| match e {
         PixelError::Limit => Limit,

@@ -170,6 +170,31 @@ impl SequenceEncoder {
         Ok(())
     }
 
+    /// Set the inclusive libaom quantizer ranges for color and Alpha.
+    /// Bounds must be in 0..=63. Call after selecting the backends, before
+    /// submitting any frames. A lossless mode always uses zero quantizers.
+    #[cfg(heif_av1)]
+    pub fn set_aom_quantizers(
+        &mut self,
+        color: (u32, u32),
+        alpha: (u32, u32),
+    ) -> Result<(), EncodeError> {
+        if self.state.is_some() || self.failed {
+            return Err(EncodeError::Invalid("encoder change after first frame"));
+        }
+        if [color, alpha]
+            .iter()
+            .any(|&(min, max)| min > max || max > 63)
+            || self.picture_encoder.choice.backend != EncoderBackend::Aom
+            || self.auxiliary_encoder.choice.backend != EncoderBackend::Aom
+        {
+            return Err(EncodeError::Invalid("libaom quantizers"));
+        }
+        self.picture_encoder.quantizers = Some(color);
+        self.auxiliary_encoder.quantizers = Some(alpha);
+        Ok(())
+    }
+
     /// Apply libheif's versioned sequence options. `None` selects its defaults.
     /// The profile supersedes `options.keyframe_interval`. Zero distances
     /// use the libheif plugin defaults (including all-intra high-depth
@@ -687,6 +712,8 @@ struct Config {
     content: u32,
     alpha: u32,
     gop: u32,
+    min_q: u32,
+    max_q: u32,
 }
 
 #[repr(C)]
@@ -790,6 +817,7 @@ impl Track {
                 o.keyframe_interval
             };
         let b_frames = if keyint == 1 { 0 } else { gop.b_frames };
+        let (min_q, max_q) = choice.quantizers.unwrap_or((0, 63));
         let c = Config {
             width: layout.width,
             height: layout.height,
@@ -821,6 +849,8 @@ impl Track {
             content: profile.map_or(SequenceContentKind::Auto, |p| p.content_kind) as u32,
             alpha: u32::from(matches!(role, Role::Alpha)),
             gop: profile.map_or(3, |p| p.gop_structure as u32),
+            min_q,
+            max_q,
         };
         let mut headers = Packet::EMPTY;
         let encoder = Encoder::start(&c, choice, false, &mut headers)?;

@@ -146,6 +146,32 @@ pub(crate) struct Encoder {
 }
 
 impl Encoder {
+    // libheif creates the auxiliary encoder with a copy of the public
+    // controls. An absent alpha quality inherits the color quality.
+    pub(crate) fn encode_mode(&self, alpha: bool) -> heif_pixels::EncodeMode {
+        use heif_pixels::EncodeMode;
+        if self.lossless || (alpha && self.lossless_alpha) {
+            EncodeMode::Lossless
+        } else if alpha {
+            EncodeMode::Lossy(self.alpha_quality.unwrap_or(self.quality))
+        } else {
+            EncodeMode::Lossy(self.quality)
+        }
+    }
+
+    pub(crate) fn quantizers(&self, alpha: bool) -> (u32, u32) {
+        if alpha && self.lossless_alpha {
+            (0, 0)
+        } else if alpha {
+            (
+                self.alpha_min_q.unwrap_or(self.min_q),
+                self.alpha_max_q.unwrap_or(self.max_q),
+            )
+        } else {
+            (self.min_q, self.max_q)
+        }
+    }
+
     pub(crate) fn new(format: i32) -> Self {
         Self {
             session: None,

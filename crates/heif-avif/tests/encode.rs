@@ -384,3 +384,39 @@ fn eight_bit_only_backend() {
         }
     }
 }
+
+#[test]
+fn sequence_quantizers_are_independent_and_fixed_at_the_first_frame() {
+    use heif_avif::{SequenceDecoder, SequenceEncoder, SequenceEncodingOptions};
+    let color = planar(64, 64, Format::I420);
+    let alpha = planar(64, 64, Format::I400);
+    for lossless_alpha in [true, false] {
+        let mut encoder = SequenceEncoder::new(SequenceEncodingOptions {
+            color: EncodeMode::Lossy(55),
+            alpha: EncodeMode::Lossy(55),
+            keyframe_interval: 1,
+            ..Default::default()
+        })
+        .unwrap();
+        let (c, a) = if lossless_alpha {
+            ((0, 63), (0, 0))
+        } else {
+            ((0, 0), (0, 63))
+        };
+        encoder.set_aom_quantizers(c, a).unwrap();
+        assert!(encoder.set_aom_quantizers((1, 0), (0, 63)).is_err());
+        assert!(encoder.set_aom_quantizers((0, 63), (1, 64)).is_err());
+        encoder.push_frame(&color, Some(&alpha), 41).unwrap();
+        assert!(encoder.set_aom_quantizers(a, c).is_err());
+        encoder.push_frame(&color, Some(&alpha), 43).unwrap();
+        let bytes = encoder.finish().unwrap();
+        let mut decoder = SequenceDecoder::new(&bytes).unwrap();
+        for duration in [41, 43] {
+            let frame = decoder.next().unwrap().unwrap();
+            assert_eq!(frame.duration, duration);
+            assert_eq!(frame.image.bytes == color.bytes, !lossless_alpha);
+            assert_eq!(frame.alpha.unwrap().bytes == alpha.bytes, lossless_alpha);
+        }
+        assert!(decoder.next().is_none());
+    }
+}

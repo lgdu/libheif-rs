@@ -60,6 +60,9 @@ pub(super) struct Frame {
     prem: bool,
     format: i32,
     mode: EncodeMode,
+    alpha_mode: EncodeMode,
+    quantizers: (u32, u32),
+    alpha_quantizers: (u32, u32),
     duration: u32,
 }
 const AUXL: u32 = u32::from_be_bytes(*b"auxl");
@@ -276,12 +279,12 @@ impl Movie {
                     VisualHandler::Picture
                 };
                 macro_rules! write_visual {
-                    ($codec:ident) => {{
+                    ($codec:ident $(, $bounds:ident)?) => {{
                         let opts = $codec::SequenceEncodingOptions {
                             timescale: t.opts.scale,
                             plays,
                             color: f.mode,
-                            alpha: EncodeMode::Lossless,
+                            alpha: f.alpha_mode,
                             // with_profile applies the resolved GOP parameters.
                             keyframe_interval: 1,
                             threads: 1,
@@ -292,6 +295,7 @@ impl Movie {
                             Some(&t.defaults.sequence),
                         )
                         .map_err(|_| ENCODE)?;
+                        $(enc.$bounds(f.quantizers, f.alpha_quantizers).map_err(|_| ENCODE)?;)?
                         if map.is_empty() {
                             if let Some(file) = cover {
                                 enc.set_encoded_cover(file).map_err(|_| ENCODE)?
@@ -310,7 +314,7 @@ impl Movie {
                 if f.format == 1 {
                     write_visual!(heif_heic)
                 } else {
-                    write_visual!(heif_avif)
+                    write_visual!(heif_avif, set_aom_quantizers)
                 }
             };
             map.insert(t.id, id);
@@ -689,11 +693,6 @@ unsafe extern "C" fn heif_track_encode_sequence_image(
             return Err(BAD);
         }
         let (main, alpha) = pixels::prepare(image, enc, &options, d.profile)?;
-        let mode = if enc.lossless {
-            EncodeMode::Lossless
-        } else {
-            EncodeMode::Lossy(enc.quality)
-        };
         if e.frames
             .first()
             .is_some_and(|f| f.format != enc.format || f.alpha.is_some() != alpha.is_some())
@@ -738,7 +737,10 @@ unsafe extern "C" fn heif_track_encode_sequence_image(
             alpha,
             prem: e.alpha && image.premultiplied,
             format: enc.format,
-            mode,
+            mode: enc.encode_mode(false),
+            alpha_mode: enc.encode_mode(true),
+            quantizers: enc.quantizers(false),
+            alpha_quantizers: enc.quantizers(true),
             duration: image.extra.duration,
         });
         if let Some(mut aux) = aux {

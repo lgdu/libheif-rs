@@ -35,9 +35,12 @@ else
         -Wl,-rpath-link,"$prefix/lib:$LD_LIBRARY_PATH" -lheif -o "$reg/reference"
     python3 benchmarks/sequence/regions.py --work "$reg" --check
     cp "$reg/regions.csv" "$P24_REPORT/p24-regions.csv"
-    cc -std=c11 -O2 -Wall -Wextra -Werror -Wno-unused-function -Wno-deprecated-declarations \
-        -I"$prefix/include" "$p24_dir/messages.c" -L"$prefix/lib" \
-        -Wl,-rpath-link,"$prefix/lib:$LD_LIBRARY_PATH" -lheif -ldl -o "$run/messages"
+    for probe in messages movie_alpha; do
+        cc -std=c11 -O2 -Wall -Wextra -Werror -Wno-unused-function -Wno-deprecated-declarations \
+            -I"$prefix/include" "$p24_dir/$probe.c" -L"$prefix/lib" \
+            -Wl,-rpath-link,"$prefix/lib:$LD_LIBRARY_PATH" -lheif -ldl -o "$run/$probe"
+    done
+    python3 "$p24_dir/movie_alpha.py"
     cargo build --locked --no-default-features --target-dir "$run/import-build" -p heif-capi
     mkdir -p "$run/builtin"
     ln -s "$run/import-build/debug/libheif.so" "$run/builtin/libheif.so.1"

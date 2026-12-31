@@ -326,7 +326,18 @@ HevcSequence *heif_rs_x265_sequence_new(const SequenceConfig *s, SequencePacket 
     seq->open_gop = s->open_gop;
     x265_param *p = seq->params = api->param_alloc();
     lock_setup();
-    if (!p || api->param_default_preset(p, "medium", NULL)) goto done;
+    if (!p || api->param_default_preset(p, s->content ? "slow" : "medium", s->content ? "ssim" : NULL)) goto done;
+    if (s->content) {
+        // Use the public libheif 1.23.7 defaults only for a sequence profile.
+        // Native callers without one keep the existing x265 encoder choices.
+        const char *settings[][2] = {
+            {"limit-modes", "0"}, {"limit-refs", "0"}, {"rskip", "0"},
+            {"rect", "1"}, {"amp", "1"}, {"aq-mode", "1"}, {"psy-rd", "1.0"},
+            {"psy-rdoq", "1.0"}, {"tu-intra-depth", "2"},
+        };
+        for (size_t i = 0; i < sizeof(settings) / sizeof(settings[0]); ++i)
+            if (api->param_parse(p, settings[i][0], settings[i][1])) goto done;
+    }
     p->sourceWidth = (int)s->width;
     p->sourceHeight = (int)s->height;
     p->internalBitDepth = (int)s->depth;

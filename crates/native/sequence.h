@@ -12,6 +12,7 @@ typedef struct {
     // content = 0 preserves the original Rust settings, 1 = pict, 2 = vide.
     uint32_t keyint_min, content, alpha;
     uint32_t gop; // 0 intra, 1 low delay, 2 unrestricted, 3 no profile
+    uint32_t min_q, max_q; // libaom sequence quantizer bounds
 } SequenceConfig;
 
 // The encoder owns the bytes until its next call. A frame index travels

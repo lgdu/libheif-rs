@@ -5,6 +5,7 @@
 import argparse
 from collections import Counter
 import csv
+import io
 from hashlib import sha256
 from itertools import product
 import math
@@ -74,6 +75,53 @@ def stable_rgb(rows, panel):
         )
 
 
+def sequence_replay(path, rows, old_sha, changes=None):
+    """Invert the reviewed P24 encoder digests, then verify *all* P21 bytes.
+
+    C and C++ compare both readers on the same files in p135.py. Only a
+    Rust writer can change the compressed bytes or the resulting pixels.
+    Timelines, original-writer results, callback order, errors and test
+    identities remain covered by the original SHA-256.
+    """
+    if changes is None:
+        changes = read(DOCS / "p24/sequence-changes.csv")
+    unique(changes, 182, "panel index")
+    require(Counter(c["panel"] for c in changes) ==
+            {"p135-observations.csv": 114, "p141b-plugin.csv": 68}, "changed P24 encoder scope")
+    restored = [row.copy() for row in rows]
+    for change in changes:
+        if change["panel"] != path.name:
+            continue
+        no = int(change["index"])
+        require(0 <= no < len(rows), "bad encoder observation index")
+        row = restored[no]
+        before, now = (change[k] for k in ("previous", "current"))
+        pattern = "[0-9a-f]{8}" if "case" in row else "[0-9a-f]{8}/[0-9a-f]{8}"
+        require(before != now and all(re.fullmatch(pattern, x) for x in (before, now)),
+                "invalid P24 digest change")
+        if "case" in row:
+            key = row["case"] + "/" + row["line"]
+            data = row["value"].split(" ")
+            require("-rust-" in key and data[0].startswith("frame-1-") and data[2] == now,
+                    f"unexpected frame digest at {key}")
+            data[2] = before
+            row["value"] = " ".join(data)
+        else:
+            key = "/".join(row[k] for k in ("writer", "format", "layout", "mode"))
+            # The original raw skip leaves its cursor on the old sample.
+            # Keep the two observed packet streams separate in that case.
+            a, b = row["original_packet_hash"], row["rust_packet_hash"]
+            require(row["writer"] == "rust" and f"{a}/{b}" == now and (a == b or row["mode"] == "skip"),
+                    f"unexpected plugin packets at {key}")
+            row["original_packet_hash"], row["rust_packet_hash"] = before.split("/")
+        require(key == change["key"], f"wrong encoder case {key}")
+    buf = io.StringIO(newline="")
+    writer = csv.DictWriter(buf, fieldnames=list(rows[0]), lineterminator="\n")
+    writer.writeheader()
+    writer.writerows(restored)
+    require(sha256(buf.getvalue().encode()).hexdigest() == old_sha, f"unreviewed change in {path}")
+
+
 def legacy(root, summary):
     expected = read(DOCS / "p21/regression.csv")
     unique(expected, 169, "panel file")
@@ -87,6 +135,9 @@ def legacy(root, summary):
         if file in {"p13-rgb8.csv", "c-rgb8.csv"}:
             stable_rgb(rows, panel)
             kind = "same-pixels"
+        elif file in {"p135-observations.csv", "p141b-plugin.csv"}:
+            sequence_replay(path, rows, entry["sha256"])
+            kind = "encoder-profile"
         elif panel == "linux-summary" and file == "p13-native.csv":
             # Keep previous snapshots as controls. Only the named C
             # tests can change. Also check the complete live roster per CPU.
