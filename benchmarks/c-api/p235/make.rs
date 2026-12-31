@@ -119,6 +119,121 @@ fn main() -> Result<()> {
             }
             Ok(())
         }
+        Some("repack" | "shared" | "display" | "movie" | "masters" | "pyramid") => {
+            edit(&std::env::args().nth(1).unwrap())
+        }
         _ => Err("unexpected test".into()),
     }
+}
+
+#[derive(Default)]
+struct Segments {
+    bytes: Vec<u8>,
+    calls: usize,
+    fail: bool,
+}
+impl std::io::Write for Segments {
+    fn write(&mut self, data: &[u8]) -> std::io::Result<usize> {
+        self.calls += 1;
+        if self.calls == 2 {
+            return Err(std::io::ErrorKind::Interrupted.into());
+        }
+        if self.fail && self.calls == 4 {
+            return Err(std::io::ErrorKind::BrokenPipe.into());
+        }
+        let n = data.len().min(7);
+        self.bytes.extend(&data[..n]);
+        Ok(n)
+    }
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+fn edit(op: &str) -> Result<()> {
+    let data = fs::read("base.bin")?;
+    let mut w = heif_core::RegionWriter::new(&data)?;
+    let mut output = Vec::new();
+    match op {
+        "repack" => {}
+        "shared" => {
+            w.set_primary_image(3)?;
+            assert!(w.set_primary_image(2).is_err());
+            for invalid in [
+                vec![(2, 3)],
+                vec![(2, 0)],
+                vec![(2, 65536)],
+                vec![(2, 9)],
+                vec![(2, 11), (2, 22)],
+                vec![(4, 77)],
+            ] {
+                assert!(w.write_with_item_ids(&invalid).is_err());
+            }
+            output = w.write_with_item_ids(&[(1, 3), (2, 112), (3, 1)])?;
+        }
+        "pyramid" => output = w.write_with_item_ids(&[(1, 6), (6, 1), (3, 126)])?,
+        "masters" => {
+            w.set_primary_image(3)?;
+            assert!(w.set_primary_image(1).is_err());
+            let index = ImageIndex::parse(&data)?;
+            let brand = if &index.item(3).unwrap().kind == b"av01" {
+                *b"avif"
+            } else {
+                *b"heic"
+            };
+            w.set_file_type(heif_core::FileType::new(brand, 0, &[*b"mif1", brand])?)?;
+            w.add_compatible_brand(*b"mif1")?;
+        }
+        "display" => {
+            let dir = ImageIndex::parse(&data)?;
+            let mut mdcv = dir.associated_properties(1)?[3].payload.to_vec();
+            mdcv[16..20].copy_from_slice(&7_000_000u32.to_be_bytes());
+            w.edit_display_property(1, 4, Some(&mdcv))?;
+            w.edit_display_property(1, 5, None)?;
+            w.edit_display_property(1, 6, None)?;
+            assert!(w.edit_display_property(1, 0, None).is_err());
+            assert!(w.edit_display_property(1, 1, None).is_err());
+            assert!(w.edit_display_property(1, 4, Some(&mdcv[..16])).is_err());
+            assert!(w.edit_display_property(1, 6, Some(&[1; 8])).is_err());
+            assert!(w.edit_display_property(3, 4, None).is_err());
+        }
+        "movie" => {
+            assert!(w.write_with_item_ids(&[(1, 2)]).is_err());
+            for brand in [*b"q235", *b"q235", *b"s235"] {
+                w.add_compatible_brand(brand)?;
+            }
+            let mut broken = Segments {
+                fail: true,
+                ..Default::default()
+            };
+            assert_eq!(
+                w.write_to(&mut broken).unwrap_err().kind(),
+                std::io::ErrorKind::BrokenPipe
+            );
+            assert_eq!(broken.bytes.len(), 14);
+            let mut sink = Segments::default();
+            w.write_to(&mut sink)?;
+            w.write_to(fs::File::create("direct.bin")?)?;
+            assert!(sink.calls > 20);
+            assert_eq!(fs::read("direct.bin")?, sink.bytes);
+            assert_eq!(sink.bytes, w.write()?);
+            let movie = heif_core::SequenceMovie::parse(&data)?;
+            let copy = heif_core::SequenceMovie::parse(&sink.bytes)?;
+            for t in movie.tracks() {
+                let a = movie.samples(t.id)?;
+                let b = copy.samples(t.id)?;
+                assert_eq!(a.len(), b.len());
+                for (a, b) in a.iter().zip(b.iter()) {
+                    assert_eq!(a.bytes, b.bytes);
+                }
+            }
+            output = sink.bytes;
+        }
+        _ => unreachable!(),
+    }
+    if output.is_empty() {
+        output = w.write()?;
+    }
+    fs::write("edited.bin", output)?;
+    Ok(())
 }

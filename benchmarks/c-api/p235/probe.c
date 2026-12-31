@@ -33,6 +33,44 @@ static void info(heif_context *c) {
     assert(n == heif_context_get_number_of_items(c));
     ids(n, list);
 }
+static void timeline(heif_context *c, unsigned id) {
+    heif_track *t = heif_context_get_track(c, id);
+    assert(t && heif_track_get_id(t) == id);
+    heif_decoding_options *o = heif_decoding_options_alloc();
+    o->num_codec_threads = 1;
+    for (int i = 0; i < 8; ++i) {
+        heif_image *img = NULL;
+        heif_error e =
+            heif_track_decode_next_image(t, &img, heif_colorspace_undefined, heif_chroma_undefined, o);
+        status(e);
+        if (e.code || !img)
+            break;
+        heif_content_light_level cl = {0};
+        if (heif_image_has_content_light_level(img))
+            heif_image_get_content_light_level(img, &cl);
+        printf(".%u.%u,", cl.max_content_light_level, cl.max_pic_average_light_level);
+        heif_image_release(img);
+    }
+    heif_decoding_options_free(o);
+    heif_track_release(t);
+}
+
+static void light(heif_context *c, unsigned id) {
+    heif_image_handle *h = NULL;
+    OK(heif_context_get_image_handle(c, id, &h));
+    heif_content_light_level l = {0};
+    heif_mastering_display_colour_volume m = {0};
+    heif_ambient_viewing_environment a = {0};
+    int stored = heif_image_handle_get_content_light_level(h, &l);
+    int display = heif_image_handle_get_mastering_display_colour_volume(h, &m);
+    int ambient = heif_image_handle_get_ambient_viewing_environment(h, &a);
+    printf("%d.%u.%u,%d.%u.%u,%d.%u.%u.%u,%u", stored, l.max_content_light_level,
+           l.max_pic_average_light_level, display, m.max_display_mastering_luminance,
+           m.min_display_mastering_luminance, ambient, a.ambient_illumination, a.ambient_light_x,
+           a.ambient_light_y, heif_image_handle_get_nominal_diffuse_white_luminance(h));
+    heif_image_handle_release(h);
+}
+
 static void item(heif_context *c, unsigned id, int raw) {
     const char *name = heif_item_get_item_name(c, id);
     char *lang = NULL;
@@ -294,6 +332,10 @@ int main(int argc, char **argv) {
             props(c, id);
         else if (!strcmp(op, "groups"))
             groups(c, id, argv[5]);
+        else if (!strcmp(op, "timeline"))
+            timeline(c, id);
+        else if (!strcmp(op, "light"))
+            light(c, id);
         else if (!strcmp(op, "choose"))
             choose(c, id);
         else if (!strcmp(op, "relations"))

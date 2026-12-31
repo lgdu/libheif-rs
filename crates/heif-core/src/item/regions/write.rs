@@ -174,18 +174,20 @@ struct Addition {
     refs: Vec<u16>,
 }
 
+mod directory;
 mod import;
 mod tiles;
 use import::Imported;
 
 /// Edit regions, masks and captions in a self-contained image or movie cover.
 /// Rebuilds the item tables and copies compressed data without transcoding.
-/// Existing IDs are preserved. Files with ISO alternative or pyramid groups
+/// By default existing IDs are preserved. Files with ISO alternative or pyramid groups
 /// allow edits to existing items only, to keep their entity IDs intact.
 /// External data, protected items
 /// and unknown top-level boxes cannot be relocated by this writer.
 pub struct RegionWriter<'a> {
     index: ImageIndex<'a>,
+    directory: directory::Edits,
     additions: Vec<Addition>,
     replacements: BTreeMap<u16, Addition>,
     imported: BTreeMap<u16, Imported>,
@@ -196,7 +198,7 @@ pub struct RegionWriter<'a> {
     remaining: usize,
 }
 
-// The editor never renumbers source items. Limit group relocation to known,
+// Limit group relocation to known,
 // item-only groups. Even a valid altr that includes movie tracks needs a
 // different resolver and cannot be copied on the basis of the item table.
 fn check_groups(index: &ImageIndex<'_>, groups: &[u8]) -> Result<()> {
@@ -287,6 +289,7 @@ impl<'a> RegionWriter<'a> {
         }
         Ok(Self {
             index,
+            directory: directory::Edits::default(),
             additions: Vec::new(),
             replacements: BTreeMap::new(),
             imported: BTreeMap::new(),
@@ -593,6 +596,8 @@ impl<'a> RegionWriter<'a> {
         }
         let mut links = BTreeMap::new();
         let mut retained = BTreeSet::new();
+        let mut replaced = BTreeSet::new();
+        let mut pending = Vec::new();
         visit_associations(iprp, |id, a| {
             if links.contains_key(&id) || self.index.item(id).is_none() {
                 return Err(Error::Invalid("annotation ipma"));
@@ -601,6 +606,7 @@ impl<'a> RegionWriter<'a> {
             let mut r = Reader(a.fields);
             let mut fields = Vec::new();
             let flag = 1 << (8 * a.bytes - 1);
+            let mut ordinal = 0;
             while !r.0.is_empty() {
                 let value = r.uint(a.bytes)?;
                 if value == 0 {
@@ -608,6 +614,16 @@ impl<'a> RegionWriter<'a> {
                 }
                 let idx = value & (flag - 1);
                 let prop = a.props[idx - 1].ok_or(Error::Invalid("property"))?;
+                ordinal += 1;
+                if let Some(replacement) = self.directory.display.get(&(id, ordinal)) {
+                    replaced.insert(idx);
+                    if let Some(data) = replacement {
+                        pending.push((id, fields.len(), prop.kind, data));
+                        // The final index follows the retained shared entries.
+                        fields.push(if value & flag != 0 { 128 } else { 0 });
+                    }
+                    continue;
+                }
                 if self.cameras.contains_key(&id) && crate::capture::camera_property(prop) {
                     continue;
                 }
@@ -634,7 +650,8 @@ impl<'a> RegionWriter<'a> {
             if i >= MAX_PROPERTIES {
                 return Err(Error::Limit);
             }
-            if (managed(b)
+            if (replaced.contains(&(i + 1))
+                || managed(b)
                 || &b.kind == b"elng"
                 || (!self.cameras.is_empty() && crate::capture::camera_property(b)))
                 && !retained.contains(&(i + 1))
@@ -649,6 +666,17 @@ impl<'a> RegionWriter<'a> {
             for value in fields {
                 *value = (*value & 128) | mapping[(*value & 127) as usize];
             }
+        }
+        for (id, position, kind, data) in pending {
+            n += 1;
+            if n > MAX_PROPERTIES {
+                return Err(Error::Limit);
+            }
+            w.leaf(&kind, data);
+            let fields = links
+                .get_mut(&id)
+                .ok_or(Error::Missing("display association"))?;
+            fields[position] |= n as u8;
         }
         for (&id, props) in self.updates.iter().chain(&self.cameras) {
             for (kind, bytes) in props {
@@ -827,13 +855,11 @@ impl<'a> RegionWriter<'a> {
     ) -> Result<Vec<u8>> {
         let index = &self.index;
         let mut w = Writer(Vec::new());
-        w.leaf(b"ftyp", required(index.file, b"ftyp")?);
+        self.write_type(&mut w)?;
         let meta = w.start(b"meta");
         w.u32(0);
         w.leaf(b"hdlr", required(index.meta, b"hdlr")?);
-        if let Some(pitm) = unique(index.meta, b"pitm")? {
-            w.leaf(b"pitm", pitm);
-        }
+        self.write_primary(&mut w)?;
         if let Some(groups) = unique(index.meta, b"grpl")? {
             // Entity groups reference IDs, never offsets. Do not introduce
             // additional item IDs in the group's shared numbering space.

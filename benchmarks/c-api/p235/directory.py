@@ -131,6 +131,8 @@ def masters(test, codec):
     d.link(b"auxl", 5, 2, 3)
     test.load(codec, "mixed", d)
     run("./make", "depth")
+    run("./make", "masters")
+    switched = (WORK / "edited.bin").read_bytes()
     check(test.call("info", 0) == [OK, OK, "2", "2 3", "1 2 3 4 5"], codec)
     check(
         test.call("choose", 3)
@@ -154,6 +156,13 @@ def masters(test, codec):
         check(
             fields[1] == "4.64.64" and fields[3] == "5.3.1111.0.25.64.-2.30.7.0.cbf29ce484222325", fields
         )
+
+    previous = [test.call("item", i, 0, 0) for i in range(1, 6)]
+    test.load(codec, "mixed-edited", switched)
+    check(test.call("info", 0) == [OK, OK, "3", "2 3", "1 2 3 4 5"], codec)
+    for i, record in enumerate(previous, 1):
+        check(test.call("item", i, 0, 0) == record, codec, i)
+    test.raw(0)
 
 
 def auxiliary(test, codec):
@@ -234,6 +243,14 @@ def pyramid(test, codec):
             check(test.call("groups", i, kind) == [OK, "|".join(values)], codec, i, kind)
         if i:
             test.raw(i)
+
+    run("./make", "pyramid")
+    test.load(codec, "remap-pyramid", (WORK / "edited.bin").read_bytes())
+    check(
+        test.call("groups", 0, "all") == [OK, "70796d64.8.6 2 126|70796d64.9.4 5 1|616c7472.10.126 1"],
+        codec,
+    )
+    test.raw(126)
 
 
 def main():

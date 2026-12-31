@@ -10,3 +10,4 @@ bash "$src/clients.sh"
 rustc --edition=2024 "${args[@]}" "$src/make.rs" -o "$run/make"
 (cd "$run" && ./make)
 python3 "$src/directory.py"
+python3 "$src/edits.py"
