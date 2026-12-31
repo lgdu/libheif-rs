@@ -303,11 +303,14 @@ impl<'a> ImageIndex<'a> {
 
     fn overlay_node(&self, id: u32, alpha: bool, budget: usize) -> Result<DerivedNode<'a>> {
         let info = self.item(id).ok_or(Error::Missing("overlay input"))?;
-        // thmb describes another use of the same compressed image. It
-        // does not make the packet a dependent or auxiliary stream. The
-        // caller still validates its dimg/base dependencies and charges
-        // every placement. Keep the role check for masks and canvases.
-        let shared = !alpha && matches!(&info.kind, b"av01" | b"hvc1");
+        // A self-contained opaque thumbnail may also supply a colour
+        // packet. Keep the role check for auxiliary-dependent inputs:
+        // using their shared coverage here would also affect a sibling.
+        let shared = info.is_thumbnail
+            && !alpha
+            && !info.is_mask
+            && matches!(&info.kind, b"av01" | b"hvc1")
+            && self.auxiliary_images(id).next().is_none();
         if info.protected || (info.is_thumbnail && !shared) || info.is_auxiliary != alpha {
             return Err(Error::Unsupported("overlay image role"));
         }
