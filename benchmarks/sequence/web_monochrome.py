@@ -13,13 +13,21 @@ from webcodecs import local_page, PROFILES
 
 
 CHECK = """
-async ({ cases, route }) => {
+async ({ cases, route, depth }) => {
   const {createHeicReader, createHeicStillDecoder} = await import('./webcodecs.mjs');
   const reader = await createHeicReader();
   const still = await createHeicStillDecoder();
   const rows = [];
   for (const c of cases) {
     const file = new Uint8Array(await (await fetch(c.name)).arrayBuffer());
+    let ref, software;
+    if (depth) {
+      ref = new Uint8Array(await (await fetch(c.name+'.rgba')).arrayBuffer());
+      software = still(file);
+      if (software.format !== 'RGBA' || software.width !== c.width || software.height !== c.height ||
+          software.data.length !== ref.length || software.data.some((v,i) => v !== ref[i]))
+        throw new Error('explicit software RGBA mismatch ' + c.name);
+    }
     for (const hardwareAcceleration of ['no-preference', 'prefer-hardware', 'prefer-software']) {
       const options = { hardwareAcceleration };
       const [claim] = await reader.probe(file, options);
@@ -58,6 +66,23 @@ async ({ cases, route }) => {
         }
         row.push(preferred.backend, calls, preferred.nativeFailure ?? '', direct);
       }
+      if (depth) {
+        // Record the actual surface even when a hardware preference was
+        // requested. A browser accepting the request does not identify its GPU.
+        let samples = 0, changes = 0, max = 0;
+        if (frame.format === 'RGBA') {
+          if (frame.data.length !== ref.length) throw new Error("RGBA extent");
+          samples = ref.length;
+          for (let i=0; i<samples; i++) {
+            const delta = Math.abs(frame.data[i]-ref[i]);
+            if (delta) changes++;
+            max = Math.max(max,delta);
+          }
+        }
+        row.push(frame.sourceFormat ?? '', frame.colorSpace?.matrix ?? '',
+                 String(frame.colorSpace?.fullRange ?? ''), samples,
+                 samples ? changes : '', samples ? max : '', software.data.length);
+      }
       rows.push(row);
     }
   }
@@ -76,14 +101,17 @@ def run(args):
     for i, (row, (_, file)) in enumerate(zip(records, files, strict=True)):
         if row['status'] != 'demuxed' or row['category'] != 'still':
             continue
-        if row['chroma'] != 400 and row['path'] != 'examples/example.heic':
+        if (row['chroma'] != 400 and row['path'] != 'examples/example.heic'
+                and not (args.depth and row['depth'] >= 10)):
             continue
         name = f'sample-{i}.heic'
         width, height, rgba = reference(args.reference, file)
         tasks.append(dict(name=name, width=width, height=height, mono=row['chroma'] == 400, sha=sha256(rgba).hexdigest()))
         selected[name] = row
         assets[name] = file
-    require(len(tasks) == 9, 'expected eight monochrome files and a color control')
+        if args.depth:
+            assets[name+'.rgba'] = rgba
+    require(len(tasks) == (23 if args.depth else 9), 'unexpected monochrome or high-depth panel')
     with sync_playwright() as pw:
         for profile in PROFILES:
             prefs = {'dom.media.webcodecs.h265.enabled': True} if profile == 'firefox-h265' else {}
@@ -91,7 +119,7 @@ def run(args):
                        else pw.firefox.launch(firefox_user_prefs=prefs))
             with browser:
                 page = local_page(browser, assets)
-                results = page.evaluate(CHECK, dict(cases=tasks, route=args.route))
+                results = page.evaluate(CHECK, dict(cases=tasks, route=args.route, depth=args.depth))
                 for name, *values in results:
                     row = selected[name]
                     yield (profile, browser.version, row['source'], row['path'], row['chroma'],
@@ -108,12 +136,20 @@ def main():
     mode = ap.add_mutually_exclusive_group()
     mode.add_argument('--check', action='store_true')
     mode.add_argument('--route', action='store_true', help='verify opt-in monochrome routing')
+    mode.add_argument('--depth', action='store_true', help='include 10/12-bit color stills and inspect surfaces')
     args = ap.parse_args()
+    if args.depth:
+        args.route = True
     rows = list(run(args))
     output = args.work / ('web-routing.csv' if args.route else 'web-monochrome.csv')
+    if args.depth:
+        output = args.work / 'p232-surfaces.csv'
     with output.open('w', newline='') as f:
         writer = csv.writer(f, lineterminator='\n')
         extra = ('preferred', 'software_calls', 'native_error', 'preferred_sha256') if args.route else ()
+        if args.depth:
+            extra += ('surface', 'matrix', 'full_range', 'rgba_values', 'changed_values', 'max_delta',
+                      'software_exact_values')
         writer.writerow(('runtime', 'version', 'source', 'path', 'chroma', 'depth', 'crop',
                          'preference', 'claim', 'actual', 'frames', 'backend', 'format',
                          'output_sha256', 'reference_rgba_sha256', *extra))
