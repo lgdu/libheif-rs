@@ -14,7 +14,9 @@ from catalog import (COLUMNS, DEST, DIGEST, ROOT, UPSTREAM, VERSION,
                      feature_rows, source_files)
 from configuration import build_options, cli_options, codecs, encoder_parameters, extra_codecs
 from headers import bindings, headers, public_headers, verify_exports
+from feature_report import audit_report
 from report import report
+import feature_audit
 import review
 
 HERE = Path(__file__).resolve().parent
@@ -85,15 +87,21 @@ def apply_status(tables, path, *, direct=True, latest=True):
     if direct:
         review.p14(tables)
         if latest:
-            review.p15(tables)
-            review.p162(tables)
-            review.experimental_images(tables)
-            review.p20(tables)
-            review.p21(tables["features"])
-            review.p219(tables)
-            review.p22(tables)
-            review.p23(tables)
+            append_history(tables)
+            feature_audit.apply(tables["features"])
     return previous
+
+
+def append_history(tables):
+    """Keep earlier scope notes and test associations independently reproducible."""
+    review.p15(tables)
+    review.p162(tables)
+    review.experimental_images(tables)
+    review.p20(tables)
+    review.p21(tables["features"])
+    review.p219(tables)
+    review.p22(tables)
+    review.p23(tables)
 
 
 def validate(tables, data):
@@ -134,7 +142,12 @@ def validate(tables, data):
 
 
 def outputs(tables):
-    result = {DEST.parent / "compatibility.zh-CN.md": report(tables, TABLES)}
+    audit = feature_audit.current(tables["features"])
+    result = {
+        DEST.parent / "compatibility.zh-CN.md": report(tables, TABLES, audit),
+        DEST.parent / "feature-audit.csv": feature_audit.export(audit),
+        DEST.parent / "feature-audit.zh-CN.md": audit_report(audit),
+    }
     for key, rows in tables.items():
         out = io.StringIO()
         writer = csv.writer(out, lineterminator="\n")
@@ -146,6 +159,9 @@ def outputs(tables):
 
 def render_html(tables, target):
     values = {"names": TABLES, "columns": COLUMNS, "upstream": UPSTREAM, "version": VERSION,
+              "edition": feature_audit.EDITION, "reasons": feature_audit.REASONS,
+              "fields": feature_audit.CSV_FIELDS,
+              "assessment": feature_audit.current(tables["features"]),
               "audit": review.p23_audit(), "calls": review.direct_calls("p23"),
               "rows": {key: [astuple(r) for r in rows] for key, rows in tables.items()}}
     payload = json.dumps(values, ensure_ascii=False, separators=(",", ":")).replace("<", "\\u003c")
@@ -189,6 +205,9 @@ def main():
     if args.html:
         render_html(tables, args.html)
     print(" / ".join(f"{key} {len(rows)}" for key, rows in tables.items()))
+    counts = feature_audit.totals(feature_audit.current(tables["features"]))
+    print(f"Contracts {feature_audit.EDITION} · implemented {counts['已实现']}/{counts['总计']}"
+          f" · verified {counts['已验证']}/{counts['总计']} · differences {counts['差异复现']}")
 
 
 if __name__ == "__main__":

@@ -1,0 +1,10 @@
+request,files,wrapper_exact,decoder_exact,end_to_end_exact
+native,8,8,8,8
+passthrough,8,8,8,8
+444,8,8,8,8
+native8,8,8,8,8
+raw,8,8,8,8
+rgb-be,8,8,8,8
+rgb-le,8,8,8,8
+rgba-be,8,8,8,8
+rgba-le,8,8,8,8

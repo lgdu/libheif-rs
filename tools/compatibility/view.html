@@ -5,17 +5,49 @@
 <title>libheif-rs · 功能兼容性矩阵</title>
 <style>
 :root{font:15px/1.55 system-ui,"Noto Sans SC",sans-serif;color:#192e35;background:#f3f6f5;--green:#00675b;--line:#d8e2e1}
-*{box-sizing:border-box}label[hidden]{display:none}body{margin:0}header{background:#102f36;color:white;padding:22px 4vw}
+*{box-sizing:border-box}[hidden]{display:none!important}body{margin:0}header{background:#102f36;color:white;padding:22px 4vw}
 main{padding:20px 4vw 32px}h1{font-size:clamp(22px,3vw,31px);margin:0 0 6px;letter-spacing:-.02em}
 header p{margin:0;color:#c4dddb}header a{color:#aff3d7}a{color:#00685e;text-underline-offset:3px}
 button,input,select{font:inherit;color:inherit;background:white;padding:8px 12px;border:1px solid #b7cdca;border-radius:6px;max-width:100%}
 button{cursor:pointer}button:disabled{cursor:default;opacity:.45}button:enabled:hover{background:#e5f4ee}
 :focus-visible{outline:3px solid #329c88;outline-offset:2px}
 .controls,.bar,#cards{display:flex;flex-wrap:wrap;align-items:end;gap:10px}
-#cards{margin:0 0 16px;align-items:stretch}
+#cards{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));margin:0 0 10px;align-items:stretch}
+#cards button[aria-pressed=true]{border-color:#37877b;box-shadow:inset 0 0 0 1px #37877b;background:#ebf8f4}
+#cards .percent{font-size:15px;font-weight:600;color:#08705e;white-space:nowrap}
+#cards button span.hint{font-size:12px;color:#49605e;display:block}
+#cards button meter{display:block;width:100%;height:7px;appearance:none;background:#ddeae6;border:0;border-radius:4px;margin-top:5px}
+meter::-webkit-meter-bar{border:0;background:#ddeae6;height:7px}
+meter::-webkit-meter-optimum-value{background:#008270;border-radius:5px}
+meter::-moz-meter-bar{background:#008270;border-radius:5px}
+#cards button[data-kind="missing"] strong,#cards button[data-kind="difference"] strong{color:#933b21}
+#reasons{display:flex;align-items:center;gap:7px;flex-wrap:wrap;margin:10px 0 16px}
+#reasons small{font-size:13px;color:#526869}
+#reasons button{font-size:13px;border-radius:16px;padding:4px 11px;border:1px solid #c8d9d6}
+#reasons button[aria-pressed="true"]{background:var(--green);color:white;border-color:var(--green)}
+#reasons button b{margin-left:7px}
+#historyFilter{margin-top:7px}
+#historyFilter summary{display:inline-block}
+#historyFilter summary::before{content:"▸  "}
+#historyFilter[open] summary::before{content:"▾  "}
+#historyFilter .controls{margin-top:6px}
+#historyFilter small{font-size:12px;color:#546968;margin-left:8px}
+#export{font-size:13px;padding:4px 9px}
+.tag{white-space:nowrap}
+.code{font:600 12px/1.5 ui-monospace,monospace;display:inline-block;letter-spacing:.04em;color:#277064}
+.flag{margin:6px 0 0;font-size:13px;color:#33494b}
+.flag b{display:inline;font-size:13px;color:#12624e;margin-right:.6em}
+.flag.open b{color:#983e12}
+.source small{margin-top:6px}
+#body small.old{font-size:12px;color:#656b70}
+#body .audit-proof{margin-top:7px;background:#f6f9f8;border-radius:4px;padding:3px 8px}
+#body .audit-proof summary{margin:1px 0}
+#body .audit-proof b{margin-top:6px;font-size:13px}
+#body .review{margin-top:6px}
+#total{font-variant-numeric:tabular-nums}
 #cards button{flex:1 1 140px;text-align:left;border-color:var(--line);padding:12px 16px}
 #cards small,label{display:block;color:#455e65;font-size:13px;font-weight:550}
-#cards strong{font-size:24px;color:#16443d;padding-right:8px}#cards button:last-child strong{color:#933b21}
+#cards strong{font-size:24px;color:#16443d;padding-right:8px}
 label>*{display:block;width:100%;margin-top:4px;min-height:40px;font-size:14px;font-weight:400;color:#142e35}
 .search{flex:1 1 210px}.bar{justify-content:space-between;align-items:center;padding:16px 0 10px}
 #total{font-weight:650}.pager{display:flex;align-items:center;gap:10px;font-size:13px}
@@ -36,8 +68,15 @@ header a{white-space:nowrap}#version{margin-right:12px}
 @media(min-width:761px){
   .controls label:first-child{flex:1 1 160px;min-width:155px}
   .controls .search{flex:1.2 1 185px;min-width:155px}
-  .controls label:nth-last-child(2){flex:1 1 164px;min-width:135px}
+  .controls .search{min-width:190px}
+  #filters>.controls>label{max-width:23%}
+  #filters>.controls>label:not(.search){flex:1 1 100px}
+  #filters>.controls>label:first-child{flex:1.4 1 150px}
   #abiGroup{flex:1 1 160px;min-width:125px}
+}
+@media(max-width:1050px){
+  #cards{grid-template-columns:repeat(3,minmax(0,1fr))}
+  #cards button{padding:8px 12px}
 }
 @media(max-width:760px){
   header{padding:15px 4vw}header p{font-size:13px}#version{display:block}
@@ -45,7 +84,18 @@ header a{white-space:nowrap}#version{margin-right:12px}
   #cards button{padding:6px 10px;flex-basis:28%}
   #cards strong{font-size:20px}#cards small{font-size:12px}
   .controls{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px 9px}
-  .controls label:nth-child(-n+2){grid-column:1/-1}
+  .controls label:first-child,.controls .search,#historyFilter{grid-column:1/-1}
+  #filters>.controls .search{grid-row:1}
+  #cards .percent{font-size:12px}
+  #cards button span.hint{display:none}
+  #reasons{gap:4px;margin:4px 0 10px}
+  #reasons small{flex-basis:100%;font-size:12px}
+  #reasons button{font-size:12px;padding:3px 6px}
+  #reasons button b{margin-left:4px}
+  .pager{gap:6px;flex-wrap:wrap}
+  #export{font-size:12px}
+  #historyFilter .controls label:first-child{grid-column:auto}
+  #cards button{min-height:62px}
   label>*{margin-top:2px}.bar{padding:11px 0}
   #clearFilters{grid-column:1/-1;padding:5px 8px}
   .box{max-height:75vh}
@@ -60,39 +110,56 @@ header a{white-space:nowrap}#version{margin-right:12px}
   td b{font-size:16px}td small{margin-top:1px}td a{overflow-wrap:anywhere}
   .review{margin-bottom:0}.review small{margin-top:5px}summary{padding:5px 0}
 }
+@media(max-width:360px){#cards{grid-template-columns:repeat(2,minmax(0,1fr))}}
 </style>
 <header>
 <h1>libheif-rs　功能兼容性矩阵</h1>
-<p><span id="version"></span> <a href="https://github.com/lgdu/libheif-rs/blob/main/docs/roadmap.zh-CN.md">开发计划</a>　·　<a href="https://github.com/lgdu/libheif-rs/blob/main/docs/compatibility.zh-CN.md">统计口径</a>　·　<a href="https://github.com/lgdu/libheif-rs/blob/main/docs/p23.zh-CN.md">P23 验收</a></p>
+<p><span id="version"></span> <a href="https://github.com/lgdu/libheif-rs/blob/main/docs/roadmap.zh-CN.md">开发计划</a>　·　<a href="https://github.com/lgdu/libheif-rs/blob/main/docs/feature-audit.zh-CN.md">统计口径</a>　·　<a href="https://github.com/lgdu/libheif-rs/blob/main/docs/p23.zh-CN.md">P23 历史报告</a></p>
 </header>
 <main>
-<div id="cards"></div>
-<form class="controls" id="filters">
+<div id="cards" role="group" aria-label="固定范围统计，点击筛选功能"></div>
+<form id="filters">
+<div id="reasons" role="group" aria-label="按核对原因筛选">
+<small>按原因筛选 · 各项可重叠</small>
+</div>
+<div class="controls">
 <label>清单<select id="table"></select></label>
 <label id="abiGroup" hidden>C 接口范围<select id="abi"></select></label>
-<label class="search">关键词<input id="query" type="search" placeholder="条目、声明、文件、证据…"></label>
+<label class="search">关键词<input id="query" type="search" placeholder="编号、名称、证据…"></label>
+<label id="moduleGroup">功能模块<select id="module"></select></label>
 <label>实现状态<select id="impl"></select></label>
 <label>验证状态<select id="check"></select></label>
-<label>实现阶段<select id="phase"></select></label>
-<label>复核批次<select id="batch"></select></label>
-<label>复核方式<select id="audit"></select></label>
+<label id="deltaGroup">状态与 P23 对比<select id="change"></select></label>
+<label id="phaseGroup" hidden>阶段<select id="phase"></select></label>
 <button type="button" id="clearFilters">重置</button>
+</div>
+<details id="historyFilter">
+<summary>筛选 P23 历史记录<small id="historical"></small></summary>
+<div class="controls">
+<label>当时的批次<select id="batch"></select></label>
+<label>当时的复核方式<select id="audit"></select></label>
+</div>
+</details>
 </form>
 <div class="bar"><span id="total" aria-live="polite"></span>
-<div class="pager"><button id="prev">上一页</button><span id="page"></span><button id="next">下一页</button></div></div>
+<div class="pager"><button id="export">导出筛选结果 CSV</button><button id="prev">上一页</button><span id="page"></span><button id="next">下一页</button></div></div>
 <div class="box" tabindex="0">
-<table><colgroup><col style="width:19%"><col style="width:18%"><col style="width:9%"><col style="width:10%"><col style="width:38%"><col style="width:6%"></colgroup>
-<thead><tr><th>条目与来源</th><th>上游声明或范围</th><th>实现</th><th>验证</th><th>当前行为与证据</th><th>阶段</th></tr></thead>
+<table><colgroup><col style="width:16%"><col style="width:21%"><col style="width:10%"><col style="width:10%"><col style="width:36%"><col style="width:7%"></colgroup>
+<thead><tr><th>条目与来源</th><th id="scopeHead">通过条件与范围</th><th>实现</th><th>验证</th><th>当前行为与证据</th><th id="phaseHead">历史阶段</th></tr></thead>
 <tbody id="body"></tbody></table><div id="empty" hidden>未找到符合条件的条目。可清除筛选或选择全部清单。</div>
 </div>
-<footer>各表统计单位不同。功能只按列明的范围验收。相关 Rust 测试仅作查找线索，原版运行结果须独立记录。当前快照可离线搜索，源码与证据链接需要联网。</footer>
+<footer>顶部统计仅按固定范围内的功能等权计算。差异复现和局部验证不计入已验证。原版问题含已观察到的限制，不能按上游缺陷数理解。真机待验证与软件路径独立记录。可离线检索与导出，仓库链接需要联网。</footer>
 </main>
 <script>
 "use strict";
 const data = /* INVENTORY */;
 const $ = id => document.getElementById(id);
 const all = Object.entries(data.rows).flatMap(([key, rows]) => rows.map(row => [key, row]));
-const audit = new Map(data.audit.map(a => [a.模块 + "/" + a.条目, a]));
+const inventory = rows => new Map(rows.map(a => [a.模块 + "/" + a.条目, a]));
+const historyRows = inventory(data.audit);
+const assessed = inventory(data.assessment);
+const repo = "https://github.com/lgdu/libheif-rs/blob/main/";
+const evaluate = (key, row) => key === "features" ? assessed.get(row[1]+"/"+row[2]) : undefined;
 const calls = new Map(), ordinary = new Set();
 for (const r of data.calls) {
   if (!calls.has(r.symbol)) calls.set(r.symbol, []);
@@ -106,11 +173,11 @@ for (const r of data.calls) {
   if (extra) calls.get(r.symbol).push([r.arch+" 原版可选构建", extra]);
 }
 function record(key, row) {
-  return key === "features" ? audit.get(row[1] + "/" + row[2]) : undefined;
+  return key === "features" ? historyRows.get(row[1] + "/" + row[2]) : undefined;
 }
 const perPage = 50;
 let page = 0;
-$("version").textContent = "上游 v" + data.version + "　·　" + Object.keys(data.names).length + " 张清单";
+$("version").textContent = "验收范围 " + data.edition + "　·　" + Object.keys(data.names).length + " 张清单";
 function options(id, entries) {
   for (const [value, label] of entries) $(id).add(new Option(label, value));
 }
@@ -127,18 +194,29 @@ options("abi", [["", "全部声明"], ...Object.entries(abiGroups).map(([key, [l
   [key, label+" · "+data.rows.api.filter(keep).length])]);
 for (const [id, index] of [["impl",4], ["check",5]]) {
   const values = new Set(all.map(([, r]) => r[index]));
-  // The card for reproduced differences must also select an empty result.
-  if (id === "check") values.add("差异复现");
+  // Keep empty result sets selectable after a promotion or regression.
+  for (const item of (id === "check" ? ["已验证","局部验证","差异复现"] : ["已实现","部分实现","未实现"])) values.add(item);
   options(id, [["", "全部"], ...[...values].map(x => [x,x])]);
 }
 const phases = [...new Set(all.flatMap(([,r]) => r[8].split(" → ")))].sort((a,b) => +a.slice(1)-b.slice(1));
 options("phase", [["", "全部"], ...phases.map(x => [x,x])]);
 const batches = [...new Set(data.audit.map(a => a.批次))].sort();
 options("batch", [["", "全部"], ...batches.map(x => [x, x+" · "+data.audit.filter(a => a.批次 === x).length])]);
-const needsDevice = a => a?.复核方式.includes("真机跳过");
-const pending = data.audit.filter(needsDevice).length;
+const count = predicate => data.assessment.filter(predicate).length;
+const activeSize = data.assessment.length;
+const groups = [...new Set(data.assessment.map(a => a.模块))];
+options("module", [["","全部"], ...groups.map(x => [x, x+" · "+count(a=>a.模块===x)])]);
+const changes = {
+  changed: ["状态有变化", a=>a["P23 实现"]!==a.实现状态 || a["P23 验证"]!==a.验证状态],
+  previous: ["原部分实现", a=>a["P23 实现"]==="部分实现"],
+  added: ["转为已实现", a=>a["P23 实现"]!=="已实现" && a.实现状态==="已实现"],
+  regressed: ["转为未完成", a=>a["P23 实现"]==="已实现" && a.实现状态!=="已实现"],
+  pending: ["未通过全部验证", a=>a.验证状态!=="已验证"],
+  qualified: ["已验证且有附注", a=>a.验证状态==="已验证" && data.reasons.some(k=>a[k])]
+};
+options("change", [["","全部"], ...Object.entries(changes).map(([id,[label,keep]]) => [id,label+" · "+count(keep)])]);
 const modes = [...new Set(data.audit.map(a => a.复核方式))].sort((a,b) => a.localeCompare(b, "zh-CN"));
-options("audit", [["", "全部"], ["devices", "待真机验证 · "+pending],
+options("audit", [["", "全部"],
   ...modes.map(x => [x, x+" · "+data.audit.filter(a => a.复核方式 === x).length])]);
 function node(parent, tag, text, cls) {
   const el = document.createElement(tag);
@@ -151,35 +229,111 @@ function link(parent, text, href) {
   const a = node(parent,"a",text);
   a.href = href; a.target = "_blank"; a.rel = "noreferrer";
 }
-function focusGroup(table="features", impl="", check="") {
-  $("filters").reset();
-  $("table").value=table; $("impl").value=impl; $("check").value=check;
-  refresh();
-}
-for (const [label, impl, check] of [["功能条目","",""],["已实现","已实现",""],["部分实现","部分实现",""],["未实现","未实现",""],["已复现差异","","差异复现"]]) {
-  const n = data.rows.features.filter(r => (!impl || r[4] === impl) && (!check || r[5] === check)).length;
-  const card = node($("cards"),"button","");
-  node(card,"strong",n); node(card,"small",label);
-  card.onclick = () => focusGroup("features", impl, check);
-}
-const deviceCard = node($("cards"), "button", "");
-node(deviceCard, "strong", pending);
-node(deviceCard, "small", "待真机验证");
-deviceCard.onclick = () => {
+let reason = "";
+let exportRows = [];
+const featureFilters = ["module","change","batch","audit"];
+function focusGroup(impl="", check="", why="") {
   $("filters").reset();
   $("table").value="features";
-  $("audit").value="devices";
+  $("impl").value=impl;
+  $("check").value=check;
+  $("historyFilter").open=false;
+  reason=why;
   refresh();
-};
-function tag(parent, value) {
+}
+for (const key of data.reasons) {
+  const button = node($("reasons"),"button",key);
+  button.type="button";
+  button.dataset.reason=key;
+  node(button,"b",count(a=>a[key]));
+  button.onclick=()=>{
+    reason=reason===key ? "" : key;
+    refresh();
+  };
+}
+const cards = [
+  ["all","功能总数","","","", "固定验收范围"],
+  ["done","已实现","已实现","","", "P23 实现"],
+  ["verified","已验证","","已验证","", "P23 验证"],
+  ["missing","部分实现","部分实现","","","仍缺实现分支"],
+  ["difference","差异复现","","差异复现","","保留行为差异"],
+  ["partial","局部验证","","局部验证","","部分路径已测"],
+];
+for (const [kind, label, impl, check, why, caption] of cards) {
+  const n=count(a=>(!impl || a.实现状态===impl) && (!check || a.验证状态===check) && (!why || a[why]));
+  const card=node($("cards"),"button","");
+  card.dataset.kind=kind;
+  node(card,"small",label);
+  node(card,"strong",n);
+  if (kind==="done" || kind==="verified") {
+    node(card,"span",(n*100/activeSize).toFixed(1)+"%","percent");
+    const prior=count(a=>a[caption]===(impl || check));
+    node(card,"span","P23 为 "+prior+" / "+activeSize,"hint");
+    const meter=node(card,"meter","");
+    meter.max=activeSize;
+    meter.value=n;
+    meter.setAttribute("aria-label",label);
+  } else node(card,"span",caption,"hint");
+  card.onclick=()=>focusGroup(impl,check,why);
+}
+function tag(parent, value, old) {
   const cls = ({"已实现":"ok","已移植":"ok","已验证":"ok","部分实现":"part","局部验证":"part","差异复现":"diff"})[value] || "";
-  node(node(parent,"td",""),"span",value,"tag "+cls);
+  const cell=node(parent,"td","");
+  node(cell,"span",value,"tag "+cls);
+  if (old && old!==value) node(cell,"small","P23 "+old,"old");
+}
+function paths(parent, references) {
+  const list=node(parent,"div","","proofs");
+  for (const file of references.split(" ").filter(Boolean)) link(list,file,repo+file);
+}
+function featureNote(note, f, a) {
+  node(note,"div",f.核对结果);
+  for (const issue of data.reasons) {
+    if (!f[issue]) continue;
+    const block=node(note,"div","","flag"+(issue==="Rust 功能缺失"||issue==="范围内待验证" ? " open" : ""));
+    node(block,"b",issue);
+    block.append(document.createTextNode(f[issue]));
+  }
+  const evidence=node(note,"details","","audit-proof");
+  node(evidence,"summary","当前实现与验证依据");
+  node(evidence,"b","实现依据");
+  if (f.实现依据) paths(evidence,f.实现依据);
+  else node(evidence,"small","未提供实现");
+  node(evidence,"b","验证依据");
+  if (f.验证依据) paths(evidence,f.验证依据);
+  else node(evidence,"small","尚无运行证据");
+  const prior=node(note,"details","");
+  node(prior,"summary","P23 历史记录 · "+f["P23 实现"]+" · "+f["P23 验证"]);
+  if (a) {
+    const box=node(prior,"div","","review");
+    node(box,"strong",a.批次+" · "+a.复核方式);
+    node(box,"div",a.本次核验范围);
+    node(box,"div","当时限制　"+a.剩余限制);
+    node(box,"small","当时建议　"+a.下一项测试);
+    paths(box,a.对应报告或仓库路径);
+  }
+  link(prior,"P23 功能清单","https://github.com/lgdu/libheif-rs/blob/7ba07b5e4512c1c9d376b8cc113d79320ceb7cc5/docs/compatibility/features.csv");
 }
 function render() {
   const table=$("table").value, impl=$("impl").value, check=$("check").value, phase=$("phase").value;
   const terms=$("query").value.toLowerCase().trim().split(/\s+/);
   const mode = $("audit").value, batch = $("batch").value;
+  const features = table === "features";
+  const moduleName = $("module").value, change = $("change").value;
   $("abiGroup").hidden = table !== "api";
+  for (const id of ["reasons","moduleGroup","deltaGroup","historyFilter","export"]) $(id).hidden=!features;
+  $("phaseGroup").hidden=features;
+  $("scopeHead").textContent=features ? "通过条件与原范围" : "上游声明或范围";
+  $("phaseHead").textContent=features ? "历史阶段" : "阶段";
+  $("historical").textContent = [batch, mode].filter(Boolean).join(" · ");
+  for (const button of $("reasons").querySelectorAll("button")) {
+    button.setAttribute("aria-pressed",String(button.dataset.reason===reason));
+  }
+  cards.forEach(([kind, label, i, c, why], index)=>{
+    const selected=features && impl===i && check===c && reason===why &&
+      (kind!=="all" || (!moduleName&&!change&&!batch&&!mode&&!$("query").value.trim()));
+    $("cards").children[index].setAttribute("aria-pressed",String(selected));
+  });
   if (table !== "api") $("abi").value = "";
   const scope = abiGroups[$("abi").value];
   const hits = all.filter(([key,r]) => {
@@ -187,12 +341,19 @@ function render() {
         (phase && !r[8].split(" → ").includes(phase))) return false;
     if (scope && !scope[1](r)) return false;
     const a = record(key,r);
-    if (mode === "devices" ? !needsDevice(a) : mode && a?.复核方式 !== mode) return false;
+    const f=evaluate(key,r);
+    if (reason && !f?.[reason]) return false;
+    if (moduleName && f?.模块!==moduleName) return false;
+    if (change && (!f || !changes[change][1](f))) return false;
+    if (mode && a?.复核方式 !== mode) return false;
     if (batch && a?.批次 !== batch) return false;
     const callers = key === "api" ? calls.get(r[2]) : undefined;
-    const text = [data.names[key], ...r, ...Object.values(a || {}), ...(callers || []).flat()].join(" ").toLowerCase();
-    return terms.every(term => text.includes(term));
+    const text = [data.names[key], ...r, ...Object.values(f || {}), ...Object.values(a || {}),
+      ...(callers || []).flat()].join(" ").toLowerCase();
+    return terms.every(term => /^f[0-9]{3}$/.test(term) ? f?.编号.toLowerCase()===term : text.includes(term));
   });
+  exportRows = features ? hits.map(([k,r])=>evaluate(k,r)) : [];
+  $("export").disabled=exportRows.length===0;
   const pages = Math.max(1, Math.ceil(hits.length/perPage));
   $("total").textContent=(data.names[table] || "全部清单")+"　"+hits.length+" 条";
   $("prev").disabled=page===0; $("next").disabled=page+1>=pages;
@@ -201,25 +362,23 @@ function render() {
   for (const [key,r] of hits.slice(page*perPage,(page+1)*perPage)) {
     const tr=node($("body"),"tr","");
     const name=node(tr,"td","");
+    const f=evaluate(key,r);
+    if (f) {
+      tr.id=f.编号.toLowerCase();
+      node(name,"span",f.编号,"code");
+    }
     node(name,"b",r[2]); node(name,"small",(table ? "" : data.names[key]+" · ")+r[0]+" · "+r[1]);
     link(name,r[9].split("/").pop(),data.upstream+"/"+r[9]);
-    node(tr,"td",r[3]); tag(tr,r[4]); tag(tr,r[5]);
+    const detail=node(tr,"td",f ? f.通过条件 : r[3],"source");
+    if (f) node(detail,"small","原范围　"+r[3]);
+    tag(tr,r[4],f?.["P23 实现"]);
+    tag(tr,r[5],f?.["P23 验证"]);
     const note=node(tr,"td","");
-    const a=record(key,r);
-    if (a) {
-      const box=node(note,"div","","review");
-      node(box,"strong",a.批次+" · "+a.复核方式);
-      node(box,"div",a.本次核验范围);
-      node(box,"div","限制　"+a.剩余限制);
-      node(box,"small","下一项测试　"+a.下一项测试);
-      const links = node(box,"div","","proofs");
-      for (const path of a.对应报告或仓库路径.split(" "))
-        link(links,path.split("/").pop(),"https://github.com/lgdu/libheif-rs/blob/main/"+path);
-    } else node(note,"div",r[6]);
-    if (a || r[7]) {
+    if (f) featureNote(note,f,record(key,r));
+    else node(note,"div",r[6]);
+    if (!f && r[7]) {
       const details=node(note,"details","");
-      node(details,"summary",a ? "当前实现与证据" : "查看证据");
-      if (a) node(details,"div",r[6]);
+      node(details,"summary","查看证据");
       if (key === "api" && calls.has(r[2])) {
         node(details,"strong","两端均实际调用的客户端");
         for (const [arch, clients] of calls.get(r[2])) node(details,"div",arch+" · "+clients);
@@ -237,10 +396,11 @@ function render() {
 }
 function refresh() {page=0; render();}
 $("filters").oninput=e=>{
-  if (["audit","batch"].includes(e.target.id) && e.target.value) $("table").value="features";
-  if (e.target.id === "table" && e.target.value !== "features") {
-    $("audit").value="";
-    $("batch").value="";
+  if (e.target.id==="table") {
+    for (const id of featureFilters) $(id).value="";
+    reason="";
+    $("phase").value="";
+    $("historyFilter").open=false;
   }
   refresh();
 };
@@ -248,7 +408,30 @@ $("filters").onsubmit=e=>e.preventDefault();
 $("clearFilters").onclick=()=>focusGroup();
 $("next").onclick=()=>{page++;render();};
 $("prev").onclick=()=>{page--;render();};
-if (location.hash === "#devices") deviceCard.click();
-else focusGroup();
+$("export").onclick=()=>{
+  const quote=x=>'"'+x.replaceAll('"','""')+'"';
+  const rows=[data.fields,...exportRows.map(item=>data.fields.map(k=>item[k]))];
+  const csv=rows.map(row=>row.map(quote).join(",")).join("\r\n")+"\r\n";
+  const url=URL.createObjectURL(new Blob(["\uFEFF",csv],{type:"text/csv;charset=utf-8"}));
+  const a=node(document.body,"a","");
+  a.href=url;
+  a.download="libheif-rs-"+data.edition+"-"+exportRows.length+".csv";
+  a.click();
+  a.remove();
+  setTimeout(()=>URL.revokeObjectURL(url),1000);
+};
+function followHash() {
+  const hash=location.hash.slice(1).toLowerCase();
+  if (hash==="devices") return focusGroup("","","真机待验证");
+  if (hash==="rust") return focusGroup("","","Rust 功能缺失");
+  const entry=cards.find(([id])=>id===hash);
+  if (entry) return focusGroup(entry[2],entry[3],entry[4]);
+  focusGroup();
+  if (/^f[0-9]{3}$/.test(hash)) $("query").value=hash.toUpperCase();
+  if (Object.hasOwn(changes,hash)) $("change").value=hash;
+  refresh();
+}
+window.addEventListener("hashchange",followHash);
+followHash();
 </script>
 </html>

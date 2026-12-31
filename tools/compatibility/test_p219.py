@@ -48,9 +48,10 @@ class P219(unittest.TestCase):
         def key(r):
             return r["模块"], r["条目"]
 
-        current = {key(r): r for r in read("../compatibility/features.csv") if r["实现状态"] == "部分实现"}
-        self.assertEqual(len(current), 96)
-        self.assertEqual(set(current), set(map(key, audit)))
+        current = {key(r): r for r in read("../compatibility/features.csv")}
+        original = list(map(key, read("../p21/review.csv")))
+        self.assertCountEqual(original, map(key, audit))
+        self.assertLessEqual(set(original), current.keys())
         evidence = {(r["panel"], r["file"]) for r in read("regression.csv")}
         for r in audit:
             with self.subTest(feature=key(r)):

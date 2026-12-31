@@ -1063,6 +1063,15 @@ def p20(tables):
             tables[table][i] = replace(row, gap=gap, evidence=" ".join(paths), phase=phase)
 
 
+def historical_features():
+    """Keys reviewed in P19 through P23, irrespective of today's implementation."""
+    with (BASE / "p19/gaps.csv").open(newline="") as f:
+        keys = [(r["模块"], r["条目"]) for r in csv.DictReader(f)]
+    if not keys or len(set(keys)) != len(keys):
+        raise ValueError("Invalid P19 review inventory")
+    return keys
+
+
 def p21_audit():
     with (BASE / "p21/review.csv").open(newline="") as f:
         return list(csv.DictReader(f))
@@ -1072,9 +1081,9 @@ def p21(features):
     """Attach the reviewed scope without promoting a whole feature on one observation."""
     audit = p21_audit()
     rows = {(r["模块"], r["条目"]): r for r in audit}
-    keys = {(r.group, r.name) for r in features if r.implementation == "部分实现"}
-    if set(rows) != keys or len(audit) != len(keys):
-        raise ValueError("P21 requires one review per partially implemented feature")
+    keys = set(historical_features())
+    if set(rows) != keys or len(audit) != len(keys) or not keys <= {(r.group, r.name) for r in features}:
+        raise ValueError("P21 requires each P19 review key exactly once")
     implementations = {
         "独立图块": ("RegionWriter::replace_tile 沿存储坐标路径定位 Grid 或二维 tili，"
                  "保留未编辑的编码包，拒绝修改共享路径。", "crates/heif-core/src/item/regions/write/tiles.rs"),
@@ -1087,7 +1096,7 @@ def p21(features):
         "进度与取消": ("逐块 Alpha 不再额外报告整图进度。", "crates/native/item_planes.rs"),
     }
     for i, row in enumerate(features):
-        if row.implementation != "部分实现":
+        if (row.group, row.name) not in rows:
             continue
         record = rows[row.group, row.name]
         if record["上游位置"] != row.origin:
@@ -1123,9 +1132,9 @@ def p219(tables):
     audit = p219_audit()
     details = {(r["模块"], r["条目"]): r for r in audit}
     features = tables["features"]
-    keys = {(r.group, r.name) for r in features if r.implementation == "部分实现"}
+    keys = set(historical_features())
     if keys != set(details) or len(details) != len(audit):
-        raise ValueError("P21.9 needs exactly one review for each partial feature")
+        raise ValueError("P21.9 requires each P19 review key exactly once")
     with (BASE / "p219/regression.csv").open(newline="") as f:
         reports = {(r["panel"], r["file"]) for r in csv.DictReader(f)}
 
@@ -1176,7 +1185,7 @@ def p219(tables):
         ("JPEG2000", "ffmpeg"): "静图支持无符号 RGB 调色板和分量重排。",
     }
     for i, row in enumerate(features):
-        if row.implementation != "部分实现":
+        if (row.group, row.name) not in details:
             continue
         record = details[row.group, row.name]
         if record["上游位置"] != row.origin or not all(record.values()):
@@ -1227,7 +1236,7 @@ def p22_audit():
         entries = list(csv.DictReader(f))
     previous = {(r["模块"], r["条目"]): r for r in p219_audit()}
     if len(entries) != len(previous) or set(previous) != {(r["模块"], r["条目"]) for r in entries}:
-        raise ValueError("P22 must retain every partial feature exactly once")
+        raise ValueError("P22 must retain each historical review key exactly once")
     for row in entries:
         old = previous[row["模块"], row["条目"]]
         if not all(row.values()) or row["上游位置"] != old["上游位置"]:
@@ -1254,7 +1263,7 @@ def p22(tables):
     }
     proofs = {}
     for i, row in enumerate(tables["features"]):
-        if row.implementation != "部分实现":
+        if (row.group, row.name) not in audit:
             continue
         record = audit[row.group, row.name]
         phase = row.phase
@@ -1364,7 +1373,7 @@ def p23(tables):
                 gap=row.gap.rstrip("。") + "。 P23.3 从 Apple 旧版 MakerNote 读取增益参数。"
                     "11 张方向 3、5、8 实拍核对采样中心和显示方向，HDR16 最大差 1。"
             )
-        if row.implementation != "部分实现":
+        if (row.group, row.name) not in audit:
             continue
         entry = audit.pop((row.group, row.name))
         scope = f'{entry["批次"]} {entry["本次核验范围"]}。{entry["剩余限制"]}。'

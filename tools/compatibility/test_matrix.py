@@ -11,6 +11,7 @@ from pathlib import Path
 import tempfile
 import unittest
 
+from review import historical_features
 from catalog import COLUMNS, DEST, ROOT, VERSION, source_files
 from matrix import HERE, apply_status, assemble, outputs, render_html, validate
 
@@ -283,7 +284,7 @@ class MatrixTests(unittest.TestCase):
         for name in ("AVIF ISO 增益图解码", "AVIF ISO HDR 合成"):
             for table in ("decode", "grid-cross", "builds", "trials"):
                 self.assertIn(f"docs/p20/perf/hdr-{table}.csv", features[name].evidence.split())
-        self.assertIn("decode_preferred_iso_rgba", features["AVIF ISO 增益图封装"].gap)
+        self.assertIn("decode_preferred_iso_rgba", (ROOT / "crates/heif-avif/src/lib.rs").read_text())
 
     def test_p20_web_monochrome_and_bounded_repetition(self):
         def read(name):
@@ -337,7 +338,7 @@ class MatrixTests(unittest.TestCase):
 
         gaps = read("gaps.csv")
         self.assertEqual([(r["模块"], r["条目"]) for r in gaps],
-                         [(r.group, r.name) for r in self.latest["features"] if r.implementation == "部分实现"])
+                         historical_features())
         self.assertTrue(all((ROOT / r["证据路径"]).is_file() and r["下一项测试"] for r in gaps))
         for suffix, total in (("", 14578560), ("-sharp", 15161472)):
             probes = read(f"patterns{suffix}.csv")
@@ -592,7 +593,7 @@ class MatrixTests(unittest.TestCase):
         with (folder / "gaps.csv").open() as f:
             gaps = list(csv.DictReader(f))
         self.assertEqual([(r["模块"], r["条目"]) for r in gaps],
-                         [(r.group, r.name) for r in self.latest["features"] if r.implementation == "部分实现"])
+                         historical_features())
         self.assertTrue(all((ROOT / r["证据路径"]).is_file() and r["下一项测试"] for r in gaps))
         with (folder / "offline.csv").open() as f:
             runs = list(csv.DictReader(f))
@@ -662,9 +663,9 @@ class MatrixTests(unittest.TestCase):
     def test_p17_partial_feature_boundaries_and_image_results(self):
         with (ROOT / "docs/p17/gaps.csv").open() as stream:
             gaps = list(csv.DictReader(stream))
-        partial = [(r.group, r.name) for r in self.latest["features"] if r.implementation == "部分实现"]
+        partial = historical_features()
         self.assertEqual([(r["模块"], r["条目"]) for r in gaps], partial)
-        self.assertEqual(len(set(partial)), 96)
+        self.assertLessEqual(set(partial), {(r.group, r.name) for r in self.latest["features"]})
         for r in gaps:
             self.assertTrue(r["验收缺口"] and r["下一项测试"] and (ROOT / r["证据路径"]).is_file())
         with (ROOT / "docs/p17/images.csv").open() as stream:
@@ -2645,7 +2646,7 @@ class MatrixTests(unittest.TestCase):
         self.assertIn("decode_iso_hdr", options["convert_hdr_to_8bit"].gap)
         self.assertIn("decode_iso_hdr_with_threads", options["num_library_threads"].gap)
         self.assertEqual(options["num_library_threads"].implementation, "部分实现")
-        overview = outputs(self.tables)[DEST.parent / "compatibility.zh-CN.md"]
+        overview = outputs(self.latest)[DEST.parent / "compatibility.zh-CN.md"]
         for term in ("heic-iso.zh-CN.md", "不计入上游功能和 C API 数量", "三组参数用 RGB8",
                      "use_base_colour_space = 1", "0 < H ≤ 7", "[-32, 32]"):
             self.assertIn(term, overview)
@@ -4227,7 +4228,7 @@ class MatrixTests(unittest.TestCase):
         for line in (249, 260):
             self.assertEqual(cases[f"tests/encode_grid.cc#L{line}"].implementation, "部分移植")
         self.assertEqual(cases["tests/encode_grid.cc#L237"].implementation, "未移植")
-        overview = outputs(self.tables)[DEST.parent / "compatibility.zh-CN.md"]
+        overview = outputs(self.latest)[DEST.parent / "compatibility.zh-CN.md"]
         for term in ("derive_iso_gain_map", "encode_iso_gain_map", "encode_iso_gain_map_with_tile_workers",
                      "mux_iso_gain_map_grid",
                      "IsoGainMapMetadata::to_tmap", "heic-gain-encode.zh-CN.md", "隐藏增益图"):
@@ -4256,7 +4257,7 @@ class MatrixTests(unittest.TestCase):
         decode = api["heif_mastering_display_colour_volume_decode"]
         self.assertIn("MasteringDisplayColourVolume::decode", decode.gap)
         self.assertEqual((decode.implementation, decode.verification), ("已实现", "已验证"))
-        overview = outputs(self.tables)[DEST.parent / "compatibility.zh-CN.md"]
+        overview = outputs(self.latest)[DEST.parent / "compatibility.zh-CN.md"]
         for term in ("65,536", "6 个合成容器", "主图与 `tmap` 分开查询"):
             self.assertIn(term, overview)
 
@@ -4274,7 +4275,7 @@ class MatrixTests(unittest.TestCase):
         self.assertIn("IsoHdrOptions.threads", api["heif_context_set_max_decoding_threads"].gap)
         for profile in ("nclx", "raw"):
             self.assertIn("HdrPrimaries::from_grid", api[f"heif_image_handle_get_{profile}_color_profile"].gap)
-        overview = outputs(self.tables)[DEST.parent / "compatibility.zh-CN.md"]
+        overview = outputs(self.latest)[DEST.parent / "compatibility.zh-CN.md"]
         for term in ("heic-display.zh-CN.md", "--display-bt2020", "0 档直接使用", "线性 BT.2020",
                      "10 张华为与 9 张 iPhone", "三组参数手机原生实拍"):
             self.assertIn(term, overview)
@@ -4288,7 +4289,7 @@ class MatrixTests(unittest.TestCase):
         for path in ("crates/native/hdr/avx2.rs", "crates/native/hdr/fractional.rs",
                      "crates/native/hdr/avx2/tests.rs", "docs/heic-bt2020.zh-CN.md"):
             self.assertIn(path, grid.evidence.split())
-        overview = outputs(self.tables)[DEST.parent / "compatibility.zh-CN.md"]
+        overview = outputs(self.latest)[DEST.parent / "compatibility.zh-CN.md"]
         self.assertIn("heic-bt2020.zh-CN.md", overview)
 
     def test_neon_and_three_channel_gamut_scope(self):
@@ -4301,7 +4302,7 @@ class MatrixTests(unittest.TestCase):
                      "hdr/rgb/vector/avx2.rs", "hdr/rgb/vector/neon.rs", "hdr/rgb/vector/tests.rs"):
             self.assertIn("crates/native/" + file, grid.evidence.split())
         self.assertIn("benchmarks/heic-iso/native.py", grid.evidence.split())
-        text = outputs(self.tables)[DEST.parent / "compatibility.zh-CN.md"]
+        text = outputs(self.latest)[DEST.parent / "compatibility.zh-CN.md"]
         for term in ("heic-neon.zh-CN.md", "QEMU 只作功能验证", "OpenHarmony", "Sony"):
             self.assertIn(term, text)
 
@@ -4316,7 +4317,7 @@ class MatrixTests(unittest.TestCase):
         self.assertIn("反向映射", api["heif_decode_image"].gap)
         self.assertIn("HdrPrimaries::from_tmap", api["heif_image_handle_get_nclx_color_profile"].gap)
         self.assertIn("alternate_icc_profile", api["heif_image_handle_get_raw_color_profile"].gap)
-        overview = outputs(self.tables)[DEST.parent / "compatibility.zh-CN.md"]
+        overview = outputs(self.latest)[DEST.parent / "compatibility.zh-CN.md"]
         for term in ("heic-iso-advanced.zh-CN.md", "24/11", "203 cd/m²", "use_base_colour_space = 0"):
             self.assertIn(term, overview)
 
@@ -4330,7 +4331,7 @@ class MatrixTests(unittest.TestCase):
         api = {r.name: r for r in self.api_at_p135}
         for term in ("10 位 BT.2020 HLG", "decode_wide_with_threads"):
             self.assertIn(term, api["heif_decode_image"].gap)
-        overview = outputs(self.tables)[DEST.parent / "compatibility.zh-CN.md"]
+        overview = outputs(self.latest)[DEST.parent / "compatibility.zh-CN.md"]
         for term in ("1000 cd/m²", "RGB10 条带", "尚无确认的手机原生 10 位反向样本"):
             self.assertIn(term, overview)
 
@@ -4346,7 +4347,7 @@ class MatrixTests(unittest.TestCase):
         self.assertIn("A2B0", api["heif_image_handle_get_raw_color_profile"].gap)
         self.assertIn("encode_hdr_with_threads", api["heif_context_encode_image"].gap)
         self.assertIn("crates/heif-heic/tests/encode_hdr.rs", api["heif_context_encode_image"].evidence)
-        overview = outputs(self.tables)[DEST.parent / "compatibility.zh-CN.md"]
+        overview = outputs(self.latest)[DEST.parent / "compatibility.zh-CN.md"]
         for term in ("mft1", "mft2", "HEIC 不透明单图", "heic-icc.zh-CN.md"):
             self.assertIn(term, overview)
 
@@ -4378,7 +4379,7 @@ class MatrixTests(unittest.TestCase):
         codecs = {r.name: r for r in self.tables["codecs"] if r.kind == "解码"}
         self.assertIn("libturbojpeg", codecs["libde265"].gap)
         self.assertNotIn("OPPO", codecs["dav1d"].gap)
-        overview = outputs(self.tables)[DEST.parent / "compatibility.zh-CN.md"]
+        overview = outputs(self.latest)[DEST.parent / "compatibility.zh-CN.md"]
         for term in ("heic-iso-rgb.zh-CN.md", "decode_iso_gain_map_rgb", "19 张有本地记录", "6 张缺失",
                      "显式启用", "5 个零分母", "不合成 HDR", "heic-huawei.zh-CN.md",
                      "decode_huawei_sdr_with_threads", "未恢复原厂曲线"):
@@ -4398,7 +4399,7 @@ class MatrixTests(unittest.TestCase):
             validate(tables, self.data)
 
     def test_csv_and_searchable_report_round_trip(self):
-        docs = outputs(self.tables)
+        docs = outputs(self.latest)
         overview = docs[DEST.parent / "compatibility.zh-CN.md"]
         for term in ("p6-native.zh-CN.md", "Q0", "Q10", "FFmpeg", "libde265",
                      "p6-buffers.zh-CN.md", "caller_buffer_bytes", "buffer_setup_ns",
@@ -4406,17 +4407,21 @@ class MatrixTests(unittest.TestCase):
                      "p6-12bit.zh-CN.md", "with_decoded_planes", "低 12 位", "12 位编码",
                      "[P7 第四批](p7-relationships.zh-CN.md)", "多辅助图过滤"):
             self.assertIn(term, overview)
-        for table, rows in self.tables.items():
+        for table, rows in self.latest.items():
             values = list(csv.reader(docs[DEST / f"{table}.csv"].splitlines()))
             self.assertEqual(values[0], COLUMNS)
             self.assertEqual(values[1:], [list(astuple(r)) for r in rows])
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "matrix.html"
-            render_html(self.tables, path)
+            render_html(self.latest, path)
             script = path.read_text().split("const data = ", 1)[1].split(";\n", 1)[0]
             embedded = json.loads(script)
-            self.assertEqual(list(self.tables), list(embedded["rows"]))
-            self.assertEqual(len(embedded["audit"]), 96)
+            self.assertEqual(list(self.latest), list(embedded["rows"]))
+            published = docs[DEST.parent / "feature-audit.csv"]
+            self.assertEqual(embedded["assessment"], list(csv.DictReader(published.splitlines())))
+            self.assertEqual(embedded["fields"], next(csv.reader(published.splitlines())))
+            self.assertEqual(embedded["reasons"], embedded["fields"][-6:])
+            self.assertEqual(len(embedded["audit"]), len(historical_features()))
             self.assertEqual(Counter(r["批次"] for r in embedded["audit"]),
                              {"P23.1": 2, "P23.2": 10, "P23.3": 9, "P23.4": 6, "P23.5": 69})
             with (ROOT / "docs/p23/direct.csv").open(newline="") as stream:
@@ -4428,6 +4433,5 @@ class MatrixTests(unittest.TestCase):
             self.assertEqual(Counter((r["arch"], r["symbol"]) for r in embedded["calls"]),
                              Counter(product(("aarch64", "x86_64"), functions)))
             self.assertEqual({(r["模块"], r["条目"]) for r in embedded["audit"]},
-                             {(r.group, r.name) for r in self.latest["features"]
-                              if r.implementation == "部分实现"})
+                             set(historical_features()))
             self.assertNotIn("<", script)

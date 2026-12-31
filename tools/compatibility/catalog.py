@@ -545,8 +545,8 @@ def api_row(kind, group, name, detail, source):
 
 
 def feature_rows(data):
-    """Curated behavior and evidence. An anchor change requires human review."""
-    table = ROOT / "tools/compatibility/features.tsv"
+    """Build the historical inventory. The current assessment is applied after review."""
+    table = ROOT / "tools/compatibility/features-p23.tsv"
     for line in table.read_text().splitlines():
         if not line or line.startswith("#"):
             continue

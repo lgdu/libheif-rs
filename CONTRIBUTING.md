@@ -32,9 +32,12 @@ python3 benchmarks/libheif/check_small_heic.py
 
 Open `target/compatibility.html` locally for search and filters. For a source-only refresh, pass the verified tarball with `--archive PATH` and omit `--library`. Run `python3 tools/compatibility/matrix.py` without `--check` to regenerate the Markdown report and CSV files. Commit both inputs and outputs.
 
-The [P23 review](docs/p23/review.csv) records a separate result, limit and next test for
-each partial feature. Use the device filter in the HTML view to find the six entries
-with hardware checks still pending. The [replay guide](docs/p23.zh-CN.md#如何复核)
+The [current audit](docs/feature-audit.zh-CN.md) and [row data](docs/feature-audit.csv)
+cover the full feature inventory. Open the HTML report with `#F059`, `#rust`,
+`#pending` or `#devices` to inspect a feature, missing implementations,
+outstanding checks or physical device work. Export downloads every matching row.
+The [P23 review](docs/p23/review.csv) retains its own membership, scope and
+next test for historical comparison. The [replay guide](docs/p23.zh-CN.md#如何复核)
 describes how to reproduce the tables. To recheck the saved reports without any
 external samples, use the following two commands.
 
@@ -43,7 +46,16 @@ python3 -m unittest discover -s benchmarks/c-api -p 'test_p23*.py'
 python3 -m unittest discover -s tools/compatibility -p 'test_p23.py'
 ```
 
-- Edit [features.tsv](tools/compatibility/features.tsv) for scoped behavior and evidence. Keep the release file and a unique source anchor where possible. Update [report.py](tools/compatibility/report.py) when the interpretation changes.
+### Reviewing a feature
+
+1. Look up the stable ID and pass condition in [acceptance.tsv](tools/compatibility/acceptance.tsv). The scope digest in [feature_audit.py](tools/compatibility/feature_audit.py) covers the reference version, ID, module, name, original scope, upstream location and condition. Preserve [features-p23.tsv](tools/compatibility/features-p23.tsv) and earlier review files as historical inputs.
+2. Update that ID in [feature-audit.tsv](tools/compatibility/feature-audit.tsv). Use literal tabs, a single line per record, `-` for an empty field and space-separated repository paths. Cite implementation files separately from tests or measured rows. Describe the input, observable result and remaining limit. Re-run the relevant checks before promoting a row.
+3. Record implementation and verification separately. A missing implementation needs an explicit Rust gap. A verified behavior needs a complete implementation and evidence for every part of its contract. A reproducible difference needs an explanation. Keep a missing test, a reference limitation, a third-party incompatibility, a device check and an intentional policy or precision difference in separate columns. Several can apply at once. Preserve negative and regression cases.
+4. Regenerate, run `--check` and the unit tests above. The feature percentages use the full set of IDs with equal weight. The tests replay historical snapshots separately and exercise changes in either direction. Do not pin a live count or infer verification from API availability.
+
+Put exploratory cases in the next review plan. A changed acceptance condition requires a new edition, a migration note explaining every affected ID, review of the canonical scope digest and an explicit comparison with the previous edition. Keep earlier results available.
+
+### Other inventories
 - For an extracted row, copy the table stem and the exact category, module, name and upstream location into [status.tsv](tools/compatibility/status.tsv). Supply implementation, verification, gap, repository evidence paths separated by spaces and phase. Use the existing Chinese labels. Include a reproducible test or a comparison report for every verified claim. Duplicate keys, obsolete entries and missing evidence paths fail validation.
 - Keep C ABI claims distinct from Rust equivalents. A similar test is a lead. Mark a port verified only after checking the original inputs, assertions and conditional branches. When a known difference starts matching, review it, update the matrix and keep a positive regression case in [the AVIF probe](tools/compatibility/probe.py) or [the HEIC comparison tests](benchmarks/libheif/test_benchmark.py).
 - For an upstream bump, update the benchmark and inventory pins together. Review the header manifest, release-specific extraction checks, options, registration forms, test counts and changed source anchors before accepting regenerated output. Run the reference export check on a clean build. Check upstream licensing and attribution when porting code.

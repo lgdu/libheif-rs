@@ -1,0 +1,11 @@
+arch,libheif_rs,decoder,version,test,stage,result
+x86_64,7ba07b5e4512,libde265,1.1.3,crop_alignment_follows_chroma_sampling,decode,ok
+x86_64,7ba07b5e4512,libde265,1.1.3,full_chroma_yuv_matches_libheif,decode,ok
+x86_64,7ba07b5e4512,libde265,1.1.3,reject_separately_coded_color_planes,SPS before backend,ok
+x86_64,7ba07b5e4512,libde265,1.1.3,twelve_bit_crops_use_whole_samples_on_each_plane,decode,ok
+x86_64,7ba07b5e4512,libde265,1.1.3,twelve_bit_planes_and_rgb_match_reference,decode,ok
+x86_64,7ba07b5e4512,libde265-rs,v0.1.2,crop_alignment_follows_chroma_sampling,decode,ok
+x86_64,7ba07b5e4512,libde265-rs,v0.1.2,full_chroma_yuv_matches_libheif,decode,ok
+x86_64,7ba07b5e4512,libde265-rs,v0.1.2,reject_separately_coded_color_planes,SPS before backend,ok
+x86_64,7ba07b5e4512,libde265-rs,v0.1.2,twelve_bit_crops_use_whole_samples_on_each_plane,decode,ok
+x86_64,7ba07b5e4512,libde265-rs,v0.1.2,twelve_bit_planes_and_rgb_match_reference,decode,ok

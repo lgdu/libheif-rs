@@ -1,0 +1,129 @@
+codec,case,tiles,strict,chroma,status,serial_and_rust,upstream_flags,planes
+heic,grid,pp,0,99,0/0,1,serial, 0.128.64.8.8.964602471ded8709 1.64.32.8.8.4c2e0834b8a1371f 2.64.32.8.8.54fc0225862ebce3 6.128.64.8.8.90071e0200a8e6b5
+heic,grid,pp,0,11,0/0,1,serial, 10.128.64.32.8.f632d6b3b2d633e1
+heic,grid,pp,1,99,0/0,1,serial, 0.128.64.8.8.964602471ded8709 1.64.32.8.8.4c2e0834b8a1371f 2.64.32.8.8.54fc0225862ebce3 6.128.64.8.8.90071e0200a8e6b5
+heic,grid,pp,1,11,0/0,1,serial, 10.128.64.32.8.f632d6b3b2d633e1
+heic,grid,ss,0,99,0/0,0,serial, 0.128.64.8.8.964602471ded8709 1.64.32.8.8.4c2e0834b8a1371f 2.64.32.8.8.54fc0225862ebce3 6.128.64.8.8.90071e0200a8e6b5
+heic,grid,ss,0,11,0/0,0,serial, 10.128.64.32.8.f632d6b3b2d633e1
+heic,grid,ss,1,99,0/0,0,serial, 0.128.64.8.8.964602471ded8709 1.64.32.8.8.4c2e0834b8a1371f 2.64.32.8.8.54fc0225862ebce3 6.128.64.8.8.90071e0200a8e6b5
+heic,grid,ss,1,11,0/0,0,serial, 10.128.64.32.8.f632d6b3b2d633e1
+heic,grid,ps,0,99,0/0,1,"0,1", 0.128.64.8.8.964602471ded8709 1.64.32.8.8.4c2e0834b8a1371f 2.64.32.8.8.54fc0225862ebce3 6.128.64.8.8.90071e0200a8e6b5
+heic,grid,ps,0,11,0/0,1,"0,1", 10.128.64.32.8.f632d6b3b2d633e1
+heic,grid,ps,1,99,0/0,1,"0,1", 0.128.64.8.8.964602471ded8709 1.64.32.8.8.4c2e0834b8a1371f 2.64.32.8.8.54fc0225862ebce3 6.128.64.8.8.90071e0200a8e6b5
+heic,grid,ps,1,11,0/0,1,"0,1", 10.128.64.32.8.f632d6b3b2d633e1
+heic,grid,sp,0,99,0/0,0,"0,1", 0.128.64.8.8.964602471ded8709 1.64.32.8.8.4c2e0834b8a1371f 2.64.32.8.8.54fc0225862ebce3 6.128.64.8.8.90071e0200a8e6b5
+heic,grid,sp,0,11,0/0,0,"0,1", 10.128.64.32.8.f632d6b3b2d633e1
+heic,grid,sp,1,99,0/0,0,"0,1", 0.128.64.8.8.964602471ded8709 1.64.32.8.8.4c2e0834b8a1371f 2.64.32.8.8.54fc0225862ebce3 6.128.64.8.8.90071e0200a8e6b5
+heic,grid,sp,1,11,0/0,0,"0,1", 10.128.64.32.8.f632d6b3b2d633e1
+heic,grid,p-,0,99,2/118,-,serial,2/118
+heic,grid,p-,0,11,2/118,-,serial,2/118
+heic,grid,p-,1,99,2/118,-,serial,2/118
+heic,grid,p-,1,11,2/118,-,serial,2/118
+heic,grid,-p,0,99,2/118,-,serial,2/118
+heic,grid,-p,0,11,2/118,-,serial,2/118
+heic,grid,-p,1,99,2/118,-,serial,2/118
+heic,grid,-p,1,11,2/118,-,serial,2/118
+heic,grid,s-,0,99,2/118,-,serial,2/118
+heic,grid,s-,0,11,2/118,-,serial,2/118
+heic,grid,s-,1,99,2/118,-,serial,2/118
+heic,grid,s-,1,11,2/118,-,serial,2/118
+heic,grid,-s,0,99,2/118,-,serial,2/118
+heic,grid,-s,0,11,2/118,-,serial,2/118
+heic,grid,-s,1,99,2/118,-,serial,2/118
+heic,grid,-s,1,11,2/118,-,serial,2/118
+heic,overlay,pp,0,99,0/0,0,serial, 3.99.64.8.8.2e70d96274344f7c 4.99.64.8.8.b0df047be5d1ee4c 5.99.64.8.8.8e1ea6c08bc67da0
+heic,overlay,pp,0,11,0/0,0,serial, 10.99.64.32.8.83559b6a8726f8d2
+heic,overlay,pp,1,99,0/0,0,serial, 3.99.64.8.8.2e70d96274344f7c 4.99.64.8.8.b0df047be5d1ee4c 5.99.64.8.8.8e1ea6c08bc67da0
+heic,overlay,pp,1,11,0/0,0,serial, 10.99.64.32.8.83559b6a8726f8d2
+heic,overlay,ss,0,99,0/0,0,serial, 3.99.64.8.8.2e70d96274344f7c 4.99.64.8.8.b0df047be5d1ee4c 5.99.64.8.8.8e1ea6c08bc67da0
+heic,overlay,ss,0,11,0/0,0,serial, 10.99.64.32.8.83559b6a8726f8d2
+heic,overlay,ss,1,99,0/0,0,serial, 3.99.64.8.8.2e70d96274344f7c 4.99.64.8.8.b0df047be5d1ee4c 5.99.64.8.8.8e1ea6c08bc67da0
+heic,overlay,ss,1,11,0/0,0,serial, 10.99.64.32.8.83559b6a8726f8d2
+heic,overlay,ps,0,99,0/0,0,serial, 3.99.64.8.8.2e70d96274344f7c 4.99.64.8.8.b0df047be5d1ee4c 5.99.64.8.8.8e1ea6c08bc67da0
+heic,overlay,ps,0,11,0/0,0,serial, 10.99.64.32.8.83559b6a8726f8d2
+heic,overlay,ps,1,99,0/0,0,serial, 3.99.64.8.8.2e70d96274344f7c 4.99.64.8.8.b0df047be5d1ee4c 5.99.64.8.8.8e1ea6c08bc67da0
+heic,overlay,ps,1,11,0/0,0,serial, 10.99.64.32.8.83559b6a8726f8d2
+heic,overlay,sp,0,99,0/0,0,serial, 3.99.64.8.8.2e70d96274344f7c 4.99.64.8.8.b0df047be5d1ee4c 5.99.64.8.8.8e1ea6c08bc67da0
+heic,overlay,sp,0,11,0/0,0,serial, 10.99.64.32.8.83559b6a8726f8d2
+heic,overlay,sp,1,99,0/0,0,serial, 3.99.64.8.8.2e70d96274344f7c 4.99.64.8.8.b0df047be5d1ee4c 5.99.64.8.8.8e1ea6c08bc67da0
+heic,overlay,sp,1,11,0/0,0,serial, 10.99.64.32.8.83559b6a8726f8d2
+heic,overlay,p-,0,99,0/0,0,serial, 3.99.64.8.8.7b2a4596216f05c4 4.99.64.8.8.be448f6b79417b1e 5.99.64.8.8.5edca8cdf82a0f76
+heic,overlay,p-,0,11,0/0,0,serial, 10.99.64.32.8.54af612dbeb5e35a
+heic,overlay,p-,1,99,0/0,0,serial, 3.99.64.8.8.7b2a4596216f05c4 4.99.64.8.8.be448f6b79417b1e 5.99.64.8.8.5edca8cdf82a0f76
+heic,overlay,p-,1,11,0/0,0,serial, 10.99.64.32.8.54af612dbeb5e35a
+heic,overlay,-p,0,99,0/0,0,serial, 3.99.64.8.8.4cb7f32496dedc74 4.99.64.8.8.1193f6f9c6d0c2b9 5.99.64.8.8.a362799355c3813d
+heic,overlay,-p,0,11,0/0,0,serial, 10.99.64.32.8.10f90b5d1bc627c8
+heic,overlay,-p,1,99,0/0,0,serial, 3.99.64.8.8.4cb7f32496dedc74 4.99.64.8.8.1193f6f9c6d0c2b9 5.99.64.8.8.a362799355c3813d
+heic,overlay,-p,1,11,0/0,0,serial, 10.99.64.32.8.10f90b5d1bc627c8
+heic,overlay,s-,0,99,0/0,0,serial, 3.99.64.8.8.7b2a4596216f05c4 4.99.64.8.8.be448f6b79417b1e 5.99.64.8.8.5edca8cdf82a0f76
+heic,overlay,s-,0,11,0/0,0,serial, 10.99.64.32.8.54af612dbeb5e35a
+heic,overlay,s-,1,99,0/0,0,serial, 3.99.64.8.8.7b2a4596216f05c4 4.99.64.8.8.be448f6b79417b1e 5.99.64.8.8.5edca8cdf82a0f76
+heic,overlay,s-,1,11,0/0,0,serial, 10.99.64.32.8.54af612dbeb5e35a
+heic,overlay,-s,0,99,0/0,0,serial, 3.99.64.8.8.4cb7f32496dedc74 4.99.64.8.8.1193f6f9c6d0c2b9 5.99.64.8.8.a362799355c3813d
+heic,overlay,-s,0,11,0/0,0,serial, 10.99.64.32.8.10f90b5d1bc627c8
+heic,overlay,-s,1,99,0/0,0,serial, 3.99.64.8.8.4cb7f32496dedc74 4.99.64.8.8.1193f6f9c6d0c2b9 5.99.64.8.8.a362799355c3813d
+heic,overlay,-s,1,11,0/0,0,serial, 10.99.64.32.8.10f90b5d1bc627c8
+avif,grid,pp,0,99,0/0,1,serial, 0.128.64.8.8.964602471ded8709 1.64.32.8.8.4c2e0834b8a1371f 2.64.32.8.8.54fc0225862ebce3 6.128.64.8.8.90071e0200a8e6b5
+avif,grid,pp,0,11,0/0,1,serial, 10.128.64.32.8.f632d6b3b2d633e1
+avif,grid,pp,1,99,0/0,1,serial, 0.128.64.8.8.964602471ded8709 1.64.32.8.8.4c2e0834b8a1371f 2.64.32.8.8.54fc0225862ebce3 6.128.64.8.8.90071e0200a8e6b5
+avif,grid,pp,1,11,0/0,1,serial, 10.128.64.32.8.f632d6b3b2d633e1
+avif,grid,ss,0,99,0/0,0,serial, 0.128.64.8.8.964602471ded8709 1.64.32.8.8.4c2e0834b8a1371f 2.64.32.8.8.54fc0225862ebce3 6.128.64.8.8.90071e0200a8e6b5
+avif,grid,ss,0,11,0/0,0,serial, 10.128.64.32.8.f632d6b3b2d633e1
+avif,grid,ss,1,99,0/0,0,serial, 0.128.64.8.8.964602471ded8709 1.64.32.8.8.4c2e0834b8a1371f 2.64.32.8.8.54fc0225862ebce3 6.128.64.8.8.90071e0200a8e6b5
+avif,grid,ss,1,11,0/0,0,serial, 10.128.64.32.8.f632d6b3b2d633e1
+avif,grid,ps,0,99,0/0,1,"0,1", 0.128.64.8.8.964602471ded8709 1.64.32.8.8.4c2e0834b8a1371f 2.64.32.8.8.54fc0225862ebce3 6.128.64.8.8.90071e0200a8e6b5
+avif,grid,ps,0,11,0/0,1,"0,1", 10.128.64.32.8.f632d6b3b2d633e1
+avif,grid,ps,1,99,0/0,1,"0,1", 0.128.64.8.8.964602471ded8709 1.64.32.8.8.4c2e0834b8a1371f 2.64.32.8.8.54fc0225862ebce3 6.128.64.8.8.90071e0200a8e6b5
+avif,grid,ps,1,11,0/0,1,"0,1", 10.128.64.32.8.f632d6b3b2d633e1
+avif,grid,sp,0,99,0/0,0,"0,1", 0.128.64.8.8.964602471ded8709 1.64.32.8.8.4c2e0834b8a1371f 2.64.32.8.8.54fc0225862ebce3 6.128.64.8.8.90071e0200a8e6b5
+avif,grid,sp,0,11,0/0,0,"0,1", 10.128.64.32.8.f632d6b3b2d633e1
+avif,grid,sp,1,99,0/0,0,"0,1", 0.128.64.8.8.964602471ded8709 1.64.32.8.8.4c2e0834b8a1371f 2.64.32.8.8.54fc0225862ebce3 6.128.64.8.8.90071e0200a8e6b5
+avif,grid,sp,1,11,0/0,0,0, 10.128.64.32.8.f632d6b3b2d633e1
+avif,grid,p-,0,99,2/118,-,serial,2/118
+avif,grid,p-,0,11,2/118,-,serial,2/118
+avif,grid,p-,1,99,2/118,-,serial,2/118
+avif,grid,p-,1,11,2/118,-,serial,2/118
+avif,grid,-p,0,99,2/118,-,serial,2/118
+avif,grid,-p,0,11,2/118,-,serial,2/118
+avif,grid,-p,1,99,2/118,-,serial,2/118
+avif,grid,-p,1,11,2/118,-,serial,2/118
+avif,grid,s-,0,99,2/118,-,serial,2/118
+avif,grid,s-,0,11,2/118,-,serial,2/118
+avif,grid,s-,1,99,2/118,-,serial,2/118
+avif,grid,s-,1,11,2/118,-,serial,2/118
+avif,grid,-s,0,99,2/118,-,serial,2/118
+avif,grid,-s,0,11,2/118,-,serial,2/118
+avif,grid,-s,1,99,2/118,-,serial,2/118
+avif,grid,-s,1,11,2/118,-,serial,2/118
+avif,overlay,pp,0,99,0/0,0,serial, 3.99.64.8.8.2e70d96274344f7c 4.99.64.8.8.b0df047be5d1ee4c 5.99.64.8.8.8e1ea6c08bc67da0
+avif,overlay,pp,0,11,0/0,0,serial, 10.99.64.32.8.83559b6a8726f8d2
+avif,overlay,pp,1,99,0/0,0,serial, 3.99.64.8.8.2e70d96274344f7c 4.99.64.8.8.b0df047be5d1ee4c 5.99.64.8.8.8e1ea6c08bc67da0
+avif,overlay,pp,1,11,0/0,0,serial, 10.99.64.32.8.83559b6a8726f8d2
+avif,overlay,ss,0,99,0/0,0,serial, 3.99.64.8.8.2e70d96274344f7c 4.99.64.8.8.b0df047be5d1ee4c 5.99.64.8.8.8e1ea6c08bc67da0
+avif,overlay,ss,0,11,0/0,0,serial, 10.99.64.32.8.83559b6a8726f8d2
+avif,overlay,ss,1,99,0/0,0,serial, 3.99.64.8.8.2e70d96274344f7c 4.99.64.8.8.b0df047be5d1ee4c 5.99.64.8.8.8e1ea6c08bc67da0
+avif,overlay,ss,1,11,0/0,0,serial, 10.99.64.32.8.83559b6a8726f8d2
+avif,overlay,ps,0,99,0/0,0,serial, 3.99.64.8.8.2e70d96274344f7c 4.99.64.8.8.b0df047be5d1ee4c 5.99.64.8.8.8e1ea6c08bc67da0
+avif,overlay,ps,0,11,0/0,0,serial, 10.99.64.32.8.83559b6a8726f8d2
+avif,overlay,ps,1,99,0/0,0,serial, 3.99.64.8.8.2e70d96274344f7c 4.99.64.8.8.b0df047be5d1ee4c 5.99.64.8.8.8e1ea6c08bc67da0
+avif,overlay,ps,1,11,0/0,0,serial, 10.99.64.32.8.83559b6a8726f8d2
+avif,overlay,sp,0,99,0/0,0,serial, 3.99.64.8.8.2e70d96274344f7c 4.99.64.8.8.b0df047be5d1ee4c 5.99.64.8.8.8e1ea6c08bc67da0
+avif,overlay,sp,0,11,0/0,0,serial, 10.99.64.32.8.83559b6a8726f8d2
+avif,overlay,sp,1,99,0/0,0,serial, 3.99.64.8.8.2e70d96274344f7c 4.99.64.8.8.b0df047be5d1ee4c 5.99.64.8.8.8e1ea6c08bc67da0
+avif,overlay,sp,1,11,0/0,0,serial, 10.99.64.32.8.83559b6a8726f8d2
+avif,overlay,p-,0,99,0/0,0,serial, 3.99.64.8.8.7b2a4596216f05c4 4.99.64.8.8.be448f6b79417b1e 5.99.64.8.8.5edca8cdf82a0f76
+avif,overlay,p-,0,11,0/0,0,serial, 10.99.64.32.8.54af612dbeb5e35a
+avif,overlay,p-,1,99,0/0,0,serial, 3.99.64.8.8.7b2a4596216f05c4 4.99.64.8.8.be448f6b79417b1e 5.99.64.8.8.5edca8cdf82a0f76
+avif,overlay,p-,1,11,0/0,0,serial, 10.99.64.32.8.54af612dbeb5e35a
+avif,overlay,-p,0,99,0/0,0,serial, 3.99.64.8.8.4cb7f32496dedc74 4.99.64.8.8.1193f6f9c6d0c2b9 5.99.64.8.8.a362799355c3813d
+avif,overlay,-p,0,11,0/0,0,serial, 10.99.64.32.8.10f90b5d1bc627c8
+avif,overlay,-p,1,99,0/0,0,serial, 3.99.64.8.8.4cb7f32496dedc74 4.99.64.8.8.1193f6f9c6d0c2b9 5.99.64.8.8.a362799355c3813d
+avif,overlay,-p,1,11,0/0,0,serial, 10.99.64.32.8.10f90b5d1bc627c8
+avif,overlay,s-,0,99,0/0,0,serial, 3.99.64.8.8.7b2a4596216f05c4 4.99.64.8.8.be448f6b79417b1e 5.99.64.8.8.5edca8cdf82a0f76
+avif,overlay,s-,0,11,0/0,0,serial, 10.99.64.32.8.54af612dbeb5e35a
+avif,overlay,s-,1,99,0/0,0,serial, 3.99.64.8.8.7b2a4596216f05c4 4.99.64.8.8.be448f6b79417b1e 5.99.64.8.8.5edca8cdf82a0f76
+avif,overlay,s-,1,11,0/0,0,serial, 10.99.64.32.8.54af612dbeb5e35a
+avif,overlay,-s,0,99,0/0,0,serial, 3.99.64.8.8.4cb7f32496dedc74 4.99.64.8.8.1193f6f9c6d0c2b9 5.99.64.8.8.a362799355c3813d
+avif,overlay,-s,0,11,0/0,0,serial, 10.99.64.32.8.10f90b5d1bc627c8
+avif,overlay,-s,1,99,0/0,0,serial, 3.99.64.8.8.4cb7f32496dedc74 4.99.64.8.8.1193f6f9c6d0c2b9 5.99.64.8.8.a362799355c3813d
+avif,overlay,-s,1,11,0/0,0,serial, 10.99.64.32.8.10f90b5d1bc627c8

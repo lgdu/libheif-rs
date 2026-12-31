@@ -1,0 +1,4 @@
+arch,libheif_rs,reconstruction,decoder,version,settings,different_settings,unique_annexb,different_annexb,Y_settings,U_settings,V_settings,max_abs,channel_report_sha256
+x86_64,7ba07b5e4512,x265-4.1+1-1d117be,libde265,1.1.3,120,42,72,27,0,36,42,1923,d49fd12e58dd1ec9344a96345ca9302df0c4d62b63101618df873c0a369f96fd
+x86_64,7ba07b5e4512,x265-4.1+1-1d117be,libde265-rs,v0.1.2,120,0,72,0,0,0,0,0,d49fd12e58dd1ec9344a96345ca9302df0c4d62b63101618df873c0a369f96fd
+x86_64,7ba07b5e4512,x265-4.1+1-1d117be,ffmpeg,7.1.5-0+deb13u1,120,30,72,17,4,24,30,2063,d49fd12e58dd1ec9344a96345ca9302df0c4d62b63101618df873c0a369f96fd

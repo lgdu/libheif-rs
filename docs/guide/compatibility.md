@@ -11,8 +11,12 @@ on Linux x86-64 and ARM64. Each host matched 350 primary images and 119 animatio
 frames. Six files produced no primary image in either library. Rust also decoded
 the requested operating point of `quebec_3layer_op2.avif`.
 
-Check the [96 partial features](../p23/review.csv) for specific limits and
-the [tested libraries](../p23/sdks.csv) for codec dependencies.
+The [feature audit](../feature-audit.zh-CN.md) and its [CSV](../feature-audit.csv)
+separate implementation from verification for 145 fixed behaviors. Each ID links
+a pass condition to code and test evidence. A limitation of the reference library,
+a codec difference and a pending hardware test can apply to the same behavior.
+The [P23 review](../p23/review.csv) retains its original 96 entries for comparison.
+See the [tested libraries](../p23/sdks.csv) for codec dependencies.
 [Android and iOS](../p23/mobile.csv) coverage includes cancellation, cold starts
 and restored previews in the emulators and simulators. Device targets were
 compiled and linked. Physical devices and display luminance remain untested.
@@ -30,7 +34,7 @@ run upstream clients against the unpacked SDK. Of 357 public
 images, 350 decoded with identical pixels and compared metadata, six were
 rejected by both libraries and one AVIF decoded only with Rust. The SDK is
 intended for application-local use. Check the [release limitations](../p19/gaps.csv)
-for v0.2.0 and the [current review](../p23/review.csv) for the candidate.
+for v0.2.0 and the [current review](../feature-audit.zh-CN.md) for the candidate.
 
 ## Rust crates and codecs
 

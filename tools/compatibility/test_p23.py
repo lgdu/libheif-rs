@@ -39,10 +39,9 @@ class P23(unittest.TestCase):
 
         old = {key(r): r for r in p22_audit()}
         new = {key(r): r for r in p23_audit()}
-        partial = {key(r): r for r in read("../compatibility/features") if r["实现状态"] == "部分实现"}
-        self.assertEqual(len(new), 96)
+        features = {key(r): r for r in read("../compatibility/features")}
         self.assertEqual(old.keys(), new.keys())
-        self.assertEqual(partial.keys(), new.keys())
+        self.assertLessEqual(new.keys(), features.keys())
         self.assertEqual(
             Counter(r["批次"] for r in new.values()),
             {"P23.1": 2, "P23.2": 10, "P23.3": 9, "P23.4": 6, "P23.5": 69},
@@ -60,9 +59,8 @@ class P23(unittest.TestCase):
         )
         for k, r in new.items():
             self.assertNotEqual(r["本次核验范围"], old[k]["本次核验范围"])
-            for field in ("本次核验范围", "剩余限制"):
-                self.assertIn(r[field], partial[k]["Rust 对应或差距"])
-            proofs = partial[k]["本仓库证据"].split()
+            self.assertEqual(r["上游位置"], features[k]["上游位置"])
+            proofs = features[k]["本仓库证据"].split()
             for p in r["对应报告或仓库路径"].split() + ["docs/p23/review.csv", "docs/p23.zh-CN.md"]:
                 self.assertIn(p, proofs)
                 self.assertTrue((ROOT / p).is_file(), p)
