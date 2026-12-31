@@ -66,6 +66,7 @@ fn display_profile(data: &[u8]) -> Option<std::borrow::Cow<'_, [u8]>> {
 
 enum Input {
     Lut(IccLut),
+    Gray(Vec<[f64; 3]>),
     Matrix([Vec<f64>; 3], Option<Matrix>, f64),
 }
 
@@ -76,8 +77,8 @@ struct Renderer {
 }
 
 /// Decode the primary 8- or 10-bit grid or coded AVIF into linear BT.2020 RGB16.
-/// The primary's embedded RGB display profile must be a supported
-/// matrix/TRC profile or an explicit perceptual [IccLut]. The NCLX
+/// Accept a monochrome kTRC profile on a one-plane image, or an RGB
+/// display matrix/TRC profile or perceptual [IccLut]. The NCLX
 /// range and YCbCr matrix are still used for codec sample conversion.
 /// Clips to [0, 1] at output. Does not apply auxiliary gain or tone maps.
 pub fn decode_icc_bt2020_with_threads(data: &[u8], threads: u32) -> Result<HdrImage> {
@@ -93,7 +94,8 @@ pub fn decode_icc_bt2020_with_intent(
 ) -> Result<HdrImage> {
     let image = index(data, threads)?;
     let mut grid = crate::iso_base(&image)?;
-    let depth = crate::grid_format(&grid)?.bit_depth();
+    let format = crate::grid_format(&grid)?;
+    let depth = format.bit_depth();
     if !matches!(depth, 8 | 10) {
         return Err(Unsupported("ICC grid depth"));
     }
@@ -103,42 +105,62 @@ pub fn decode_icc_bt2020_with_intent(
     let normalized = display_profile(data).ok_or(Invalid("ICC RGB profile"))?;
     let data = normalized.as_ref();
     grid.icc_profile = Some(data);
-    let profile = Profile::parse(data).ok_or(Invalid("ICC RGB profile"))?;
-    let input = if super::has_input(&profile) {
-        // A LUT describes the complete transform. Do not infer a set of
-        // RGB primaries from its matrix fallback.
-        if grid
-            .color
-            .is_some_and(|c| c.transfer != 2 || c.primaries != 2)
+    let input = if data.get(16..20) == Some(b"GRAY") {
+        if format.plane_count() != 1
+            || grid
+                .color
+                .is_some_and(|c| c.primaries != 2 || c.transfer != 2)
         {
-            return Err(Unsupported("explicit NCLX with ICC LUT"));
+            return Err(Unsupported(
+                "ICC gray needs a monochrome source without an explicit transfer",
+            ));
         }
-        Input::Lut(IccLut::from_profile_with_intent(data, intent)?)
+        let p = super::IccGray::from_profile(data, intent)?;
+        let max = (1u32 << depth) - 1;
+        Input::Gray(
+            (0..=max)
+                .map(|x| p.linear_bt2020(((x * 65535 + max / 2) / max) as u16))
+                .collect(),
+        )
     } else {
-        if &data[12..16] != b"mntr" || &data[20..24] != b"XYZ " {
-            return Err(Unsupported("ICC display matrix"));
-        }
-        let unspecified = grid.color.is_none_or(|c| c.primaries == 2);
-        let named = crate::RgbPrimaries::from_grid(&grid);
-        let matrix = if intent == IccIntent::AbsoluteColorimetric || (unspecified && named.is_err())
-        {
-            if !unspecified {
-                named?;
+        let profile = Profile::parse(data).ok_or(Invalid("ICC RGB profile"))?;
+        if super::has_input(&profile) {
+            // A LUT describes the complete transform. Do not infer a set of
+            // RGB primaries from its matrix fallback.
+            if grid
+                .color
+                .is_some_and(|c| c.transfer != 2 || c.primaries != 2)
+            {
+                return Err(Unsupported("explicit NCLX with ICC LUT"));
             }
-            let m = super::device::to_bt2020(data, &profile, intent)?;
-            Some(Matrix(m.map(|row| row.map(|x| x as f32)), m))
+            Input::Lut(IccLut::from_profile_with_intent(data, intent)?)
         } else {
-            Matrix::between(named?, HdrPrimaries::Bt2020)
-        };
-        if grid
-            .color
-            .is_some_and(|c| c.transfer != 2 && c.transfer != base_transfer(&grid))
-        {
-            return Err(Invalid("conflicting ICC and NCLX transfer"));
+            if &data[12..16] != b"mntr" || &data[20..24] != b"XYZ " {
+                return Err(Unsupported("ICC display matrix"));
+            }
+            let unspecified = grid.color.is_none_or(|c| c.primaries == 2);
+            let named = crate::RgbPrimaries::from_grid(&grid);
+            let matrix =
+                if intent == IccIntent::AbsoluteColorimetric || (unspecified && named.is_err()) {
+                    if !unspecified {
+                        named?;
+                    }
+                    let m = super::device::to_bt2020(data, &profile, intent)?;
+                    Some(Matrix(m.map(|row| row.map(|x| x as f32)), m))
+                } else {
+                    Matrix::between(named?, HdrPrimaries::Bt2020)
+                };
+            if grid
+                .color
+                .is_some_and(|c| c.transfer != 2 && c.transfer != base_transfer(&grid))
+            {
+                return Err(Invalid("conflicting ICC and NCLX transfer"));
+            }
+            let shapers = tables(data, depth)?;
+            let black =
+                super::device::black_point(&profile, shapers.each_ref().map(|c| c[0]), intent)?;
+            Input::Matrix(shapers, matrix, black)
         }
-        let shapers = tables(data, depth)?;
-        let black = super::device::black_point(&profile, shapers.each_ref().map(|c| c[0]), intent)?;
-        Input::Matrix(shapers, matrix, black)
     };
     let size = crate::hdr::display_size(&grid)?;
     let renderer = Renderer { input, size, depth };
@@ -176,6 +198,7 @@ impl Compose for Renderer {
                 }
             });
             let linear = match &self.input {
+                Input::Gray(table) => table[rgb[0] as usize],
                 Input::Lut(lut) => {
                     lut.linear_bt2020(rgb.map(|v| ((u32::from(v) * 65535 + max / 2) / max) as u16))
                 }

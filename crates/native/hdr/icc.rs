@@ -1,14 +1,16 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
-//! RGB ICC input and output transforms. Validate the directory before following
+//! Gray and RGB ICC input and output transforms. Validate the directory before following
 //! offsets. ICC allows exact tag sharing but not partial overlap.
 use super::{Result, Unsupported};
 mod device;
+mod gray;
 mod lut;
 mod mpe;
 mod pipeline;
 mod render;
 mod target;
 pub use device::IccSource;
+pub use gray::IccGray;
 pub use lut::{IccDeviceLink, IccLut};
 pub use render::{decode_icc_bt2020_with_intent, decode_icc_bt2020_with_threads};
 pub use target::IccTarget;
@@ -116,7 +118,7 @@ pub(super) fn transfer(color: Option<heif_core::Nclx>, icc: Option<&[u8]>) -> u1
 // A premultiplied overlay can land between any two integer codes after
 // division by alpha. Evaluate ICC knots and piecewise thresholds at that
 // position rather than interpolating an already resampled 12-bit table.
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub(super) enum Curve<'a> {
     Linear,
     Gamma(f64),

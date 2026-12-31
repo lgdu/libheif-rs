@@ -23,6 +23,29 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 I::AbsoluteColorimetric,
             ][args[4].parse::<usize>()?];
             match args[2].as_str() {
+                "gray" => {
+                    let p = $lib::IccGray::from_profile(&data, intent)?;
+                    assert!(
+                        Source::from_profile(&data, intent).is_err()
+                            && Target::from_profile(&data, intent).is_err()
+                            && Link::from_profile(&data).is_err()
+                    );
+                    let xyz = samples
+                        .clone()
+                        .flat_map(|x| p.linear_bt2020(x[0]))
+                        .flat_map(f64::to_le_bytes)
+                        .collect::<Vec<_>>();
+                    fs::write("colors.f64", xyz)?;
+                    let y = samples.map(|x| p.encode_bt2020(x.map(|v| f64::from(v) / 65535.)));
+                    fs::write(
+                        "colors.out",
+                        y.flat_map(u16::to_le_bytes).collect::<Vec<_>>(),
+                    )?;
+                }
+                "gray-policy" => println!(
+                    "{}",
+                    u8::from($lib::IccGray::from_profile(&data, intent).is_ok())
+                ),
                 "source" => {
                     let p = Source::from_profile(&data, intent)?;
                     assert!(Link::from_profile(&data).is_err());

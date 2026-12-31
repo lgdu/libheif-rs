@@ -13,10 +13,10 @@ use crate::hdr::{HdrImage, HdrPrimaries, SdrToneMap, display::Matrix};
 // Device shapers keep analytic curves in their original form. Only sampled
 // curves store the inverse, computed once when the display target is built.
 #[derive(Debug)]
-struct Shaper<'a>(Curve<'a>);
+pub(super) struct Shaper<'a>(Curve<'a>);
 
 impl<'a> Shaper<'a> {
-    fn new(curve: Curve<'a>) -> Self {
+    pub(super) fn new(curve: Curve<'a>) -> Self {
         let Curve::Samples(table) = curve else {
             return Self(curve);
         };
@@ -47,7 +47,7 @@ impl<'a> Shaper<'a> {
         Self(Curve::Samples(inverse.into()))
     }
 
-    fn encode(&self, value: f64) -> f64 {
+    pub(super) fn encode(&self, value: f64) -> f64 {
         let y = value.clamp(0., 1.);
         match &self.0 {
             Curve::Linear => y,

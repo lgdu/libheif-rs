@@ -4,7 +4,7 @@ use super::{Curve, IccIntent, IccLut, Profile, Result, curves, fixed, lut::FROM_
 use crate::DecodeError::{Invalid, Unsupported};
 
 pub(super) type Mat3 = [[f64; 3]; 3];
-const WHITE: [f64; 3] = [0.9642, 1., 0.8249];
+pub(super) const WHITE: [f64; 3] = [0.9642, 1., 0.8249];
 
 pub(super) fn transform(m: Mat3, [r, g, b]: [f64; 3]) -> [f64; 3] {
     m.map(|[x, y, z]| r * x + g * y + b * z)
@@ -25,6 +25,10 @@ fn xyz(profile: &Profile<'_>, key: &[u8; 4]) -> Result<[f64; 3]> {
         .tags()
         .get(key)
         .ok_or(Invalid("missing ICC XYZ tag"))?;
+    read_xyz(tag)
+}
+
+pub(super) fn read_xyz(tag: &[u8]) -> Result<[f64; 3]> {
     if tag.len() != 20 || &tag[..8] != b"XYZ \0\0\0\0" {
         return Err(Invalid("ICC XYZ tag"));
     }
@@ -53,11 +57,14 @@ pub(super) fn media_scale(data: &[u8], p: &Profile<'_>, intent: IccIntent) -> Re
     if intent != IccIntent::AbsoluteColorimetric {
         return Ok([1.; 3]);
     }
-    let white = xyz(p, b"wtpt")?;
+    white_scale(data[8], xyz(p, b"wtpt")?)
+}
+
+pub(super) fn white_scale(version: u8, white: [f64; 3]) -> Result<[f64; 3]> {
     if white.iter().any(|&x| x <= 0.) {
         return Err(Invalid("ICC media white"));
     }
-    match data[8] {
+    match version {
         2 | 3 => Ok([1.; 3]),
         // XYZ tags are s15Fixed16. The closest representable D50 must
         // have exactly unit scale, including on the way back to a device.

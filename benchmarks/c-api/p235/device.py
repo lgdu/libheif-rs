@@ -83,7 +83,7 @@ def evaluate(c, op, p, x=codes, t=0):
     x.tofile(WORK / "colors.rgb")
     (WORK / "device.icc").write_bytes(p)
     res = run("./device", c, op, "device.icc", t)
-    if op == "policy":
+    if op in ("policy", "gray-policy"):
         return res[0]
     return np.fromfile(
         WORK / ("colors.f64" if op == "source" else "colors.out"), "<f8" if op == "source" else "<u2"
