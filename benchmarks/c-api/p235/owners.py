@@ -4,7 +4,7 @@
 from itertools import product
 import sys
 from common import ALPHA, CODECS, LIBS, WORK, check, save
-from boxes import Directory, grid, aux
+from boxes import Directory, grid, aux, atom
 
 
 def prepare():
@@ -12,8 +12,10 @@ def prepare():
         d = Directory(codec)
         for i in range(3, 11):
             d.image(i)
-        grid(d, 1, 2, 2, 126, 116, 3, 4, 5, 6)
-        grid(d, 2, 2, 2, 126, 116, 7, 8, 9, 10, extra=[aux(ALPHA)])
+        # Keep the formats distinguishable despite the common source tile.
+        ops = [atom(b"irot", b"\x02")] if codec == "avif" else []
+        grid(d, 1, 2, 2, 126, 116, 3, 4, 5, 6, extra=ops)
+        grid(d, 2, 2, 2, 126, 116, 7, 8, 9, 10, extra=[aux(ALPHA), *ops])
         d.link(b"auxl", 2, 1)
         (WORK / f"progress.{codec}").write_bytes(d.encode())
 
@@ -63,7 +65,7 @@ def compare():
                 ]
             )
         check(not remaining, remaining)
-    check(len(control) == 4, control)
+    check(len(set(control.values())) == 4, control)
     save(
         "owners",
         "library codec workers lane shared poll shared_alpha peer_before_release cancel failed_hash polls events peer peer_hash peer_polls peer_events retry retry_hash retry_polls retry_events",

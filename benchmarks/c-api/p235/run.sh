@@ -7,6 +7,7 @@ source benchmarks/c-api/p22_env.sh
 export P235_WORK="$run" P235_REF="$prefix/lib" P235_REPORT="$work/p23"
 mkdir -p "$P235_REPORT"
 bash "$src/clients.sh"
+python3 "$src/shared_go.py"
 rustc --edition=2024 "${args[@]}" "$src/make.rs" -o "$run/make"
 (cd "$run" && ./make)
 rustc --edition=2024 "${args[@]}" "$src/links.rs" -o "$run/links"
