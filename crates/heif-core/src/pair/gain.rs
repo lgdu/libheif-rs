@@ -148,7 +148,8 @@ pub fn mux_iso_gain_map(
 /// clipping. No additional transforms are applied.
 ///
 /// All inputs must be canonical single images of the same codec. Use an
-/// 8-bit SDR base or a 10-bit PQ/HLG base for reverse mapping.
+/// 8-bit SDR or 8/10-bit DCI-P3 ST 428 base for forward mapping,
+/// or a 10-bit PQ/HLG base for reverse mapping.
 /// Multi-tile AVIF requires tiles of at least 64×64 pixels aligned to
 /// chroma subsampling. Gains are 8-bit monochrome for
 /// one parameter set or 8/10-bit colour for three sets. The alternate NCLX
@@ -399,9 +400,10 @@ impl ToneMap {
         {
             return Err(Unsupported("tone map headroom or gain range"));
         }
-        if !matches!(alternate.primaries, 1 | 9 | 12)
-            || !matches!(alternate.transfer, 13 | 16 | 18)
-            || !matches!(alternate.matrix, 0 | 1 | 5 | 6 | 9)
+        if !matches!(
+            (alternate.primaries, alternate.transfer),
+            (11, 13 | 16 | 17) | (1 | 9 | 12, 13 | 16 | 18)
+        ) || !matches!(alternate.matrix, 0 | 1 | 5 | 6 | 9)
         {
             return Err(Unsupported("alternate NCLX"));
         }
@@ -417,7 +419,11 @@ impl ToneMap {
 
         if gain.kind != first.kind
             || first.layout.chroma == 0
-            || first.layout.depth != if b > a { 10 } else { 8 }
+            || if first.fields.cinema() {
+                b > a || !matches!(first.layout.depth, 8 | 10)
+            } else {
+                first.layout.depth != if b > a { 10 } else { 8 }
+            }
             || first.layout.depth == 10 && (first.layout.planar || first.layout.chroma != 1)
             || !(gain.layout.depth == 8 || gain.layout.depth == 10 && metadata.channels == 3)
             || (gain.layout.chroma == 0) != (metadata.channels == 1)

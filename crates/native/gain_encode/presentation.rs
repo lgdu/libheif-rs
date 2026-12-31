@@ -490,9 +490,17 @@ fn p219_separate_light_and_mastering_metadata_by_rendition() {
         };
         encode_iso_gain_map_with_presentation(base, input, None, opts, None, 1, props)
     };
-    // CICP 11 uses a cinema white. Do not relabel it as Display P3.
+    // CICP 11 uses cinema white, unlike 12. XYZ (10) is not RGB.
+    let cinema = encode(11, alt).unwrap();
+    let index = ImageIndex::parse(&cinema).unwrap();
+    let map = index.iso_gain_map().unwrap().unwrap();
+    assert_eq!(
+        crate::RgbPrimaries::from_tmap(&map).unwrap(),
+        crate::RgbPrimaries::DCI_P3
+    );
+    assert!(crate::HdrPrimaries::from_tmap(&map).is_err());
     assert!(matches!(
-        encode(11, alt),
+        encode(10, alt),
         Err(Invalid("gain range or alternate primaries"))
     ));
     let mut first = None;

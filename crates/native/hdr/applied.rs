@@ -3,8 +3,8 @@
 //! headroom and gain in alternate primaries. Grids with child transforms
 //! or an aperture also need an intermediate planar canvas.
 use super::{
-    Base, Compose, GainMap, HdrImage, HdrPrimaries, Invalid, IsoGainMapMetadata, IsoHdrOptions,
-    Result, RgbGainMap, Unsupported, display::Matrix, linear, rgb::rows::Rows, srgb_curves,
+    Base, Compose, GainMap, HdrImage, Invalid, IsoGainMapMetadata, IsoHdrOptions, Result,
+    RgbGainMap, RgbPrimaries, Unsupported, display::Matrix, linear, rgb::rows::Rows, srgb_curves,
 };
 use heif_core::IsoGainMap;
 
@@ -134,7 +134,7 @@ impl Plan {
         }
         let transfer = raster.color.map_or(2, |c| c.transfer);
         let depth = raster.depth()?;
-        let source = HdrPrimaries::for_base(raster.color, raster.icc_profile)?;
+        let source = RgbPrimaries::for_base(raster.color, raster.icc_profile)?;
         let reverse = metadata.base_hdr_headroom > metadata.alternate_hdr_headroom;
         let levels = 1usize << depth;
         let shared = |v: Vec<f64>| [v.clone(), v.clone(), v];
@@ -146,7 +146,12 @@ impl Plan {
                     .map(|i| pq(i as f64 / (levels - 1) as f64))
                     .collect(),
             ),
-            (None, 18, 10) if reverse && source == HdrPrimaries::Bt2020 => {
+            (None, 17, 8 | 10) if source == RgbPrimaries::DCI_P3 => shared(
+                (0..levels)
+                    .map(|i| super::display::st428(i as f64 / (levels - 1) as f64))
+                    .collect(),
+            ),
+            (None, 18, 10) if reverse && source == RgbPrimaries::BT2020 => {
                 shared((0..levels).map(|i| hlg_scene(i as f64 / 1023.)).collect())
             }
             #[cfg(heif_av1)]
@@ -162,7 +167,7 @@ impl Plan {
         let mut space = if metadata.use_base_colour_space {
             source
         } else {
-            HdrPrimaries::from_tmap(item)?
+            RgbPrimaries::from_tmap(item)?
         };
         // A display showing the base needs neither offset nor a round
         // trip through the alternate colour space.
@@ -178,7 +183,11 @@ impl Plan {
             depth,
             hlg: transfer == 18,
             before: Matrix::between(source, space).map(|m| m.1),
-            after: Matrix::between(space, options.output_primaries.unwrap_or(source)).map(|m| m.1),
+            after: Matrix::between(
+                space,
+                options.output_primaries.map_or(source, RgbPrimaries::from),
+            )
+            .map(|m| m.1),
         })
     }
 

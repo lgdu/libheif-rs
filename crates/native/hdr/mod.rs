@@ -18,7 +18,7 @@ use texture::Rendition;
 mod icc;
 pub(crate) mod overlay;
 use display::Display;
-pub use display::{HdrPrimaries, IsoHdrOptions};
+pub use display::{HdrPrimaries, IsoHdrOptions, RgbPrimaries};
 use icc::srgb_curves;
 pub use icc::{
     IccIntent, IccLut, IccSource, IccTarget, base_transfer, decode_icc_bt2020_with_intent,
@@ -436,6 +436,7 @@ fn render_iso(
     }
     if m.base_hdr_headroom != 0.
         || !m.use_base_colour_space
+        || base.transfer() == 17
         || (cfg!(heif_av1) && base.depth()? == 10)
         || (base.icc_profile.is_some() && (base.transfer() != 13 || base.depth()? != 8))
     {

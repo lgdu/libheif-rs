@@ -484,8 +484,10 @@ fn encode_texture(
     if m.base_hdr_headroom.max(m.alternate_hdr_headroom) > 7.
         || m.gain_map_min.iter().any(|&v| v < -32.)
         || m.gain_map_max.iter().any(|&v| v > 32.)
-        || !matches!(options.alternate.primaries, 1 | 9 | 12)
-        || !matches!(options.alternate.transfer, 13 | 16 | 18)
+        || !matches!(
+            (options.alternate.primaries, options.alternate.transfer),
+            (11, 13 | 16 | 17) | (1 | 9 | 12, 13 | 16 | 18)
+        )
         || !matches!(options.alternate.matrix, 0 | 1 | 5 | 6 | 9)
     {
         return Err(Invalid("gain range or alternate primaries"));

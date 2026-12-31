@@ -159,10 +159,37 @@ impl Fields<'_> {
         self.layout_for(av1, Profiles::Standard)
     }
 
+    fn cinema(&self) -> bool {
+        matches!(
+            self.colr,
+            Some([
+                b'n',
+                b'c',
+                b'l',
+                b'x',
+                0,
+                11,
+                0,
+                17,
+                0,
+                1 | 5 | 6 | 9,
+                0 | 128
+            ])
+        )
+    }
+
     fn layout_for(&self, av1: bool, profiles: Profiles) -> Result<Layout> {
         let (chroma, depth) = config_layout(self.config, av1)?;
         let planar = match self.colr {
             Some(PLANAR) => true,
+            Some(_)
+                if profiles != Profiles::Standard
+                    && self.cinema()
+                    && chroma == 1
+                    && matches!(depth, 8 | 10) =>
+            {
+                false
+            }
             Some(b"nclx\0\x09\0\x10\0\x09\0" | b"nclx\0\x09\0\x12\0\x09\0")
                 if profiles != Profiles::Standard && (chroma, depth) == (1, 10) =>
             {
@@ -178,9 +205,9 @@ impl Fields<'_> {
                     b'l',
                     b'x',
                     0,
-                    primary @ (1 | 2 | 9 | 12),
+                    primary @ (1 | 2 | 9 | 11 | 12),
                     0,
-                    trc @ (1 | 2 | 8 | 13 | 14 | 15 | 16 | 18),
+                    trc @ (1 | 2 | 8 | 13 | 14 | 15 | 16 | 17 | 18),
                     0,
                     matrix @ (0 | 1 | 5 | 6 | 9),
                     0 | 128,
@@ -189,6 +216,7 @@ impl Fields<'_> {
                 && ((*primary != 2 && *trc != 2)
                     || matches!(profiles, Profiles::Overlay { icc: true }))
                 && (*matrix != 0 || chroma == 3)
+                && (*trc != 17 || *primary == 11)
                 && (*trc != 18 || *primary == 9) =>
             {
                 false

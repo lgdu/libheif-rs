@@ -123,7 +123,7 @@ pub fn decode_icc_bt2020_with_intent(
             return Err(Unsupported("ICC display matrix"));
         }
         let unspecified = grid.color.is_none_or(|c| c.primaries == 2);
-        let named = HdrPrimaries::from_grid(&grid);
+        let named = crate::RgbPrimaries::from_grid(&grid);
         let matrix = if intent == IccIntent::AbsoluteColorimetric || (unspecified && named.is_err())
         {
             if !unspecified {

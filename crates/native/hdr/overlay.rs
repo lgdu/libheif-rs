@@ -2,7 +2,8 @@
 //! Convert each overlay source to a common D65 linear RGB space before
 //! compositing. Keep signed and above-white values until final output.
 use super::{
-    HdrPrimaries, Invalid, Result, Unsupported, applied, display::Matrix, icc, linear_srgb,
+    HdrPrimaries, Invalid, Result, RgbPrimaries, Unsupported, applied, display::Matrix, icc,
+    linear_srgb,
 };
 use heif_core::Nclx;
 
@@ -38,15 +39,14 @@ impl<'a> Signal<'a> {
                 });
             }
         }
-        let source = HdrPrimaries::for_base(Some(self.color), self.icc)?;
+        let source = RgbPrimaries::for_base(Some(self.color), self.icc)?;
         let transfer = icc::transfer(Some(self.color), self.icc);
         if self.icc.is_some() && self.color.transfer != 2 && self.color.transfer != transfer {
             return Err(Invalid("conflicting ICC and NCLX transfer"));
         }
         let input = match (transfer, self.icc) {
             (2, Some(profile)) => Input::Curves(icc::curves(profile)?),
-            (1 | 8 | 13 | 14 | 15 | 16, _) => Input::Transfer(transfer),
-            (18, _) if source == HdrPrimaries::Bt2020 => Input::Transfer(transfer),
+            _ if source.supports(transfer) => Input::Transfer(transfer),
             _ => return Err(Unsupported("overlay transfer")),
         };
         Ok(Conversion {
@@ -71,36 +71,63 @@ impl Conversion<'_> {
         let rgb = match &self.input {
             Input::Curves(curves) => std::array::from_fn(|i| curves[i].linear(rgb[i])),
             Input::Lut(lut) => lut.linear_bt2020(rgb.map(|x| (x * 65535.).round() as u16)),
-            Input::Transfer(transfer) => match *transfer {
-                8 => rgb,
-                13 => rgb.map(linear_srgb),
-                16 => rgb.map(applied::pq),
-                18 => {
-                    let scene = rgb.map(applied::hlg_scene);
-                    let y = 0.2627 * scene[0] + 0.6780 * scene[1] + 0.0593 * scene[2];
-                    let scale = (1000. / 203.) * y.powf(0.2);
-                    scene.map(|x| x * scale)
-                }
-                1 | 14 | 15 => {
-                    let (alpha, beta) = if *transfer == 15 {
-                        (1.0993, 0.0181)
-                    } else {
-                        (1.099, 0.018)
-                    };
-                    rgb.map(|x| {
-                        if x < 4.5 * beta {
-                            x / 4.5
-                        } else {
-                            ((x + alpha - 1.) / alpha).powf(1. / 0.45)
-                        }
-                    })
-                }
-                _ => unreachable!(),
-            },
+            Input::Transfer(transfer) => linearize(*transfer, rgb),
         };
         let [r, g, b] = self.matrix.map_or(rgb, |m| {
             m.1.map(|[x, y, z]| x * rgb[0] + y * rgb[1] + z * rgb[2])
         });
         [(r * a) as f32, (g * a) as f32, (b * a) as f32, a as f32]
+    }
+}
+
+fn linearize(transfer: u16, rgb: [f64; 3]) -> [f64; 3] {
+    match transfer {
+        8 => rgb,
+        13 => rgb.map(linear_srgb),
+        16 => rgb.map(applied::pq),
+        17 => rgb.map(super::display::st428),
+        18 => {
+            let scene = rgb.map(applied::hlg_scene);
+            let y = 0.2627 * scene[0] + 0.6780 * scene[1] + 0.0593 * scene[2];
+            let scale = (1000. / 203.) * y.powf(0.2);
+            scene.map(|x| x * scale)
+        }
+        1 | 14 | 15 => {
+            let (alpha, beta) = if transfer == 15 {
+                (1.0993, 0.0181)
+            } else {
+                (1.099, 0.018)
+            };
+            rgb.map(|x| {
+                if x < 4.5 * beta {
+                    x / 4.5
+                } else {
+                    ((x + alpha - 1.) / alpha).powf(1. / 0.45)
+                }
+            })
+        }
+        _ => unreachable!(),
+    }
+}
+
+impl RgbPrimaries {
+    fn supports(self, transfer: u16) -> bool {
+        matches!(transfer, 1 | 8 | 13 | 14 | 15 | 16)
+            || (transfer == 17 && self == Self::DCI_P3)
+            || (transfer == 18 && self == Self::BT2020)
+    }
+
+    /// Decode normalized full-range nonlinear RGB with the indicated
+    /// CICP transfer. Values must be finite and in 0..=1. ST 428 uses
+    /// 48 cd/m² as reference white. PQ and HLG use 203 cd/m².
+    /// Transfer 17 is supported for DCI-P3 and 18 for BT.2020.
+    pub fn linearize(self, transfer: u16, rgb: [f64; 3]) -> Result<[f64; 3]> {
+        if !self.supports(transfer) {
+            return Err(Unsupported("RGB transfer and primaries"));
+        }
+        if rgb.iter().any(|x| !(0.0..=1.).contains(x)) {
+            return Err(Invalid("nonlinear RGB value"));
+        }
+        Ok(linearize(transfer, rgb))
     }
 }

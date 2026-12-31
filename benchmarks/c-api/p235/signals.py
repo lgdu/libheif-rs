@@ -4,10 +4,11 @@
 import numpy as np
 from common import WORK, CODECS, LIBS, check, one, client, save, run, OK, fnv
 from quality import annexb
-import subprocess, re
+import re
+import subprocess
 
 
-def trace(f, codec):
+def trace(f, codec, *, color=False):
     run("./quality", "extract", f)
     cfg, packet = [(WORK / name).read_bytes() for name in ("q.config", "q.packet")]
     if codec == "avif":
@@ -47,7 +48,12 @@ def trace(f, codec):
         line.split("]")[-1].strip()
         for line in err.splitlines()
         if re.search(
-            "chroma_loc|chroma_sample_(position|loc_type)|color_range|video_full_range_flag", line
+            (
+                "colou?r_primaries|transfer_characteristics|matrix_coeff"
+                if color
+                else "chroma_loc|chroma_sample_(position|loc_type)|color_range|video_full_range_flag"
+            ),
+            line,
         )
     ]
 
@@ -127,16 +133,16 @@ def expand(source, i):
     v, u = np.indices((64, 64))
     x = ((u - [0, 0.5, 0, 0.5, 0, 0.5][i]) / 2).clip(0, 31)
     y = ((v - [0.5, 0.5, 0, 0, 1, 1][i]) / 2).clip(0, 31)
-    l = x.astype(int)
+    left = x.astype(int)
     t = y.astype(int)
-    r = (l + 1).clip(0, 31)
+    r = (left + 1).clip(0, 31)
     b = (t + 1).clip(0, 31)
-    dx = x - l
+    dx = x - left
     dy = y - t
     uv = source[4096:].reshape(2, 32, 32)
     data = (
-        uv[:, t, l] * (1 - dx) * (1 - dy)
-        + uv[:, b, l] * (1 - dx) * dy
+        uv[:, t, left] * (1 - dx) * (1 - dy)
+        + uv[:, b, left] * (1 - dx) * dy
         + uv[:, t, r] * dx * (1 - dy)
         + uv[:, b, r] * dx * dy
     )
