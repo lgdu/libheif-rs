@@ -3,7 +3,7 @@
 #define _GNU_SOURCE
 #include <libheif/heif.h>
 #include <assert.h>
-#include <dlfcn.h>
+#include "provider.h"
 #include <inttypes.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -172,11 +172,7 @@ static void grid(heif_image_handle *h) {
 
 int main(int argc,char **argv) {
     assert(argc==3);
-    Dl_info info;
-    struct stat a,b;
-    assert(dladdr((void*)heif_image_handle_get_thumbnail,&info) &&
-           !stat(argv[1],&a) && !stat(info.dli_fname,&b) &&
-           a.st_dev==b.st_dev && a.st_ino==b.st_ino);
+    check_provider((const void *)heif_image_handle_get_thumbnail, argv[1]);
     assert(!heif_init(NULL).code);
     heif_context *ctx=heif_context_alloc();
     assert(ctx);

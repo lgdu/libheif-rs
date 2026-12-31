@@ -71,7 +71,11 @@ static void library(const char *file,const char *dir){
     assert(dirs&&dirs[0]);heif_free_plugin_directories(dirs);
     // The upstream implementation closes its DSO before unregistering
     // the descriptor. Keep the client reference until it returns.
+#ifdef _WIN32
+    HMODULE anchor=LoadLibraryA(file);assert(anchor);
+#else
     void *anchor=dlopen(file,RTLD_NOW);assert(anchor);
+#endif
     const heif_plugin_info *p=NULL;
     OK(heif_load_plugin(file,&p));
     assert(p&&p->type==heif_plugin_type_encoder);
@@ -87,7 +91,11 @@ static void library(const char *file,const char *dir){
     const heif_plugin_info *entries[4]={0};
     int n=0;OK(heif_load_plugins(dir,entries,&n,4));
     assert(n==1&&entries[0]&&!entries[1]);OK(heif_unload_plugin(entries[0]));
+#ifdef _WIN32
+    assert(FreeLibrary(anchor));
+#else
     assert(!dlclose(anchor));
+#endif
     puts("module loaded selected released unloaded");
 }
 int main(int argc,char **argv){

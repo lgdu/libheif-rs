@@ -3,7 +3,7 @@
 // stderr reports the complete inventory (including plugins outside P12.5).
 #define _GNU_SOURCE
 #include <assert.h>
-#include <dlfcn.h>
+#include "provider.h"
 #include <libheif/heif.h>
 #include <libheif/heif_plugin.h>
 #include <stdio.h>
@@ -167,11 +167,8 @@ static void probe(heif_compression_format format, const char *id) {
 }
 
 int main(int argc, char **argv) {
-    Dl_info info;
-    struct stat want, got;
-    assert(argc == 2 && dladdr((void *)heif_get_encoder_descriptors, &info));
-    assert(!stat(argv[1], &want) && !stat(info.dli_fname, &got));
-    assert(want.st_dev == got.st_dev && want.st_ino == got.st_ino);
+    assert(argc == 2);
+    check_provider((const void *)heif_get_encoder_descriptors, argv[1]);
     assert(!heif_init(NULL).code);
     discrete();
     const heif_encoder_descriptor *all[32];

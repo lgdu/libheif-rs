@@ -112,7 +112,13 @@ static void inspect(heif_context *c,const char *path,const char *test){
     OK(heif_context_read_from_file(c,path,NULL));
     heif_image_handle *h=NULL;OK(heif_context_get_primary_image_handle(c,&h));
     uint32_t id=heif_image_handle_get_item_id(h),rid=0,tid=0;
-    FILE *fd=tmpfile();assert(fd);
+#ifdef _WIN32
+    // The Windows CRT can put tmpfile() in the root of the system drive.
+    FILE *fd=fopen("boxes.tmp","w+b");
+#else
+    FILE *fd=tmpfile();
+#endif
+    assert(fd);
     heif_context_debug_dump_boxes_to_file(c,fileno(fd));
     assert(ftell(fd)>0);fclose(fd);
     printf("image %dx%d\n",heif_image_handle_get_width(h),heif_image_handle_get_height(h));

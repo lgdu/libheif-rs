@@ -2,7 +2,7 @@
 // Compile once with libheif 1.23.7. No files, strings or metadata leave this client.
 #define _GNU_SOURCE
 #include <assert.h>
-#include <dlfcn.h>
+#include "provider.h"
 #include <inttypes.h>
 #include <libheif/heif.h>
 #include <libheif/heif_items.h>
@@ -226,11 +226,7 @@ static void contract(heif_context *ctx) {
 int main(int argc, char **argv) {
     assert(argc == 3);
     trace = getenv("HEIF_METADATA_TRACE") != NULL;
-    Dl_info info;
-    struct stat a, b;
-    assert(dladdr((void *)heif_context_get_number_of_items, &info) && info.dli_fname);
-    assert(!stat(info.dli_fname, &a) && !stat(argv[1], &b));
-    assert(a.st_dev == b.st_dev && a.st_ino == b.st_ino);
+    check_provider((const void *)heif_context_get_number_of_items, argv[1]);
     assert(!heif_init(NULL).code);
     heif_context *ctx = heif_context_alloc();
     assert(ctx);

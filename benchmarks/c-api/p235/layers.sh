@@ -43,3 +43,7 @@ python3 "$src/layers.py"
 python3 "$src/volume.py"
 python3 "$src/attachments.py"
 source "$src/../p24/clients.sh" compression
+# Repeat on a single binary per client with the matching extended MIME
+# profile (libheif enables it through WITH_UNCOMPRESSED_CODEC).
+python3 "$src/../p24/desktop/run.py" "$P235_REF/../include" "$run/exp/libheif.so.1" \
+    "${LIBHEIF_EXTRA:-$work/extra/libheif/libheif.so.1}" "$source_dir" "$P24_REPORT" "linux-$(uname -m)"

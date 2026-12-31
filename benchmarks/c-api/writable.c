@@ -4,7 +4,7 @@
 #include <libheif/heif.h>
 #include <libheif/heif_properties.h>
 #include <assert.h>
-#include <dlfcn.h>
+#include "provider.h"
 #include <inttypes.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -237,11 +237,7 @@ static void profiles(void) {
 
 int main(int argc, char **argv) {
     assert(argc == 2);
-    Dl_info info;
-    struct stat a, b;
-    assert(dladdr((void*)heif_image_create, &info) &&
-           !stat(argv[1], &a) && !stat(info.dli_fname, &b) &&
-           a.st_dev == b.st_dev && a.st_ino == b.st_ino);
+    check_provider((const void *)heif_image_create, argv[1]);
     assert(!heif_init(NULL).code);
     planes();
     resize();

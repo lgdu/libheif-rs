@@ -2,7 +2,7 @@
 #define _GNU_SOURCE
 #include <libheif/heif.h>
 #include <assert.h>
-#include <dlfcn.h>
+#include "provider.h"
 #include <inttypes.h>
 #include <stdio.h>
 #include <string.h>
@@ -28,10 +28,8 @@ static void inspect(const char *name,const uint8_t *data,int len) {
 }
 
 int main(int argc,char **argv) {
-    Dl_info info;
-    struct stat a,b;
-    assert(argc>=2 && dladdr((void*)heif_list_compatible_brands,&info));
-    assert(!stat(info.dli_fname,&a) && !stat(argv[1],&b) && a.st_dev==b.st_dev && a.st_ino==b.st_ino);
+    assert(argc>=2);
+    check_provider((const void *)heif_list_compatible_brands, argv[1]);
     assert(!heif_fourcc_to_brand(NULL) && !heif_fourcc_to_brand("a"));
     heif_brand_to_fourcc(1,NULL);
     puts("case,bytes,major,minor,legacy,type,jpeg,mime,list,supported,avif,mif1,count,brands");

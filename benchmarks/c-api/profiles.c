@@ -2,7 +2,7 @@
 // Compare the colr box on a handle with the tags on an independent image.
 #define _GNU_SOURCE
 #include <assert.h>
-#include <dlfcn.h>
+#include "provider.h"
 #include <inttypes.h>
 #include <libheif/heif.h>
 #include <stdio.h>
@@ -79,11 +79,7 @@ static void hdr(const heif_image_handle *h, const heif_image *image) {
 
 int main(int argc, char **argv) {
     assert(argc == 3);
-    Dl_info info;
-    struct stat a, b;
-    assert(dladdr((void *)heif_image_handle_get_nclx_color_profile, &info) && info.dli_fname);
-    assert(!stat(info.dli_fname, &a) && !stat(argv[1], &b));
-    assert(a.st_dev == b.st_dev && a.st_ino == b.st_ino);
+    check_provider((const void *)heif_image_handle_get_nclx_color_profile, argv[1]);
     assert(!heif_init(NULL).code);
     heif_context *ctx = heif_context_alloc();
     assert(ctx);

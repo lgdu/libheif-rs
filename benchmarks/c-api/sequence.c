@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
 #include "author.h"
+#ifndef HEIF_NATIVE_TRACE
 #include <openssl/evp.h>
+#endif
 #include <libheif/heif_sequences.h>
 #include <libheif/heif_omaf.h>
 
@@ -66,6 +68,11 @@ static void label(const char *s) {
     if(s) heif_string_release(s);
 }
 static void inspect(heif_context *c,const char *path,int limit) {
+#ifdef HEIF_NATIVE_TRACE
+    // Hash all visible bytes together in the portable test driver.
+    FILE *pixels=fopen("planes.bin","wb");
+    assert(pixels);
+#endif
     if (getenv("HEIF_TEST_CAP")) heif_context_get_security_limits(c)->max_sequence_frames=4;
     OK(heif_context_read_from_file(c,path,NULL));
     int n=heif_context_number_of_sequence_tracks(c);
@@ -129,8 +136,10 @@ static void inspect(heif_context *c,const char *path,int limit) {
                 if(rc.code){printf("end=%d\n",rc.code);assert(rc.code==13);break;}
                 int stride;
                 const uint8_t *p=heif_image_get_plane_readonly(img,heif_channel_Y,&stride);
+#ifndef HEIF_NATIVE_TRACE
                 EVP_MD_CTX *ctx=EVP_MD_CTX_new();
                 assert(ctx&&EVP_DigestInit_ex(ctx,EVP_sha256(),NULL));
+#endif
                 assert(p&&heif_image_get_width(img,heif_channel_Y)==w&&heif_image_get_height(img,heif_channel_Y)==h);
                 for(int plane=0;plane<=2;plane++){
                     if(!heif_image_has_channel(img,plane))continue;
@@ -138,15 +147,21 @@ static void inspect(heif_context *c,const char *path,int limit) {
                     int width=heif_image_get_width(img,plane)*(heif_image_get_bits_per_pixel_range(img,plane)>8?2:1);
                     int height=heif_image_get_height(img,plane);
                     assert(p&&width>0&&stride>=width);
+#ifdef HEIF_NATIVE_TRACE
+                    for(int y=0;y<height;y++) assert(fwrite(p+y*stride,1,width,pixels)==(size_t)width);
+#else
                     for(int y=0;y<height;y++) assert(EVP_DigestUpdate(ctx,p+y*stride,width));
+#endif
                 }
                 heif_tai_timestamp_packet *ts=NULL;
                 OK(heif_image_get_tai_timestamp(img,&ts));
+                printf("frame %d %u ",j,heif_image_get_duration(img));
+#ifndef HEIF_NATIVE_TRACE
                 unsigned char hash[32];
                 assert(EVP_DigestFinal_ex(ctx,hash,NULL));
                 EVP_MD_CTX_free(ctx);
-                printf("frame %d %u ",j,heif_image_get_duration(img));
                 for(size_t k=0;k<sizeof(hash);k++)printf("%02x",hash[k]);
+#endif
                 printf(" %llu",(unsigned long long)(ts?ts->tai_timestamp:0));
                 label(heif_image_get_gimi_sample_content_id(img));
                 puts("");
@@ -157,10 +172,14 @@ static void inspect(heif_context *c,const char *path,int limit) {
         }
         heif_track_release(t);
     }
+#ifdef HEIF_NATIVE_TRACE
+    assert(!fclose(pixels));
+#endif
 }
 int main(int argc,char **argv) {
     assert(argc==5);
     init(argv[1]);
+#ifndef HEIF_NATIVE_TRACE
     if(!strcmp(argv[2],"de265-version")){
         const char *(*version)(void)=dlsym(RTLD_DEFAULT,"de265_get_version");
         assert(version);
@@ -168,6 +187,7 @@ int main(int argc,char **argv) {
         heif_deinit();
         return 0;
     }
+#endif
     heif_context *c=heif_context_alloc();
     if(!strcmp(argv[2],"write")) create(c,argv[3],atoi(argv[4]));
     else inspect(c,argv[3],atoi(argv[4]));

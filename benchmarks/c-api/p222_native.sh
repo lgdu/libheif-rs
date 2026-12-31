@@ -19,13 +19,21 @@ case "$(uname -s)" in
         link=(-Wl,-rpath-link,"$(dirname "$ref")${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}")
         ;;
     Darwin|MSYS*|MINGW*)
+        # Match the installed default MIME profile explicitly. Enabling
+        # uncompressed image tiles would otherwise also opt in to zlib and
+        # Brotli for MIME when the host happens to provide them. Linux tests
+        # the extended profile in p235/layers.sh.
+        codecs=OFF
+        if [[ -n ${P24_DESKTOP_REFERENCE:-} ]]; then codecs=ON; fi
         cmake -S "$source_tree" -B "$work/build" -G Ninja \
             -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_FLAGS=-ffp-contract=off \
             -DBUILD_SHARED_LIBS=ON -DENABLE_PLUGIN_LOADING=ON -DBUILD_TESTING=OFF \
             -DBUILD_DOCUMENTATION=OFF -DWITH_EXAMPLES=OFF -DWITH_GDK_PIXBUF=OFF \
             -DWITH_LIBSHARPYUV=OFF -DWITH_LIBDE265=ON -DWITH_LIBDE265_PLUGIN=OFF \
-            -DWITH_DAV1D=ON -DWITH_DAV1D_PLUGIN=OFF -DWITH_X265=OFF \
-            -DWITH_AOM_ENCODER=OFF -DWITH_AOM_DECODER=OFF -DWITH_JPEG_DECODER=OFF \
+            -DWITH_DAV1D=ON -DWITH_DAV1D_PLUGIN=OFF -DWITH_X265="$codecs" -DWITH_X265_PLUGIN=OFF \
+            -DCMAKE_DISABLE_FIND_PACKAGE_ZLIB=ON -DCMAKE_DISABLE_FIND_PACKAGE_Brotli=ON \
+            -DWITH_UNCOMPRESSED_CODEC="$codecs" -DWITH_AOM_ENCODER_PLUGIN=OFF \
+            -DWITH_AOM_ENCODER="$codecs" -DWITH_AOM_DECODER=OFF -DWITH_JPEG_DECODER=OFF \
             -DWITH_RAV1E=OFF -DWITH_SvtEnc=OFF -DWITH_OpenH264_DECODER=OFF
         cmake --build "$work/build" --target heif --parallel 3
         mkdir "$work/empty"
@@ -43,6 +51,9 @@ case "$(uname -s)" in
     *) exit 2 ;;
 esac
 test -s "$ref"
+if [[ -n ${P24_DESKTOP_REFERENCE:-} ]]; then
+    cp -L "$ref" "$P24_DESKTOP_REFERENCE"
+fi
 cp -L "$ref" "$work/upstream/$name"
 cp -L "$provider" "$work/rust/$name"
 common=(-O2 -Wall -Wextra -Werror -isystem "$headers")

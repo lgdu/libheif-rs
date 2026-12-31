@@ -77,7 +77,10 @@ jobs:
         run: |
           python3 benchmarks/c-api/p201_linkage.py --source libheif-1.23.7 --prefix install --sharp
           cargo test --locked -p heif-capi --lib -- layout:: ::c_layout public_parameter_layout
-          bash benchmarks/c-api/p222_native.sh libheif-1.23.7 install/include "$PWD/install/lib/libheif.dylib" target/apps
+          P24_DESKTOP_REFERENCE=target/native-ref.dylib \
+            bash benchmarks/c-api/p222_native.sh libheif-1.23.7 install/include "$PWD/install/lib/libheif.dylib" target/apps
+          python3 benchmarks/c-api/p24/desktop/run.py install/include install/lib/libheif.dylib \
+            target/native-ref.dylib libheif-1.23.7 target/apps macos-arm64
           bash benchmarks/c-api/p203_plugins.sh install/include "$PWD/install/lib/libheif.dylib" 1 target/apps
           cargo build --release --locked -p heif-capi
           install_name_tool -id @rpath/libheif.dylib target/release/libheif.dylib
@@ -93,6 +96,7 @@ jobs:
             target/apps/plugins-*.csv
             target/apps/p222-*.csv
             target/apps/p235-*.csv
+            target/apps/p24-*.csv
             target/apps/p223-colorsync.csv
             target/apps/p233-white.csv
           if-no-files-found: error
@@ -160,9 +164,20 @@ jobs:
           mv staging install
           python3 benchmarks/c-api/p201_linkage.py --source libheif-1.23.7 --prefix install --sharp
           cargo test --locked -p heif-capi --lib -- layout:: ::c_layout public_parameter_layout
-          bash benchmarks/c-api/p222_native.sh libheif-1.23.7 install/include "$PWD/install/bin/heif.dll" target/apps
+          P24_DESKTOP_REFERENCE=target/native-ref.dll \
+            bash benchmarks/c-api/p222_native.sh libheif-1.23.7 install/include "$PWD/install/bin/heif.dll" target/apps
+          python3 benchmarks/c-api/p24/desktop/run.py install/include install/bin/heif.dll \
+            target/native-ref.dll libheif-1.23.7 target/apps windows-gnu
+          echo "P24_UCRT_BIN=$(cygpath -w /ucrt64/bin)" >> "$GITHUB_ENV"
           bash benchmarks/c-api/p203_plugins.sh install/include "$PWD/install/bin/heif.dll" 1 target/apps
           bash tools/release/native-sdk.sh install libheif-1.23.7 target/dist
+      - name: Link the same installed DLL and upstream headers from MSVC x64
+        shell: cmd
+        run: |
+          for /f "usebackq tokens=*" %%i in (`"%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath`) do set "VSDIR=%%i"
+          call "%VSDIR%\VC\Auxiliary\Build\vcvars64.bat" || exit /b 1
+          set "PATH=%PATH%;%P24_UCRT_BIN%"
+          python benchmarks\c-api\p24\desktop\run.py install\include install\bin\heif.dll target\native-ref.dll libheif-1.23.7 target\apps windows-msvc --msvc
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: sdk-windows-x86_64-gnu
@@ -172,5 +187,6 @@ jobs:
             target/apps/plugins-*.csv
             target/apps/p222-*.csv
             target/apps/p235-*.csv
+            target/apps/p24-*.csv
           if-no-files-found: error
           retention-days: 10

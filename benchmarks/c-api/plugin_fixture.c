@@ -20,4 +20,7 @@ static heif_encoder_plugin encoder={
     .priority=1,.supports_lossy_compression=1,.get_plugin_name=name,
     .new_encoder=create,.free_encoder=free,.set_parameter_quality=quality,.list_parameters=parameters
 };
+#ifdef _WIN32
+__declspec(dllexport)
+#endif
 heif_plugin_info plugin_info={1,heif_plugin_type_encoder,&encoder,NULL};

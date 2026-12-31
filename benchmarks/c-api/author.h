@@ -4,7 +4,7 @@
 #define _GNU_SOURCE
 #endif
 #include <assert.h>
-#include <dlfcn.h>
+#include "provider.h"
 #include <libheif/heif.h>
 #include <libheif/heif_items.h>
 #include <libheif/heif_properties.h>
@@ -23,10 +23,7 @@ static const char xmp[] = "<x:xmpmeta xmlns:x='adobe:ns:meta/'/>";
 static const uint8_t blob[] = {0,1,2,0,254,255,0};
 static const char uri[] = "urn:example:libheif:fixture";
 static void init(const char *path) {
-    Dl_info info;
-    struct stat a,b;
-    assert(dladdr((void*)heif_context_encode_thumbnail, &info));
-    assert(!stat(info.dli_fname,&a) && !stat(path,&b) && a.st_dev==b.st_dev && a.st_ino==b.st_ino);
+    check_provider((const void *)heif_context_encode_thumbnail, path);
     OK(heif_init(NULL));
 }
 static void fill(uint8_t *p,size_t stride,int w,int h,int channels) {
