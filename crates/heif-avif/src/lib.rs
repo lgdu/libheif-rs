@@ -145,8 +145,8 @@ pub use encoder::{
     encode_iso_gain_map_with_alpha_and_tile_workers, encode_iso_gain_map_with_presentation,
     encode_iso_gain_map_with_tile_workers, encode_lossless, encode_lossless_with_threads,
     encode_planar, encode_planar_with_alpha_backends, encode_planar_with_backend,
-    encode_planar_with_threads, encode_tiled_planar, encode_tiled_planar_with_alpha,
-    encode_with_downsampling, encode_with_threads,
+    encode_planar_with_chroma_location, encode_planar_with_threads, encode_tiled_planar,
+    encode_tiled_planar_with_alpha, encode_with_downsampling, encode_with_threads,
 };
 pub use heif_core::{
     AnnotationWriter, AuxiliaryOptions, AuxiliaryStream, CameraExtrinsics, CameraIntrinsics,

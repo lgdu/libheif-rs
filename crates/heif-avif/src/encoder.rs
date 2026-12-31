@@ -136,6 +136,35 @@ pub fn encode_planar(image: &PlanarImage, mode: EncodeMode) -> Result<Vec<u8>, E
     encode_planar_with_threads(image, mode, 1)
 }
 
+/// Like [encode_planar_with_threads] for full-range 4:2:0 with a known
+/// chroma location. The encoder signals the supplied site without moving
+/// samples. AV1 supports Left and TopLeft. Other sites are rejected.
+pub fn encode_planar_with_chroma_location(
+    image: &PlanarImage,
+    mode: EncodeMode,
+    threads: u32,
+    location: heif_core::ChromaLocation,
+) -> Result<Vec<u8>, EncodeError> {
+    if image.source_color != ENCODE_COLOR || image.format.chroma_id() != 1 {
+        return Err(EncodeError::Invalid(
+            "expected full-range 4:2:0 NCLX 1/13/6",
+        ));
+    }
+    let code = match location {
+        heif_core::ChromaLocation::Left => 1,
+        heif_core::ChromaLocation::TopLeft => 2,
+        _ => return Err(EncodeError::Invalid("unsupported AV1 chroma location")),
+    };
+    encode_frame(
+        Source::Positioned(&image.bytes, image.format, code),
+        image.width,
+        image.height,
+        mode,
+        threads,
+        None,
+    )
+}
+
 /// As [`encode_planar`], with a libaom thread budget of 1 to 64.
 pub fn encode_planar_with_threads(
     image: &PlanarImage,
@@ -167,6 +196,7 @@ unsafe extern "C" {
         depth: u32,
         chroma: u32,
         hdr_transfer: u32,
+        position: u32,
         identity: c_int,
         alpha: c_int,
         lossless: c_int,
@@ -208,6 +238,7 @@ struct Output {
     width: u32,
     height: u32,
     encoding: Encoding,
+    position: u8,
     result: Result<Vec<u8>, EncodeError>,
 }
 
@@ -220,7 +251,7 @@ unsafe extern "C" fn packet(state: *mut c_void, data: *const u8, size: usize) {
     }
     // SAFETY: the nonempty native frame stays valid until this callback returns.
     let payload = unsafe { std::slice::from_raw_parts(data, size) };
-    out.result = mux::avif(payload, out.width, out.height, out.encoding);
+    out.result = mux::avif(payload, out.width, out.height, out.encoding, out.position);
 }
 
 enum Source<'a> {
@@ -236,6 +267,7 @@ enum Source<'a> {
     Rgba(&'a [u8]),
     Alpha(&'a [u8], Format, bool),
     Planar(&'a [u8], Format),
+    Positioned(&'a [u8], Format, u8),
     HdrPlanar(&'a [u8], u16),
 }
 
@@ -418,6 +450,11 @@ fn encode_configured(
         Source::Alpha(_, _, false) => 1,
         _ => 0,
     };
+    let position = if let Source::Positioned(_, _, code) = source {
+        code
+    } else {
+        0
+    };
     let (pixels, encoding) = match source {
         Source::Rgba(rgba) if mode == EncodeMode::Lossless => {
             let gbr =
@@ -478,7 +515,9 @@ fn encode_configured(
             )?;
             (yuv, Encoding::Hdr(transfer))
         }
-        Source::Planar(data, format) | Source::Alpha(data, format, _) => {
+        Source::Planar(data, format)
+        | Source::Positioned(data, format, _)
+        | Source::Alpha(data, format, _) => {
             let yuv = prepare_planar(data, width, height, format, width, height).map_err(
                 |err| match err {
                     PixelError::Limit => Limit,
@@ -492,6 +531,7 @@ fn encode_configured(
         width,
         height,
         encoding,
+        position,
         result: Err(Packet),
     };
     let format = encoding.format();
@@ -513,6 +553,7 @@ fn encode_configured(
             } else {
                 0
             },
+            u32::from(position),
             c_int::from(matches!(encoding, Encoding::Gbr(_))),
             alpha,
             c_int::from(mode == EncodeMode::Lossless),

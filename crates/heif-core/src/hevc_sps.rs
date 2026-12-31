@@ -6,6 +6,9 @@ use crate::boxes::{
     Result,
 };
 
+mod location;
+pub use location::ChromaLocation;
+
 // Read just the SPS prefix required for size, conformance window and format
 // validation. Removing escape bytes on demand avoids a full RBSP allocation.
 #[derive(Default)]
@@ -83,6 +86,10 @@ impl HevcSps {
             src: payload,
             ..Bits::default()
         };
+        Self::prefix(&mut bits, chroma_id, depth_minus_8)
+    }
+
+    fn prefix(bits: &mut Bits<'_>, chroma_id: u8, depth_minus_8: u8) -> Result<(Self, u32, u32)> {
         let vps_id = bits.read(4)?;
         let layers = bits.read(3)? as usize;
         if layers > 6 {

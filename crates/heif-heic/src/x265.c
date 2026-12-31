@@ -31,7 +31,7 @@ typedef void (*Packet)(void *, const Nal *, size_t, int release_input);
 
 typedef struct {
     uint32_t width, height, quality, threads;
-    uint32_t depth, chroma, lossless, identity, alpha, hdr_transfer;
+    uint32_t depth, chroma, lossless, identity, alpha, hdr_transfer, chroma_location;
 } Options;
 
 // A depth of zero asks for the linked library's native bit depth. In the
@@ -128,6 +128,8 @@ int heif_rs_x265(const x265_api *api, const uint8_t *y, size_t y_size,
     unsigned quality = options->quality, threads = options->threads;
     unsigned depth = options->depth;
     unsigned hdr = options->hdr_transfer;
+    const char *locations[] = {NULL, "0", "1", "2", "3", "4", "5"};
+    if (options->chroma_location > 6 || (options->chroma_location && options->chroma != 1)) return -1;
     if (!y || !packet || !w || !h || w > 65535 || h > 65535 ||
         quality > 100 || (!threads && !options->alpha) || threads > 64 || options->lossless > 1 ||
         !api || api->bit_depth != (int)depth || (depth > 8 && ((uintptr_t)y & 1)) ||
@@ -207,7 +209,7 @@ int heif_rs_x265(const x265_api *api, const uint8_t *y, size_t y_size,
         {"colorprim", skip_color ? NULL : s ? cp : hdr ? "9" : "1"},
         {"transfer", skip_color ? NULL : s ? tc : hdr == 16 ? "16" : hdr == 18 ? "18" : "13"},
         {"colormatrix", skip_color ? NULL : s ? mc : hdr ? "9" : options->identity ? "0" : "6"},
-        {"chromaloc", hdr ? "1" : NULL}, // centred 2x2 box filter
+        {"chromaloc", hdr ? "1" : locations[options->chroma_location]}, // centred 2x2 box filter
         {"tu-intra-depth", tu},
         {"rd-refine", s && s->complexity >= 60 ? "1" : NULL},
         {"rd", s && s->complexity >= 60 ? "6" : NULL},

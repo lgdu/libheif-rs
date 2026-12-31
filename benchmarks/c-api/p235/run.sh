@@ -32,3 +32,5 @@ cc -std=c11 -Wall -Wextra -Werror -Wno-unused-function -O2 -I"$prefix/include" \
 rustc --edition=2024 "${args[@]}" "$src/precision.rs" -o "$run/precision"
 python3 "$src/planes.py"
 python3 "$src/surfaces.py"
+rustc --edition=2024 "${args[@]}" "$src/sites.rs" -o "$run/sites"
+python3 "$src/signals.py"

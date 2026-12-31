@@ -15,6 +15,7 @@ pub enum ChromaFilter {
 }
 
 mod encoder;
+mod location;
 
 impl PlanarImage {
     /// Apply libheif's preferred encoder chroma conversion (bilinear upsampling,

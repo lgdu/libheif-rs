@@ -20,7 +20,7 @@ pub use vvc::VvcEntry;
 mod backend;
 mod hevc_brand;
 mod hevc_sps;
-pub use hevc_sps::HevcSps;
+pub use hevc_sps::{ChromaLocation, HevcSps};
 mod icc;
 pub use icc::{RgbIccProfile, icc_tags};
 mod nal;

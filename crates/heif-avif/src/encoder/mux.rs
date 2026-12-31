@@ -78,6 +78,7 @@ pub(super) fn avif(
     w: u32,
     h: u32,
     encoding: Encoding,
+    position: u8,
 ) -> Result<Vec<u8>, EncodeError> {
     // libheif keeps position 2 (colocated) for both 4:2:2 and 4:4:4
     // in av1C. Only 4:2:0 carries a position in the AV1 sequence header.
@@ -85,7 +86,7 @@ pub(super) fn avif(
     let (profile, flags) = profile_flags(format)?;
     let seq_level = level(payload, profile).ok_or(EncodeError::Packet)?;
     let image = SingleImage::Avif {
-        config: [0x81, (profile << 5) | seq_level, flags, 0],
+        config: [0x81, (profile << 5) | seq_level, flags | position, 0],
         packet: payload,
     };
     match encoding {

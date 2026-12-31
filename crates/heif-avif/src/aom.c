@@ -88,12 +88,13 @@ int heif_rs_aom_has_iq(void) {
 }
 
 int heif_rs_av1(const uint8_t *pixels, size_t size, unsigned w, unsigned h, unsigned quality,
-                unsigned threads, unsigned depth, unsigned chroma, unsigned hdr_transfer, int identity, int alpha, int lossless,
+                unsigned threads, unsigned depth, unsigned chroma, unsigned hdr_transfer, unsigned position, int identity, int alpha, int lossless,
                 const StillControls *s,
                 void (*packet)(void *, const uint8_t *, size_t),
                 void *output, Timing *timing) {
     (void)timing;
     const int high = depth == 10 || depth == 12;
+    if (position > 2 || (position && chroma != I420)) return -1;
     if (hdr_transfer && (alpha || identity || chroma != I420 || depth != 10 ||
                          (hdr_transfer != 16 && hdr_transfer != 18))) return -1;
     if ((alpha && chroma != MONO) || chroma > I444 || (!high && depth != 8) ||
@@ -163,7 +164,7 @@ int heif_rs_av1(const uint8_t *pixels, size_t size, unsigned w, unsigned h, unsi
     CONTROL(AV1E_SET_AUTO_TILES, s ? s->auto_tiles : 0u);
 #endif
     CONTROL(AV1E_SET_COLOR_RANGE, s ? (int)s->full_range : (hdr_transfer ? 0 : 1));
-    CONTROL(AV1E_SET_CHROMA_SAMPLE_POSITION, chroma >= I422 ? AOM_CSP_COLOCATED : AOM_CSP_UNKNOWN);
+    CONTROL(AV1E_SET_CHROMA_SAMPLE_POSITION, chroma >= I422 ? AOM_CSP_COLOCATED : (int)position);
     if (!alpha) {
         CONTROL(AV1E_SET_COLOR_PRIMARIES, s ? (int)s->primaries : (hdr_transfer ? 9 : 1));
         CONTROL(AV1E_SET_MATRIX_COEFFICIENTS, s ? (int)s->matrix : (hdr_transfer ? 9 : (identity ? 0 : 6)));

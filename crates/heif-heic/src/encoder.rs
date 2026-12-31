@@ -130,6 +130,31 @@ pub fn encode_planar(image: &PlanarImage, mode: EncodeMode) -> Result<Vec<u8>, E
     encode_planar_with_threads(image, mode, 1)
 }
 
+/// Like [encode_planar_with_threads] for full-range 4:2:0 with a known
+/// chroma location. The encoder signals the supplied site without moving
+/// samples. HEVC signals the same location for both fields in the SPS VUI.
+pub fn encode_planar_with_chroma_location(
+    image: &PlanarImage,
+    mode: EncodeMode,
+    threads: u32,
+    location: heif_core::ChromaLocation,
+) -> Result<Vec<u8>, EncodeError> {
+    if image.source_color != ENCODE_COLOR || image.format.chroma_id() != 1 {
+        return Err(EncodeError::Invalid(
+            "expected full-range 4:2:0 NCLX 1/13/6",
+        ));
+    }
+    let code = location as u8 + 1;
+    encode_input(
+        Input::Positioned(&image.bytes, image.format, code),
+        image.width,
+        image.height,
+        mode,
+        threads,
+        None,
+    )
+}
+
 /// As [`encode_planar`], with an x265 thread budget of 1 to 64.
 /// One frame thread is requested, with the remainder for the worker pool.
 pub fn encode_planar_with_threads(
@@ -232,6 +257,7 @@ struct Options {
     identity: u32,
     alpha: u32,
     hdr_transfer: u32,
+    chroma_location: u32,
 }
 
 #[repr(C)]
@@ -356,6 +382,7 @@ enum Input<'a> {
     Rgba(&'a [u8]),
     Alpha(&'a [u8], Format),
     Planar(&'a [u8], Format),
+    Positioned(&'a [u8], Format, u8),
     HdrPlanar(&'a [u8], u16),
     InPlace(&'a mut Vec<u8>, Format),
 }
@@ -551,9 +578,10 @@ fn encode_configured(
     let depth = match &input {
         Input::Rgb(_) | Input::RgbStrided(..) | Input::Rgba(_) => 8,
         Input::Hdr(..) | Input::HdrPlanar(..) | Input::Rgb10(_) => 10,
-        Input::Planar(_, format) | Input::InPlace(_, format) | Input::Alpha(_, format) => {
-            format.bit_depth()
-        }
+        Input::Planar(_, format)
+        | Input::Positioned(_, format, _)
+        | Input::InPlace(_, format)
+        | Input::Alpha(_, format) => format.bit_depth(),
     };
     let timer = timing.map_or(ptr::null_mut(), ptr::from_mut);
     // SAFETY: the optional timer remains exclusively borrowed across both
@@ -579,6 +607,11 @@ fn encode_configured(
         });
     let (sw, sh) = if luma_only { (width, height) } else { (w, h) };
     let alpha = matches!(input, Input::Alpha(..));
+    let chroma_location = if let Input::Positioned(_, _, code) = input {
+        u32::from(code)
+    } else {
+        0
+    };
     let (format, color, pixels) = match &mut input {
         Input::Hdr(image, source, transfer, coverage) => {
             let signal = match transfer {
@@ -597,7 +630,9 @@ fn encode_configured(
             in_place::expand(data, width, height, *format, (w, h))?;
             (*format, Color::Planar, Ok(Cow::Borrowed(data.as_slice())))
         }
-        Input::Planar(data, format) | Input::Alpha(data, format) => (
+        Input::Planar(data, format)
+        | Input::Positioned(data, format, _)
+        | Input::Alpha(data, format) => (
             *format,
             Color::Planar,
             prepare_planar(data, width, height, *format, sw, sh),
@@ -664,6 +699,7 @@ fn encode_configured(
         lossless: lossless.into(),
         identity: (color == Color::Identity).into(),
         alpha: alpha.into(),
+        chroma_location,
         hdr_transfer: match color {
             Color::Hdr(transfer) => u32::from(transfer),
             _ => 0,
