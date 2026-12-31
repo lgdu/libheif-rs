@@ -747,27 +747,49 @@ void source_profile(heif_image_handle* handle, Tmap& m) {
 
 // D65 transforms in row-major order (BT.709=1, BT.2020=9, Display P3=12).
 using Matrix64 = std::array<double, 9>;
+// Use Cramer's rule and the published xy coordinates, independently of
+// the implementation's precomputed coefficients. The last few digits can
+// change RGB16 at a rounding boundary.
+using Tristimulus = std::array<long double, 3>;
+using Basis = std::array<Tristimulus, 3>;  // columns
+Tristimulus coordinates(const Basis& basis, const Tristimulus& color) {
+    auto det = [](const Tristimulus& a, const Tristimulus& b, const Tristimulus& c) {
+        return a[0] * (b[1]*c[2] - b[2]*c[1]) - a[1] * (b[0]*c[2] - b[2]*c[0])
+             + a[2] * (b[0]*c[1] - b[1]*c[0]);
+    };
+    const auto& [r, g, b] = basis;
+    const auto d = det(r, g, b);
+    return {det(color, g, b)/d, det(r, color, b)/d, det(r, g, color)/d};
+}
+Basis rgb_basis(int id) {
+    auto xy = [](long double x, long double y) -> Tristimulus { return {x, y, 1-x-y}; };
+    Basis basis;
+    switch (id) {
+    case 1:  basis = {xy(.640L, .330L), xy(.300L, .600L), xy(.150L, .060L)}; break;
+    case 9:  basis = {xy(.708L, .292L), xy(.170L, .797L), xy(.131L, .046L)}; break;
+    case 12: basis = {xy(.680L, .320L), xy(.265L, .690L), xy(.150L, .060L)}; break;
+    default: throw Error("unknown NCLX primaries");
+    }
+    const auto scale = coordinates(basis, {.3127L/.3290L, 1, .3583L/.3290L});
+    for (int c = 0; c < 3; ++c)
+        for (auto& v : basis[c]) v *= scale[c];
+    return basis;
+}
+Matrix64 rgb_transform(int source, int output) {
+    const auto from = rgb_basis(source), to = rgb_basis(output);
+    Matrix64 result{};
+    for (int c = 0; c < 3; ++c) {
+        const auto column = coordinates(to, from[c]);
+        for (int r = 0; r < 3; ++r) result[r*3+c] = double(column[r]);
+    }
+    return result;
+}
 const Matrix64* conversion(int source, int output) {
     struct Pair { int from, to; Matrix64 transform; };
-    static constexpr Pair pairs[]{
-        {1, 9, {0.6274038959,0.3292830384,0.0433130657,
-                0.0690972894,0.9195403951,0.0113623156,
-                0.0163914389,0.0880133079,0.8955952532}},
-        {12, 9, {0.7538330344,0.1985973691,0.0475695966,
-                 0.045743849,0.9417772198,0.0124789312,
-                 -0.0012103404,0.0176017173,0.9836086231}},
-        {1, 12, {0.8224619687,0.1775380313,0.,
-                 0.0331941989,0.9668058011,0.,
-                 0.0170826307,0.0723974407,0.9105199286}},
-        {12, 1, {1.2249401763,-0.2249401763,0.,
-                 -0.0420569547,1.0420569547,0.,
-                 -0.0196375546,-0.0786360456,1.0982736001}},
-        {9, 1, {1.6604910021,-0.5876411388,-0.0728498633,
-                -0.1245504745,1.1328998971,-0.0083494226,
-                -0.0181507634,-0.100578898,1.1187296614}},
-        {9, 12, {1.3435782526,-0.2821796705,-0.0613985821,
-                 -0.0652974528,1.0757879158,-0.0104904631,
-                 0.0028217873,-0.0195984945,1.0167767073}},
+    static const Pair pairs[]{
+        {1, 9, rgb_transform(1, 9)}, {12, 9, rgb_transform(12, 9)},
+        {1, 12, rgb_transform(1, 12)}, {12, 1, rgb_transform(12, 1)},
+        {9, 1, rgb_transform(9, 1)}, {9, 12, rgb_transform(9, 12)},
     };
     if (source == output) return nullptr;
     for (const auto& p : pairs)
@@ -1096,23 +1118,18 @@ std::unique_ptr<uint16_t[]> render_linear(const Plane& rgb, const Plane& map,
     const int divx = scale == 1 ? 2 * rgb.w : scale ? map.w : 1;
     const int divy = scale == 1 ? 2 * rgb.h : scale ? map.h : 1;
     const uint64_t dx = 2u * rgb.w / divx, dy = 2u * rgb.h / divy;
-    const size_t last = ((1u << GainDepth) - 1) * (scale ? dx * dy : 64);
+    const size_t last = scale ? ((1u << GainDepth) - 1) * dx * dy : 0;
     auto factor = [weight](const Gain& g, double x) {
         const double t = g.gamma == 1 ? x : std::pow(x, 1.0 / g.gamma);
         return std::exp2((g.minimum + (g.maximum - g.minimum) * t) * weight);
     };
     std::array<std::vector<double>, 3> factors;
-    // Avoid interpolating large gains or cancellation-prone offsets.
-    const bool sensitive = std::any_of(m.gain_params.begin(), m.gain_params.begin() + m.sets,
-        [](const Gain& g) { return g.maximum > 7 || std::abs(g.base_offset) > 1 ||
-                                 std::abs(g.alt_offset) > 1; });
-    for (int c = 0; c < m.sets; ++c) {
-        const auto& g = m.gain_params[c];
-        if (!scale && (g.gamma != 1 || sensitive)) continue;
-        factors[c].reserve(last + 2);
+    // Integer scales admit an exact table. Evaluate fractional positions
+    // directly to avoid interpolating an exponential on a second grid.
+    if (scale) for (int c = 0; c < m.sets; ++c) {
+        factors[c].reserve(last + 1);
         for (size_t i = 0; i <= last; ++i)
-            factors[c].push_back(factor(g, double(i) / last));
-        factors[c].push_back(factors[c].back()); // Replicate the upper edge.
+            factors[c].push_back(factor(m.gain_params[c], double(i) / last));
     }
     std::vector<Projection> columns;
     if (rgb.w <= 65536) {
@@ -1158,17 +1175,8 @@ std::unique_ptr<uint16_t[]> render_linear(const Plane& rgb, const Plane& map,
                     const auto s = (dx - u.fraction) * bottom[a] + u.fraction * bottom[b];
                     const auto sum = (dy - v.fraction) * t + v.fraction * s;
                     const auto& g = m.gain_params[k];
-                    const auto& lut = factors[k];
-                    double gain;
-                    if (scale) {
-                        gain = lut[sum];
-                    } else if (!lut.empty()) {
-                        const double pos = double(64 * sum) / double(dx * dy);
-                        const size_t i = size_t(pos);
-                        gain = lut[i] + (lut[i+1] - lut[i]) * (pos - i);
-                    } else {
-                        gain = factor(g, double(sum) / double(255 * dx * dy));
-                    }
+                    const double gain = scale ? factors[k][sum] :
+                        factor(g, double(sum) / double(255 * dx * dy));
                     value[c] = (value[c] + g.base_offset) * gain - g.alt_offset;
                 }
                 value = convert(value, after);
