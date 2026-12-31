@@ -28,6 +28,7 @@ fn make() -> Result<()> {
     use Format::*;
     for (name, format, w, h) in [
         ("g8", I400, 64, 64),
+        ("g8b", I400, 64, 64),
         ("g10", I400p10, 64, 64),
         ("g12", I400p12, 64, 64),
         ("420", I420, 64, 64),
@@ -38,7 +39,7 @@ fn make() -> Result<()> {
         ("g128", I400, 128, 128),
         ("g256", I400, 256, 256),
     ] {
-        let raster = image(w, h, format, if name == "420b" { 6 } else { 1 });
+        let raster = image(w, h, format, if name.ends_with('b') { 6 } else { 1 });
         fs::write(format!("{name}.yuv"), &raster.bytes)?;
         for codec in ["heic", "avif"] {
             let data = if codec == "heic" {
@@ -81,7 +82,7 @@ fn make() -> Result<()> {
     fs::write("nonlinear.sei", model.to_aux_subtype()?)?;
     short!(heif_heic, "heic");
     short!(heif_avif, "avif");
-    Ok(())
+    pool_inputs()
 }
 
 fn calibration() -> heif_core::DepthRepresentation {
@@ -311,5 +312,60 @@ fn volume() -> Result<()> {
         );
     }
     fs::write("edited.bin", out)?;
+    Ok(())
+}
+
+// Three independent runs for each lane. The two descriptions can use the
+// same codec throughout, or flip between HEVC and AV1 in opposite phases.
+fn pool_inputs() -> Result<()> {
+    use heif_core::{SequenceConfig, SequenceDescriptions, SequenceWriter};
+    let colors = [fs::read("420.heic.config")?, fs::read("420.avif.config")?];
+    let alpha = [fs::read("g8.heic.config")?, fs::read("g8.avif.config")?];
+    for (name, c, a) in [
+        ("h", [1; 6], [1; 6]),
+        ("a", [2; 6], [2; 6]),
+        ("ha", [1; 6], [2; 6]),
+        ("ah", [2; 6], [1; 6]),
+        ("flip", [1, 1, 2, 2, 1, 1], [2, 2, 1, 1, 2, 2]),
+        ("swap", [2, 2, 1, 1, 2, 2], [1, 1, 2, 2, 1, 1]),
+    ] {
+        let mut mux =
+            SequenceWriter::with_optional_color(64, 64, 1000, SequencePlays::Finite(1), None)?;
+        for i in 0..6 {
+            let suffix = if i % 2 == 0 { "" } else { "b" };
+            let codec = |v: u32| if v == 1 { "heic" } else { "avif" };
+            let pixels = fs::read(format!("420{suffix}.{}.packet", codec(c[i])))?;
+            let mask = fs::read(format!("g8{suffix}.{}.packet", codec(a[i])))?;
+            mux.push_sample(&pixels, 37 + i as u32, true)?;
+            mux.push_alpha(&mask, true)?;
+        }
+        let cc = [
+            SequenceConfig::Heic(&colors[0]),
+            SequenceConfig::Avif(&colors[1]),
+        ];
+        let ac = [
+            SequenceConfig::Heic(&alpha[0]),
+            SequenceConfig::Avif(&alpha[1]),
+        ];
+        let single = |idx: &[u32]| idx.iter().all(|&i| i == idx[0]);
+        let main = if single(&c) {
+            SequenceDescriptions::single(&cc[c[0] as usize - 1])
+        } else {
+            SequenceDescriptions {
+                configs: &cc,
+                indices: &c,
+            }
+        };
+        let aux = if single(&a) {
+            SequenceDescriptions::single(&ac[a[0] as usize - 1])
+        } else {
+            SequenceDescriptions {
+                configs: &ac,
+                indices: &a,
+            }
+        };
+        let file = mux.finish_with_descriptions(main, Some(aux), None)?;
+        fs::write(format!("pool-{name}.heif"), file)?;
+    }
     Ok(())
 }

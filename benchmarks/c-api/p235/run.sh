@@ -10,6 +10,8 @@ bash "$src/clients.sh"
 python3 "$src/shared_go.py"
 rustc --edition=2024 "${args[@]}" "$src/make.rs" -o "$run/make"
 (cd "$run" && ./make)
+bash "$src/pools.sh"
+python3 "$src/pools.py"
 rustc --edition=2024 "${args[@]}" "$src/links.rs" -o "$run/links"
 python3 "$src/links.py"
 rustc --edition=2024 "${args[@]}" "$src/gops.rs" -o "$run/gops"

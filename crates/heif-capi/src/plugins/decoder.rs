@@ -224,7 +224,9 @@ unsafe fn select_for(format: i32, options: *const Options, builtin: bool) -> Opt
             }
             Some((score, m))
         })
-        .max_by_key(|v| v.0)?
+        // On a tie, follow the same first descriptor that enumeration
+        // exposes. Iterator::max_by_key would pick the last registration.
+        .min_by_key(|v| std::cmp::Reverse(v.0))?
         .1;
     Some(Selected { module, format })
 }
