@@ -356,11 +356,29 @@ pub(crate) fn minimize(data: &[u8]) -> Option<Vec<u8>> {
             _ => return None,
         }
     }
-    let color = item.color.unwrap_or(heif_core::Nclx {
-        primaries: if icc.is_some() { 2 } else { 1 },
-        transfer: if icc.is_some() { 2 } else { 13 },
-        matrix: if chroma == 0 { 2 } else { 6 },
-        full_range: true,
+    // mini always carries an explicit range bit, even for ICC-only
+    // pictures. Prefer a container declaration. Without it, preserve the
+    // bitstream's signal rather than silently changing limited to full.
+    let color = item.color.unwrap_or_else(|| {
+        let coded = crate::decode::coded_signal(&item);
+        let mut color = heif_core::Nclx {
+            primaries: if icc.is_some() { 2 } else { 1 },
+            transfer: if icc.is_some() { 2 } else { 13 },
+            matrix: if chroma == 0 { 2 } else { 6 },
+            full_range: coded.is_none_or(|s| s.full_range),
+        };
+        if let Some(s) = coded {
+            if icc.is_none() && s.primaries != 2 {
+                color.primaries = s.primaries;
+            }
+            if icc.is_none() && s.transfer != 2 {
+                color.transfer = s.transfer;
+            }
+            if chroma != 0 && s.matrix != 2 {
+                color.matrix = s.matrix;
+            }
+        }
+        color
     });
     if !matches!(color.transfer, 1 | 2 | 6 | 13) {
         return None;

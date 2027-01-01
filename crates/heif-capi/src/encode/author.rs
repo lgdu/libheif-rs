@@ -328,14 +328,9 @@ impl Block<'_> {
                 return Err(Failure::NoItem.into());
             }
             // Preserve IDs already assigned to pending captions and regions.
-            ctx.prepare_import()?;
             let cap = ctx.limits.input_limit();
-            let staged = ctx.settings.notes().write_mode(ctx.bytes(), Some(cap))?;
-            let mut writer = RegionWriter::preserving_media(
-                staged.as_deref().unwrap_or_else(|| ctx.bytes()),
-                cap,
-            )
-            .map_err(Failure::from)?;
+            let input = ctx.metadata_input(cap)?;
+            let mut writer = RegionWriter::preserving_media(&input, cap).map_err(Failure::from)?;
             let id = writer
                 .add_metadata_block(
                     parent.map_or(0, |h| h.info.id),
@@ -365,6 +360,39 @@ impl Block<'_> {
         report(out, id);
         Ok(())
     }
+}
+
+#[cfg(feature = "imported-writeback")]
+#[unsafe(no_mangle)]
+extern "C" fn heif_rs_context_remove_metadata(
+    ctx: Option<&mut Context>,
+    owner: Option<&Handle>,
+    block: u32,
+) -> Error {
+    guarded(|| {
+        let ctx = ctx.ok_or(NULL)?;
+        let owner = owner.ok_or(NULL)?;
+        if !ctx.imported_still() {
+            return Err(crate::UNSUPPORTED);
+        }
+        if !ctx.current_owner(owner) {
+            return Err(Failure::NoItem.into());
+        }
+        let cap = ctx.limits.input_limit();
+        let input = ctx.metadata_input(cap)?;
+        let writer = RegionWriter::preserving_media(&input, cap).map_err(Failure::from)?;
+        let bytes = writer
+            .write_without_metadata_block(owner.info.id, block)
+            .map_err(Failure::from)?;
+        let last = ImageIndex::parse(&bytes)
+            .map_err(Failure::from)?
+            .items()
+            .last()
+            .map_or(0, |i| i.id);
+        ctx.replace_still(bytes)?;
+        ctx.settings.notes().last = last;
+        Ok(())
+    })
 }
 
 #[unsafe(no_mangle)]

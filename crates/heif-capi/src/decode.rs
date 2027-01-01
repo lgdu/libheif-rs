@@ -340,9 +340,9 @@ fn overlay_format(canvas: &OverlayImage<'_>) -> Result<(Codec, i32, i32, i32), F
     Ok((codec, luma, luma, 3))
 }
 
-// Grid warning metadata only. Do not decode an extra picture or fall
-// back to an arbitrary SPS if the stream can select several signals.
-fn tile_signal(item: &heif_core::PrimaryItem<'_>) -> Option<heif_core::Nclx> {
+// Read sequence signalling without decoding pixels. Neither Grid checks
+// nor mini rewriting may guess which of several SPSs is selected.
+pub(crate) fn coded_signal(item: &heif_core::PrimaryItem<'_>) -> Option<heif_core::Nclx> {
     if &item.kind == b"av01" {
         return heif_avif::sequence_signal(item);
     }
@@ -517,7 +517,7 @@ pub(super) fn describe(index: &ImageIndex<'_>, id: u32) -> Result<Info, Failure>
             profile = grid.color;
             grid_profiles_differ = grid.tiles.iter().any(|t| t.color != first.color);
             if grid.color.is_some() {
-                grid_signal = first.color.or_else(|| tile_signal(first));
+                grid_signal = first.color.or_else(|| coded_signal(first));
             }
             // Alpha grid validation can fail before the color decoder obtains
             // the tile layout. Preserve libheif's more specific diagnostic.

@@ -48,12 +48,14 @@ def exercise(root, original, kit, enabled, static, decoder):
     header = kit / "include/libheif/heif_rs_tiling.h"
     require(header.exists() == enabled and (header.parent / "heif_experimental.h").exists() == enabled,
             "unexpected experimental headers")
+    require((header.parent / "heif_rs_edit.h").exists() == enabled, "wrong imported edit header")
     nm = os.getenv("LLVM_NM", "llvm-nm")
     library = lib / ("libheif.a" if static else "libheif.so.1")
     flags_nm = [] if static else ["--dynamic"]
     table = subprocess.check_output([nm, *flags_nm, "--extern-only", "--defined-only", library], text=True)
     symbols = set(table.split())
-    extensions = {"heif_rs_image_handle_decode_image_tile_at", "heif_rs_context_add_image_tile_at"}
+    extensions = {"heif_rs_image_handle_decode_image_tile_at", "heif_rs_context_add_image_tile_at",
+                  "heif_rs_context_remove_metadata"}
     require("heif_context_alloc" in symbols and symbols & extensions == (extensions if enabled else set()),
             f"unexpected exports in {library}")
 
@@ -61,7 +63,9 @@ def exercise(root, original, kit, enabled, static, decoder):
         app = root / source.stem
         cxx = source.suffix == ".cc"
         opts = ["c++", "-std=c++17"] if cxx else ["cc", "-std=c11"]
-        if source.name == "slices.c":
+        if source.name == "edit.c" and enabled:
+            opts.extend(["-DHEIF_RS_EDIT_INSTALLED", "-I", kit / "include"])
+        elif source.name == "slices.c":
             opts.extend(["-DHEIF_ENABLE_EXPERIMENTAL_FEATURES=1", "-I", header.parent])
         else:
             opts.extend(["-I", original / "include"])
@@ -88,6 +92,7 @@ def exercise(root, original, kit, enabled, static, decoder):
         shutil.copy2(collection, root / "original")  # Reuse this binary with libheif 1.23.7.
     decoder_link(root / "original", environment(original / "lib"), decoder, False)
     writer = compile_client(HERE / "write.c")
+    edit = compile_client(HERE.parent / "p25/edit.c")
     client = SimpleNamespace(write_client=writer, installed=provider(writer))
     source = root / "source.bin"
     checks = []
@@ -103,6 +108,11 @@ def exercise(root, original, kit, enabled, static, decoder):
             require(call(collection, True, "read", file, primary) == expected, "upstream read")
             mode = "read-writeback" if enabled else "read"
             require(call(collection, False, mode, file, primary) == expected, "installed read")
+        result = call(edit, False, "edit" if enabled else "read").split()
+        require(result[0] == result[4] == "0/0" and result[1] != result[2], "installed edit")
+        if enabled:
+            require(call(collection, True, "read", root / "restored.bin", primary) == expected,
+                    "restored primary after deleting imported XMP")
         checks.append(expected)
     tiles = 0
     if enabled:

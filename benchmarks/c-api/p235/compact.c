@@ -15,7 +15,7 @@ static void make_mini(heif_context *c, const char *codec, int flags, int orienta
     color->color_primaries = (heif_color_primaries)1;
     color->transfer_characteristics = (heif_transfer_characteristics)13;
     color->matrix_coefficients = (heif_matrix_coefficients)6;
-    color->full_range_flag = 1;
+    color->full_range_flag = !(flags & 512);
     if (!(flags & 256)) {
         OK(heif_image_set_nclx_color_profile(img, color));
         o->output_nclx_profile = color;

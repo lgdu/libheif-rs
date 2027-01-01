@@ -138,6 +138,11 @@ jobs:
             --original target/libheif-bench/install/lib/libheif.so.1 \
             --rust target/c-api/rust/libheif.so.1 --editable target/c-api/imported/libheif.so.1 \
             --output target/c-api/p24/p24-public-write.csv
+          python3 benchmarks/c-api/p25/public_edit.py \
+            --read-client target/c-api/client --client target/c-api/imported/edit \
+            --original target/libheif-bench/install/lib/libheif.so.1 \
+            --rust target/c-api/rust/libheif.so.1 --editable target/c-api/imported/libheif.so.1 \
+            --output target/c-api/p25/p25-public-edit.csv
       - name: Compare P13.5 through P13.8 C and C++ calls
         if: inputs.public_samples
         run: bash benchmarks/c-api/native.sh review
@@ -184,6 +189,7 @@ jobs:
             target/c-api/p22/*.csv
             target/c-api/p23/*.csv
             target/c-api/p24/*.csv
+            target/c-api/p25/*.csv
             target/c-api/p24-gst-entry.csv
             target/c-api/capi.txt
             target/c-api/p155-*.txt

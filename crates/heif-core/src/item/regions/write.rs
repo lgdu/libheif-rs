@@ -17,7 +17,12 @@ use std::collections::{BTreeMap, BTreeSet};
 #[derive(Clone, Copy)]
 enum ReferenceEdit<'a> {
     Add([u8; 4], u32, &'a [u32]),
-    Remove([u8; 4], u32, u32),
+    Remove {
+        kind: [u8; 4],
+        child: u32,
+        master: u32,
+        discard: bool,
+    },
 }
 
 // The parsed index validated each group and the requested edge is unique.
@@ -656,7 +661,12 @@ impl<'a> RegionWriter<'a> {
         })
     }
 
-    fn properties(&self, w: &mut Writer, extra: Option<PropertyAddition<'_>>) -> Result<()> {
+    fn properties(
+        &self,
+        w: &mut Writer,
+        extra: Option<PropertyAddition<'_>>,
+        removed: Option<u32>,
+    ) -> Result<()> {
         let iprp = required(self.index.meta, b"iprp")?;
         let ip = w.start(b"iprp");
         for b in children(iprp) {
@@ -688,6 +698,10 @@ impl<'a> RegionWriter<'a> {
                 let idx = value & (flag - 1);
                 let prop = a.props[idx - 1].ok_or(Error::Invalid("property"))?;
                 ordinal += 1;
+                if Some(id) == removed {
+                    replaced.insert(idx);
+                    continue;
+                }
                 if let Some(replacement) = self.directory.display.get(&(id, ordinal)) {
                     replaced.insert(idx);
                     if let Some(data) = replacement {
@@ -715,6 +729,9 @@ impl<'a> RegionWriter<'a> {
             links.insert(id, fields);
             Ok(())
         })?;
+        if let Some(id) = removed {
+            links.remove(&id);
+        }
         let pc = w.start(b"ipco");
         let mut n = 0;
         let mut mapping = [0; MAX_PROPERTIES + 1];
@@ -907,7 +924,63 @@ impl<'a> RegionWriter<'a> {
         self.write_edits(
             &[],
             &[],
-            Some(ReferenceEdit::Remove(kind, child, master)),
+            Some(ReferenceEdit::Remove {
+                kind,
+                child,
+                master,
+                discard: false,
+            }),
+            None,
+            None,
+        )
+    }
+
+    /// Detach one metadata block from an image. Other owners of a shared block
+    /// keep its ID, properties and compressed bytes. The last owner's removal
+    /// discards the item and its associations. Directory-only edits preserve
+    /// the media suffix (including any unreferenced bytes in mdat). This is
+    /// not a secure erase. Use a freshly opened writer for the next edit.
+    pub fn write_without_metadata_block(&self, image_id: u32, block: u32) -> Result<Vec<u8>> {
+        if !self.index.item(image_id).is_some_and(|i| i.is_image)
+            || !self
+                .index
+                .item(block)
+                .is_some_and(|i| !i.is_image && matches!(&i.kind, b"mime" | b"Exif" | b"uri "))
+        {
+            return Err(Error::Invalid("metadata owner or type"));
+        }
+        let mut owners = BTreeSet::new();
+        for edge in self.index.references() {
+            if edge.to == block || (edge.from == block && &edge.kind != b"cdsc") {
+                return Err(Error::Unsupported("metadata with other references"));
+            }
+            if edge.from == block
+                && (!self.index.item(edge.to).is_some_and(|i| i.is_image)
+                    || !owners.insert(edge.to))
+            {
+                return Err(Error::Invalid("metadata reference"));
+            }
+        }
+        if !owners.remove(&image_id) {
+            return Err(Error::Invalid("missing metadata reference"));
+        }
+        if owners.is_empty()
+            && (self.groups.members.contains(&(block as usize))
+                || self.groups.ids.contains(&(block as usize))
+                || self.replacements.contains_key(&(block as u16))
+                || self.updates.contains_key(&block))
+        {
+            return Err(Error::Unsupported("metadata in use"));
+        }
+        self.write_edits(
+            &[],
+            &[],
+            Some(ReferenceEdit::Remove {
+                kind: *b"cdsc",
+                child: block,
+                master: image_id,
+                discard: owners.is_empty(),
+            }),
             None,
             None,
         )
@@ -952,6 +1025,14 @@ impl<'a> RegionWriter<'a> {
         extra: Option<PropertyAddition<'_>>,
     ) -> Result<Vec<u8>> {
         let index = &self.index;
+        let removed = match reference {
+            Some(ReferenceEdit::Remove {
+                child,
+                discard: true,
+                ..
+            }) => Some(child),
+            _ => None,
+        };
         let mut w = Writer(Vec::new());
         self.write_type(&mut w)?;
         let meta = w.start(b"meta");
@@ -974,12 +1055,15 @@ impl<'a> RegionWriter<'a> {
         let (v, _) = info.full(1, 0)?;
         info.uint(if v == 1 { 4 } else { 2 })?;
         w.u32(0);
-        w.u16((index.items().len() + self.additions.len()) as u16);
+        w.u16((index.items().len() + self.additions.len() - usize::from(removed.is_some())) as u16);
         for b in children(info.0) {
             let b = b?;
             let mut r = Reader(b.payload);
             let (version, _) = r.full(3, 1)?;
             let id = r.uint(if version == 3 { 4 } else { 2 })? as u16;
+            if removed == Some(u32::from(id)) {
+                continue;
+            }
             if let Some((_, name)) = rename.filter(|(target, _)| *target == u32::from(id)) {
                 if version < 2 || &b.kind != b"infe" {
                     return Err(Error::Unsupported("item name layout"));
@@ -1030,7 +1114,7 @@ impl<'a> RegionWriter<'a> {
             w.end(pos);
         }
         w.end(ii);
-        self.properties(&mut w, extra)?;
+        self.properties(&mut w, extra, removed)?;
         let ir = w.start(b"iref");
         let mut old = Reader(unique(index.meta, b"iref")?.unwrap_or(&[0; 4]));
         let (v, _) = old.full(1, 0)?;
@@ -1044,7 +1128,13 @@ impl<'a> RegionWriter<'a> {
             {
                 continue;
             }
-            if let Some(ReferenceEdit::Remove(kind, child, master)) = reference {
+            if let Some(ReferenceEdit::Remove {
+                kind,
+                child,
+                master,
+                ..
+            }) = reference
+            {
                 if b.kind == kind && remove_master(&mut w, &kind, b.payload, v, child, master)? {
                     continue;
                 }
@@ -1106,7 +1196,7 @@ impl<'a> RegionWriter<'a> {
                     "media replacement during directory edit",
                 ));
             }
-            return self.finish_directory(w, meta, limit);
+            return self.finish_directory(w, meta, limit, removed);
         }
         let mut budget = MAX_ITEM_BYTES;
         let mut packets = Vec::new();
@@ -1117,6 +1207,9 @@ impl<'a> RegionWriter<'a> {
                 return Err(Error::Invalid("region location"));
             }
             let source = loc.load(index.file, index.meta, &mut budget)?;
+            if removed == Some(id as u32) {
+                return Ok(());
+            }
             let packet = if let Some(a) = self.replacements.get(&(id as u16)) {
                 std::borrow::Cow::Borrowed(a.data.as_slice())
             } else if let Some(edit) = self.tiles.get(&(id as u16)) {

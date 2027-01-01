@@ -105,18 +105,86 @@ impl ImageIndex<'_> {
     }
 }
 
+// Only remove bytes of the discarded idat item that no other item uses.
+// Every input extent, including duplicates and partial overlaps, was checked
+// and charged by storage(). Keep unassigned padding and physical order.
+fn detach(entries: &mut Vec<Entry>, id: u32) -> Vec<std::ops::Range<usize>> {
+    let Some(pos) = entries.iter().position(|item| item.id == id) else {
+        return Vec::new();
+    };
+    let removed = entries.remove(pos);
+    if !removed.local || removed.ranges.is_empty() {
+        return Vec::new();
+    }
+    let mut keep: Vec<_> = entries
+        .iter()
+        .filter(|e| e.local)
+        .flat_map(|e| e.ranges.iter().copied())
+        .collect();
+    keep.sort_unstable();
+    let mut keep = keep.into_iter().peekable();
+    let mut spans = removed.ranges;
+    spans.sort_unstable();
+    spans.dedup_by(|next, prev| {
+        if next.0 > prev.0 + prev.1 {
+            return false;
+        }
+        prev.1 = prev.1.max(next.0 + next.1 - prev.0);
+        true
+    });
+    let mut skip = Vec::new();
+    let mut cursor = 0;
+    for (start, len) in spans {
+        let end = start + len;
+        cursor = cursor.max(start);
+        while cursor < end {
+            let Some(&(at, size)) = keep.peek().filter(|(at, _)| *at < end) else {
+                skip.push(cursor..end);
+                cursor = end;
+                break;
+            };
+            keep.next();
+            if cursor < at {
+                skip.push(cursor..at);
+            }
+            cursor = cursor.max(at + size);
+        }
+    }
+    let mut total = 0;
+    let shifts: Vec<_> = skip
+        .iter()
+        .map(|r| {
+            total += r.len();
+            (r.end, total)
+        })
+        .collect();
+    for e in entries.iter_mut().filter(|e| e.local) {
+        for (offset, _) in &mut e.ranges {
+            let n = shifts.partition_point(|(end, _)| *end <= *offset);
+            if n != 0 {
+                *offset -= shifts[n - 1].1;
+            }
+        }
+    }
+    skip
+}
+
 impl RegionWriter<'_> {
     pub(super) fn finish_directory(
         &self,
         mut w: Writer,
         meta: usize,
         limit: usize,
+        removed: Option<u32>,
     ) -> Result<Vec<u8>> {
         let file = self.index.file;
         let mut entries = self.index.storage(limit)?;
         let idat = unique(self.index.meta, b"idat")?;
         let mut appended = Vec::new();
-        let mut size = idat.map_or(0, <[u8]>::len);
+        let skip = removed
+            .map(|id| detach(&mut entries, id))
+            .unwrap_or_default();
+        let mut size = idat.map_or(0, <[u8]>::len) - skip.iter().map(|r| r.len()).sum::<usize>();
         for a in self.replacements.values().chain(&self.additions) {
             let slot = entries.iter().position(|e| e.id == u32::from(a.id));
             if slot.is_some() != self.replacements.contains_key(&a.id) {
@@ -162,19 +230,29 @@ impl RegionWriter<'_> {
             }
         }
         w.end(offsets);
-        if idat.is_some() || size != 0 {
+        if (idat.is_some() && skip.is_empty()) || size != 0 {
             if size.saturating_add(8) > limit.saturating_sub(w.0.len()) {
                 return Err(Error::Limit);
             }
             let pos = w.start(b"idat");
-            w.0.extend_from_slice(idat.unwrap_or_default());
+            let original = idat.unwrap_or_default();
+            let mut start = 0;
+            for hole in skip {
+                w.0.extend_from_slice(&original[start..hole.start]);
+                start = hole.end;
+            }
+            w.0.extend_from_slice(&original[start..]);
             for bytes in appended {
                 w.0.extend_from_slice(bytes);
             }
             w.end(pos);
         }
         w.end(meta);
-        let (prefix, shift) = align(&mut w, file, true, limit)?;
+        // Brand and property edits retain the original suffix verbatim.
+        // Only item-data edits can reclaim padding from previous edits.
+        let reuse =
+            !self.additions.is_empty() || !self.replacements.is_empty() || removed.is_some();
+        let (prefix, shift) = align(&mut w, file, true, reuse, limit)?;
         for (pos, offset) in positions {
             w.patch(pos, offset + shift);
         }
@@ -188,7 +266,7 @@ impl RegionWriter<'_> {
         }
         let mut w = Writer(Vec::new());
         ty.write_to(&mut w.0).map_err(|_| Error::Limit)?;
-        let (prefix, shift) = align(&mut w, file, false, limit.min(super::MAX_ITEM_BYTES))?;
+        let (prefix, shift) = align(&mut w, file, false, false, limit.min(super::MAX_ITEM_BYTES))?;
         copy_suffix(w, file, prefix, shift)
     }
 }
@@ -196,7 +274,13 @@ impl RegionWriter<'_> {
 // A uniform translation preserves trun offsets, implicit fragment bases,
 // sidx distances and all inter-box gaps. A non-leading meta is retired as
 // padding, never copied with its old contents.
-fn align(w: &mut Writer, file: &[u8], cover: bool, limit: usize) -> Result<(usize, usize)> {
+fn align(
+    w: &mut Writer,
+    file: &[u8],
+    cover: bool,
+    reuse: bool,
+    limit: usize,
+) -> Result<(usize, usize)> {
     let mut boxes = Boxes::new(file);
     let first = boxes.next().ok_or(Error::Missing("ftyp"))??;
     if &first.kind != b"ftyp" {
@@ -208,6 +292,17 @@ fn align(w: &mut Writer, file: &[u8], cover: bool, limit: usize) -> Result<(usiz
             let b = next?;
             if &b.kind == b"meta" {
                 prefix = b.payload_offset + b.payload.len();
+                // Reuse padding left by an earlier deletion before shifting
+                // the media again. Never consume a nonempty vendor payload
+                // or any box inside the translated movie/fragment suffix.
+                while reuse && w.0.len() > prefix {
+                    let Some(b) = boxes.next() else { break };
+                    let b = b?;
+                    if &b.kind != b"free" || b.payload.iter().any(|&v| v != 0) {
+                        break;
+                    }
+                    prefix = b.payload_offset + b.payload.len();
+                }
             }
         }
     }
@@ -378,4 +473,29 @@ mod tests {
         }
         assert!(adjust(&mut u32::MAX.to_be_bytes(), 1, usize::MAX).is_err());
     }
+}
+
+#[test]
+fn compact_only_unaliased_parts_of_idat() {
+    let mut items = vec![
+        Entry {
+            id: 1,
+            local: true,
+            ranges: vec![(9, 4), (2, 6), (1, 4), (9, 4), (3, 2)],
+        },
+        Entry {
+            id: 2,
+            local: true,
+            ranges: vec![(11, 3), (2, 2), (6, 4), (2, 1)],
+        },
+        Entry {
+            id: 3,
+            local: false,
+            ranges: vec![(2, 8)],
+        },
+    ];
+    assert!(detach(&mut items, 9).is_empty());
+    assert_eq!(detach(&mut items, 1), [1..2, 4..6, 10..11]);
+    assert_eq!(items[0].ranges, [(7, 3), (1, 2), (3, 4), (1, 1)]);
+    assert_eq!(items[1].ranges, [(2, 8)]);
 }

@@ -110,6 +110,15 @@ static void read_tiles(heif_context *c, int z) {
         for (unsigned i = 0; i < planes * 2; ++i) {
             uint32_t pos[8] = {0};
             position(i / 2, pos);
+            // Charge the complete volume on every selection, including the
+            // final nonzero coordinate. A failed call cannot consume a tile.
+            heif_security_limits *limits = heif_context_get_security_limits(c);
+            limits->max_number_of_tiles = planes * 2 - 1;
+            img = (void *)1;
+            heif_error short_budget = get(h, &img, heif_colorspace_YCbCr, heif_chroma_420,
+                                          NULL, i % 2, 0, axes ? pos : NULL, axes);
+            assert(!img && short_budget.code == 6 && short_budget.subcode == 1000);
+            limits->max_number_of_tiles = planes * 2;
             OK(get(h, &img, heif_colorspace_YCbCr, heif_chroma_420, NULL,
                    i % 2, 0, axes ? pos : NULL, axes));
             verify(img, i % 2, i + 1);

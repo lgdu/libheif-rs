@@ -262,6 +262,20 @@ impl Context {
         Ok(())
     }
 
+    // Stage a complete reader snapshot and all pending annotations without
+    // publishing either one. Failed edits leave the same owner usable, so
+    // the caller can raise a budget or correct a block ID and retry.
+    pub(super) fn metadata_input(&self, cap: usize) -> Result<Cow<'_, [u8]>, Error> {
+        let data = match self.doc.as_ref().map(|d| &d.input) {
+            Some(Input::Stream(stream)) => Cow::Owned(stream.snapshot(cap)?),
+            _ => Cow::Borrowed(self.bytes()),
+        };
+        Ok(match self.settings.notes().write_mode(&data, Some(cap))? {
+            Some(staged) => Cow::Owned(staged),
+            None => data,
+        })
+    }
+
     // A completed unci still has an owned file, but no packet collection.
     // Incremental encoders snapshot their own tile table at write time and
     // cannot accept edits on the temporary preview.
@@ -470,6 +484,15 @@ impl Context {
 
     pub fn bytes(&self) -> &[u8] {
         self.doc.as_ref().map_or(&[], |d| d.input.bytes())
+    }
+
+    // Deleting from a previous revision could accidentally remove an item
+    // that reused the same ID. Compare documents, even for borrowed inputs.
+    #[cfg(feature = "imported-writeback")]
+    pub(super) fn current_owner(&self, owner: &Handle) -> bool {
+        self.doc
+            .as_ref()
+            .is_some_and(|doc| Arc::ptr_eq(doc, &owner.doc))
     }
 
     pub(super) fn select_read_primary(&self, handle: &Handle) -> Result<(), Error> {

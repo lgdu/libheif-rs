@@ -760,3 +760,114 @@ fn directory_edits_keep_stereo_and_wide_group_properties() {
         );
     }
 }
+
+#[test]
+fn detach_only_the_requested_owner_and_keep_other_packets() {
+    for av1 in [true, false] {
+        let image = single(av1, 1, 64, 64);
+        let source = mux_images(&[&image, &image], 1).unwrap();
+        for preserve in [true, false] {
+            let open = |bytes| {
+                if preserve {
+                    RegionWriter::preserving_media(bytes, 1 << 20)
+                } else {
+                    RegionWriter::new(bytes)
+                }
+                .unwrap()
+            };
+            let mut w = open(&source);
+            let first = w
+                .add_metadata_block(
+                    1,
+                    *b"mime",
+                    b"application/rdf+xml",
+                    b"",
+                    b"XMP-DELETE-TEST".to_vec(),
+                )
+                .unwrap();
+            let second = w
+                .add_metadata_block(1, *b"Exif", b"", b"", b"EXIF-IS-KEPT".to_vec())
+                .unwrap();
+            let file = w.write().unwrap();
+            let file = open(&file)
+                .write_with_property(first, *b"test", b"exclusive", false)
+                .unwrap();
+            assert!(open(&file).write_without_metadata_block(2, first).is_err());
+            assert!(open(&file).write_without_metadata_block(1, 2).is_err());
+            let incoming = open(&file)
+                .write_with_reference(*b"test", second, &[first])
+                .unwrap();
+            assert!(
+                open(&incoming)
+                    .write_without_metadata_block(1, first)
+                    .is_err()
+            );
+            let duplicate = open(&file)
+                .write_with_reference(*b"cdsc", first, &[1])
+                .unwrap();
+            assert!(
+                open(&duplicate)
+                    .write_without_metadata_block(1, first)
+                    .is_err()
+            );
+            let shared = open(&file)
+                .write_with_reference(*b"cdsc", first, &[2])
+                .unwrap();
+            let once = open(&shared)
+                .write_without_metadata_block(1, first)
+                .unwrap();
+            let idx = ImageIndex::parse(&once).unwrap();
+            assert_eq!(
+                idx.raw_item_data(first, 15).unwrap().as_ref(),
+                b"XMP-DELETE-TEST"
+            );
+            assert_eq!(
+                idx.references()
+                    .filter(|e| e.from == first)
+                    .map(|e| e.to)
+                    .collect::<Vec<_>>(),
+                [2]
+            );
+            assert!(open(&once).write_without_metadata_block(1, first).is_err());
+            let twice = open(&once).write_without_metadata_block(2, first).unwrap();
+            let idx = ImageIndex::parse(&twice).unwrap();
+            assert!(idx.item(first).is_none());
+            assert!(idx.references().all(|r| r.from != first && r.to != first));
+            assert_eq!(
+                idx.raw_item_data(second, 12).unwrap().as_ref(),
+                b"EXIF-IS-KEPT"
+            );
+            assert!(!twice.windows(15).any(|b| b == b"XMP-DELETE-TEST"));
+            assert!(!twice.windows(9).any(|b| b == b"exclusive"));
+            idx.validate_item_extents(1 << 20).unwrap();
+            for id in [1, 2] {
+                compare_item(&idx, id, &image);
+            }
+            assert!(ImageIndex::parse(&shared).unwrap().item(first).is_some());
+        }
+    }
+}
+
+#[test]
+fn repeated_metadata_edits_stop_growing_and_retain_vendor_padding() {
+    for av1 in [true, false] {
+        let mut original = single(av1, 1, 64, 64);
+        original.extend_from_slice(b"\0\0\0\x0efreevendor");
+        let mut file = original.clone();
+        let mut first = None;
+        for _ in 0..4 {
+            let mut edit = RegionWriter::preserving_media(&file, 1 << 20).unwrap();
+            let id = edit
+                .add_metadata_block(1, *b"mime", b"text/plain", b"", vec![72; 42])
+                .unwrap();
+            let added = edit.write().unwrap();
+            file = RegionWriter::preserving_media(&added, 1 << 20)
+                .unwrap()
+                .write_without_metadata_block(1, id)
+                .unwrap();
+            assert!(file.ends_with(b"\0\0\0\x0efreevendor"));
+            compare_item(&ImageIndex::parse(&file).unwrap(), 1, &original);
+            assert_eq!(&file, first.get_or_insert_with(|| file.clone()));
+        }
+    }
+}
