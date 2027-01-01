@@ -94,10 +94,11 @@ def verify_trial(row, times, reference_pixels):
     return results
 
 
-def summarize(folder):
+def summarize(folder, controls_folder=None):
     pixels = reference(folder)
-    sdk = {r["arch"]: r["decoder_sha256"] for r in read(folder, "sdk-linux")}
-    local = {r["provider"]: r["decoder_sha256"] for r in read(folder, "gst-entry-paired")}
+    controls_folder = controls_folder or folder
+    sdk = {r["arch"]: r["decoder_sha256"] for r in read(controls_folder, "sdk-linux")}
+    local = {r["provider"]: r["decoder_sha256"] for r in read(controls_folder, "gst-entry-paired")}
     providers = set(PROVIDERS)
     required = set(product(CASES, PROVIDERS, range(1, 17)))
     output = io.StringIO()
@@ -106,7 +107,7 @@ def summarize(folder):
                      *OUTCOMES, "stop_timeout", "matched_before_timeout"])
     for host in ("x86_64", "aarch64", "local"):
         arch = "x86_64" if host == "local" else host
-        cold = read(folder, "gst-entry-local" if host == "local" else "gst-entry-first")
+        cold = read(controls_folder, "gst-entry-local" if host == "local" else "gst-entry-first")
         controls = {(r["file"], r["trial"]): r for r in cold if r["arch"] == arch}
         seen, builds, stats = set(), {}, {}
         for row in read(folder, "gst-tail-" + host):
@@ -150,9 +151,10 @@ def main():
     parser = ArgumentParser(description=__doc__)
     parser.add_argument("folder", type=Path, help="P24 CSV folder alongside the P23 reference")
     parser.add_argument("--check", action="store_true", help="compare instead of writing the summary")
+    parser.add_argument("--controls", type=Path, help="separate P24 input and decoder fingerprints")
     args = parser.parse_args()
     report = args.folder / "gst-tail-summary.csv"
-    content = summarize(args.folder)
+    content = summarize(args.folder, args.controls)
     if args.check:
         check(report.read_bytes() == content, report, "stale summary")
     else:

@@ -3,6 +3,7 @@ package io.github.lgdu.heif.example
 
 import android.app.Activity
 import android.content.Intent
+import android.content.res.AssetManager
 import android.graphics.Bitmap
 import android.graphics.Color
 import android.net.Uri
@@ -18,6 +19,7 @@ import io.github.lgdu.heif.Heif
 import java.io.ByteArrayOutputStream
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
+import java.util.concurrent.FutureTask
 import java.util.concurrent.TimeUnit
 
 class MainActivity : Activity() {
@@ -36,6 +38,7 @@ class MainActivity : Activity() {
     private var current: CancellationSignal? = null
     private var debugGate: CountDownLatch? = null
     private var verifyPreview = false
+    private var fixture: FixtureCheck? = null
 
     override fun onCreate(state: Bundle?) {
         super.onCreate(state)
@@ -67,7 +70,10 @@ class MainActivity : Activity() {
                 verifyPreview = true
                 select { assets.open("large.heic").use { it.readBytes() } }
             } else {
-                worker.execute { checkPackagedImages() }
+                if (state?.getBoolean("recreatingFixture") == true) {
+                    check(lastNonConfigurationInstance is FixtureCheck)
+                }
+                startFixtureCheck()
             }
         } else {
             state?.getString("selected")?.let { openDocument(Uri.parse(it)) }
@@ -78,6 +84,7 @@ class MainActivity : Activity() {
         // Retain the source, never a bitmap or the contents of a user's document.
         selected?.let { out.putString("selected", it.toString()) }
         if (displayedGrid || verifyPreview) out.putBoolean("grid", true)
+        if (fixture?.requested == true) out.putBoolean("recreatingFixture", true)
         super.onSaveInstanceState(out)
         if (displayedGrid) marker("Saved grid source")
     }
@@ -123,7 +130,10 @@ class MainActivity : Activity() {
         }
     }
 
+    override fun onRetainNonConfigurationInstance(): Any? = fixture
+
     override fun onDestroy() {
+        fixture = null
         current?.cancel()
         pending = null
         worker.shutdown()
@@ -210,58 +220,91 @@ class MainActivity : Activity() {
         Log.i("HeifExample", "$id $text")
     }
 
-    private fun checkPackagedImages() {
-        for ((name, w, h) in listOf(Triple("test.heic", 1280, 854), Triple("test.avif", 64, 64))) {
-            val image = Heif.decode(assets.open(name).use { it.readBytes() })
-            check(image.width == w && image.height == h)
-            val center = if (w == 1280) Color.rgb(143, 135, 90) else Color.rgb(131, 149, 15)
-            check(image.getPixel(w / 2, h / 2) == center)
-            image.recycle()
+    // Configuration changes can recreate the Activity while a fixture is
+    // decoding. Only the current owner can publish results or start the grid.
+    private fun startFixtureCheck() {
+        val previous = lastNonConfigurationInstance as? FixtureCheck
+        val test = previous ?: FixtureCheck(applicationContext.assets)
+        fixture = test
+        worker.execute {
+            test.task.run()
+            test.task.get()
+            runOnUiThread {
+                if (fixture !== test || isDestroyed || isFinishing) return@runOnUiThread
+                if (intent.getBooleanExtra("verifyRecreation", false)) {
+                    if (!test.requested) {
+                        test.requested = true
+                        marker("Recreating activity after fixture checks")
+                        recreate()
+                        return@runOnUiThread
+                    }
+                    check(previous === test)
+                    marker("Reused completed fixture checks")
+                }
+                fixture = null
+                marker("Kotlin, JNI and both Prefab providers passed")
+                if (assets.list("")?.contains("large.heic") == true) startGridCheck()
+            }
         }
-        val alpha = Heif.decode(assets.open("alpha.heic").use { it.readBytes() })
-        check(alpha.isPremultiplied && alpha.getPixel(0, 0) == Color.TRANSPARENT)
-        val partial = alpha.getPixel(400, 98)
-        // Bitmap.getPixel unpremultiplies the stored pixel, with one rounding step.
-        check(Color.alpha(partial) == 150 && Color.red(partial) in 79..81 &&
-            Color.green(partial) in 37..39 && Color.blue(partial) in 25..27)
-        alpha.recycle()
-        for (bad in listOf(byteArrayOf(), byteArrayOf(1, 2, 3))) {
-            check(runCatching { Heif.decode(bad) }.exceptionOrNull() is IllegalArgumentException)
-        }
-        val cancelled = CancellationSignal().apply { cancel() }
-        val small = assets.open("test.avif").use { it.readBytes() }
-        check(runCatching { readWithSignal(small, cancelled) }.exceptionOrNull() is OperationCanceledException)
-        val retry = readWithSignal(small, CancellationSignal())
-        check(retry.width == 64 && retry.height == 64)
-        retry.recycle()
-        marker("Kotlin, JNI and both Prefab providers passed")
-        if (assets.list("")?.contains("large.heic") != true) return
-        // Debug-only public fixture. Hashes of all pixels are checked by
-        // the C and C++ consumers and again before scaling. Sample colors too.
-        val data = assets.open("large.heic").use { it.readBytes() }
-        val full = readWithSignal(data, CancellationSignal())
-        check(full.width == 8064 && full.height == 6048)
-        check(full.getPixel(0, 0) == Color.rgb(255, 208, 11))
-        check(full.getPixel(4032, 3024) == Color.rgb(128, 0, 0))
-        check(full.getPixel(8063, 6047) == Color.rgb(255, 122, 27))
-        full.recycle()
+    }
+
+    private fun startGridCheck() {
         // Pause only the first read so the test can deterministically put
         // the actual Activity in the background before publishing an image.
         val gate = CountDownLatch(1)
         var first = true
-        runOnUiThread {
-            if (!isDestroyed && !isFinishing) {
-                verifyPreview = true
-                debugGate = gate
-                select { signal ->
-                    if (first) {
-                        first = false
-                        marker("Grid ready for background")
-                        check(gate.await(90, TimeUnit.SECONDS) && signal.isCanceled)
-                    }
-                    data
-                }
+        verifyPreview = true
+        debugGate = gate
+        select { signal ->
+            if (first) {
+                first = false
+                marker("Grid ready for background")
+                check(gate.await(90, TimeUnit.SECONDS) && signal.isCanceled)
             }
+            assets.open("large.heic").use { it.readBytes() }
         }
     }
+}
+
+// This object never retains the Activity, a bitmap or user-provided data.
+// FutureTask.run executes the work at most once, even across two executors.
+private class FixtureCheck(assets: AssetManager) {
+    val task = FutureTask<Unit> { checkPackagedImages(assets) }
+    var requested = false // main thread only
+}
+
+private fun checkPackagedImages(assets: AssetManager) {
+    for ((name, w, h) in listOf(Triple("test.heic", 1280, 854), Triple("test.avif", 64, 64))) {
+        val image = Heif.decode(assets.open(name).use { it.readBytes() })
+        check(image.width == w && image.height == h)
+        val center = if (w == 1280) Color.rgb(143, 135, 90) else Color.rgb(131, 149, 15)
+        check(image.getPixel(w / 2, h / 2) == center)
+        image.recycle()
+    }
+    val alpha = Heif.decode(assets.open("alpha.heic").use { it.readBytes() })
+    check(alpha.isPremultiplied && alpha.getPixel(0, 0) == Color.TRANSPARENT)
+    val partial = alpha.getPixel(400, 98)
+    // Bitmap.getPixel unpremultiplies the stored pixel, with one rounding step.
+    check(Color.alpha(partial) == 150 && Color.red(partial) in 79..81 &&
+        Color.green(partial) in 37..39 && Color.blue(partial) in 25..27)
+    alpha.recycle()
+    for (bad in listOf(byteArrayOf(), byteArrayOf(1, 2, 3))) {
+        check(runCatching { Heif.decode(bad) }.exceptionOrNull() is IllegalArgumentException)
+    }
+    val cancelled = CancellationSignal().apply { cancel() }
+    val small = assets.open("test.avif").use { it.readBytes() }
+    check(runCatching { readWithSignal(small, cancelled) }.exceptionOrNull() is OperationCanceledException)
+    val retry = readWithSignal(small, CancellationSignal())
+    check(retry.width == 64 && retry.height == 64)
+    retry.recycle()
+    if (assets.list("")?.contains("large.heic") != true) return
+    // Debug-only public fixture. Hashes of all pixels are checked by
+    // the C and C++ consumers and again before scaling. Sample colors too.
+    val data = assets.open("large.heic").use { it.readBytes() }
+    val full = readWithSignal(data, CancellationSignal())
+    check(full.width == 8064 && full.height == 6048)
+    check(full.getPixel(0, 0) == Color.rgb(255, 208, 11))
+    check(full.getPixel(4032, 3024) == Color.rgb(128, 0, 0))
+    check(full.getPixel(8063, 6047) == Color.rgb(255, 122, 27))
+    full.recycle()
 }

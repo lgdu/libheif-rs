@@ -150,15 +150,15 @@ def main():
     parser.add_argument("work", type=Path)
     parser.add_argument("output", type=Path)
     args = parser.parse_args()
-    v2, dev, p23, current = [enums(args.work / d) for d in ("base", "p214", "p23", "candidate")]
+    v2, dev, p23, p24, current = [enums(args.work / d) for d in ("base", "p214", "p23", "p24", "candidate")]
     changes = {"heif_core::uncompressed::Interleave": "MultiY"}
-    for label, items in [("base", v2), ("p214", dev), ("p23", p23), ("candidate", current)]:
+    for label, items in [("base", v2), ("p214", dev), ("p23", p23), ("p24", p24), ("candidate", current)]:
         require(items and items.keys() <= current.keys(), f"{label} lost a public enum")
         source = client(items)
         compile_client(args.work / label, source, label)
         if label == "candidate":
             continue
-        expected = changes.copy()
+        expected = {} if label == "p24" else changes.copy()
         if label == "p214":
             expected.update({f"{name}::IccIntent": "AbsoluteColorimetric" for name in ("heif_heic", "heif_avif")})
         diff = {key for key, value in items.items() if current[key] != value}
@@ -182,7 +182,7 @@ def main():
     args.output.parent.mkdir(exist_ok=True, parents=True)
     with args.output.open("w", newline="") as f:
         writer = csv.writer(f, lineterminator="\n")
-        writer.writerow("path v020 p214 p23 candidate non_exhaustive patterns".split())
+        writer.writerow("path v020 p214 p23 p24 candidate non_exhaustive patterns".split())
         for path, (patterns, open_) in sorted(current.items()):
 
             def status(old):
@@ -191,7 +191,7 @@ def main():
                 return "E0004" if old[path] != current[path] else "compiled"
 
             writer.writerow(
-                [path, status(v2), status(dev), status(p23), "compiled", int(open_), " | ".join(patterns)]
+                [path, status(v2), status(dev), status(p23), status(p24), "compiled", int(open_), " | ".join(patterns)]
             )
     print(
         f"{len(v2)} release, {len(dev)} development, {len(current)} current enum paths. Migration checked."

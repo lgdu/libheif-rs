@@ -21,7 +21,17 @@ await_marker() {
     echo "No $text marker" >&2
     return 1
 }
-adb_target shell am start -S -W "${launch[@]}" --ez verify true --es run "$nonce"
+checks=(--ez verify true --es run "$nonce")
+if [[ ${2:-} == --restart ]]; then
+    [[ $serial == emulator-5580 ]]
+    [[ $(adb_target shell getprop ro.boot.qemu) == 1 || $(adb_target shell getprop ro.kernel.qemu) == 1 ]]
+    checks+=(--ez verifyRecreation true)
+fi
+adb_target shell am start -S -W "${launch[@]}" "${checks[@]}"
+if [[ ${2:-} == --restart ]]; then
+    await_marker "Recreating activity after fixture checks"
+    await_marker "Reused completed fixture checks"
+fi
 await_marker "Kotlin, JNI and both Prefab providers passed"
 await_marker "Grid ready for background"
 adb_target shell input keyevent KEYCODE_HOME
@@ -32,8 +42,6 @@ echo 'Android activity cancellation and foreground recovery passed'
 
 # Exercise reconstruction from Activity state only in our disposable AVD.
 if [[ ${2:-} == --restart ]]; then
-    [[ $serial == emulator-5580 ]]
-    [[ $(adb_target shell getprop ro.boot.qemu) == 1 || $(adb_target shell getprop ro.kernel.qemu) == 1 ]]
     old=$(adb_target shell pidof "$package")
     [[ $old =~ ^[0-9]+$ ]]
     adb_target shell input keyevent KEYCODE_HOME
@@ -55,5 +63,13 @@ if [[ ${2:-} == --restart ]]; then
     new=$(adb_target shell pidof "$package")
     [[ $new =~ ^[0-9]+$ && $new != "$old" ]]
     await_marker "Restored grid displayed 8064x6048 100fa22a39ccee22"
+    records=$(adb_target logcat -d -s HeifExample:I)
+    for event in "Recreating activity after fixture checks" "Reused completed fixture checks" \
+            "Kotlin, JNI and both Prefab providers passed" "Grid ready for background"; do
+        if [[ $(grep -Fc "$nonce $event" <<< "$records") != 1 ]]; then
+            echo "Missing or duplicated activity event: $event" >&2
+            exit 1
+        fi
+    done
     echo 'Android background trim and cold restart passed'
 fi

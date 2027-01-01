@@ -245,7 +245,7 @@ jobs:
   reconcile:
     name: Verify both public panels
     if: inputs.public_samples
-    needs: verify
+    needs: [verify, provisional]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
@@ -255,6 +255,10 @@ jobs:
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           pattern: reports-*
+          path: target/reports
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          pattern: provisional-*
           path: target/reports
       - name: Reject missing, duplicate or incompatible observations
         run: |
@@ -272,6 +276,14 @@ jobs:
           python3 benchmarks/c-api/p22_report.py target/reports --output target/p22-pair
           python3 benchmarks/c-api/p23_report.py target/reports --output target/p23-pair
           python3 benchmarks/c-api/p24_report.py target/reports --output target/p24-pair
+          python3 -m unittest discover -s benchmarks/c-api -p 'test_p25_*.py'
+          python3 benchmarks/c-api/p25_report.py target/reports --native-only --output target/p25-native
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: p25-native
+          if-no-files-found: error
+          retention-days: 10
+          path: target/p25-native/*.csv
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: p24-summary

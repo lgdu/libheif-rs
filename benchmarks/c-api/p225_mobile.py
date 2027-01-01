@@ -43,7 +43,7 @@ def common(log, version, revision):
         marker_count(log, marker, 2)
 
 
-def android(log, version):
+def android(log, version, *, recreate=False):
     require(
         "x86_64 API 35 page size" in log and "x86_64 shared and static C/C++ replay passed" in log,
         "missing Android native tests",
@@ -61,12 +61,14 @@ def android(log, version):
         "Background cancelled request",
         "Resumed grid displayed",
     ]
+    if recreate:
+        patterns[:0] = ["Recreating activity after fixture checks", "Reused completed fixture checks"]
     events = re.findall(r"HeifExample:\s+([0-9a-f]{32}) (.+)", log)
     events = [(key, text.rstrip()) for key, text in events if text.rstrip() in patterns]
     require([text for _, text in events] == patterns * 2, "missing or out-of-order Android events")
     require(
         len(set(k for k, _ in events)) == 2
-        and all(len(set(k for k, _ in events[i : i + 4])) == 1 for i in (0, 4)),
+        and all(len(set(k for k, _ in events[i:i + len(patterns)])) == 1 for i in (0, len(patterns))),
         "stale Android events",
     )
     for form in ("shared", "static"):
@@ -128,6 +130,7 @@ def main():
         cli.add_argument("--" + option, type=Path, required=True)
     cli.add_argument("--revision", required=True)
     cli.add_argument("--restart", action="store_true", help="require P23 cold restart checks")
+    cli.add_argument("--recreate", action="store_true", help="require Android Activity recreation in both clients")
     cli.add_argument("--version", default="0.3.0")
     args = cli.parse_args()
     require(re.fullmatch("[0-9a-f]{40}", args.revision), "need an exact revision")
@@ -135,7 +138,7 @@ def main():
     for parse, path in [(android, args.android_log), (ios, args.ios_log)]:
         log = path.read_text(encoding="utf-8", errors="replace")
         common(log, args.version, args.revision)
-        rows.extend(parse(log, args.version))
+        rows.extend(parse(log, args.version, **({"recreate": args.recreate} if parse is android else {})))
     if args.restart:
         from p231_mobile import checked
 

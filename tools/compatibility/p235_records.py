@@ -105,11 +105,11 @@ def main(work, output):
     current = records(work / "candidate")
     verify(work / "candidate", current, "candidate", set())
     results = {}
-    for old in ("base", "p22", "p23"):
+    for old in ("base", "p22", "p23", "p24"):
         rows = records(work / old)
         require(rows.keys() <= current.keys(), f"lost public structs: {rows.keys() - current.keys()}")
         changed = {k for k in rows if current[k] != rows[k]}
-        expected = P24.keys() if old == "p23" else ADDED.keys() & rows.keys()
+        expected = {"p23": P24.keys(), "p24": set()}.get(old, ADDED.keys() & rows.keys())
         require(changed == expected, f"{old}: review public changes {changed}")
         for key in changed:
             require(set(current[key].fields) == set(rows[key].fields) | {ADDED[key]}, key)
@@ -120,7 +120,7 @@ def main(work, output):
         results[old] = {k: "E0027 E0063" if k in changed else "compiled" for k in rows}
     with output.open("w", newline="") as f:
         writer = csv.writer(f, lineterminator="\n")
-        writer.writerow("path v020 p22 p23 probe public_fields added_field candidate".split())
+        writer.writerow("path v020 p22 p23 p24 probe public_fields added_field candidate".split())
         for path, spec in sorted(current.items()):
             writer.writerow(
                 [

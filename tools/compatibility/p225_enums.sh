@@ -29,6 +29,7 @@ build base 01c85ceff4198390a5a6677d9bde9c36bb3ab548
 build p214 76bd9fb6b72b242aa4b2a60ca8cf3447ee5cf15d
 build p22 e9676a7402ca02a13e3101344b4d35996e4219c4
 build p23 f129f4aaa186dd9a392897c452ac16679987111d
+build p24 af08c1bc66abec3081b9e13d38e18ea8042cc210
 build candidate
 python3 tools/compatibility/p225_enums.py "$work" "$out/enums.csv"
 python3 tools/compatibility/p235_records.py "$work" "$out/records.csv"

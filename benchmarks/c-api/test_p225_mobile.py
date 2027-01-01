@@ -64,6 +64,20 @@ class MobileReport(unittest.TestCase):
             with self.assertRaises(ValueError):
                 list(android(bad, TAG))
 
+    def test_recreate_preserves_one_owner_and_one_completion(self):
+        first = "Kotlin, JNI and both Prefab providers passed"
+        log = kotlin()
+        for key in ("a" * 32, "b" * 32):
+            prefix = f"I HeifExample: {key} "
+            log = log.replace(prefix + first, prefix + "Recreating activity after fixture checks\n"
+                              + prefix + "Reused completed fixture checks\n" + prefix + first)
+        self.assertEqual(list(android(log, TAG, recreate=True)), list(android(kotlin(), TAG)))
+        for bad in (kotlin(), log.replace("a" * 32, "b" * 32, 1),
+                    log.replace("Reused completed fixture checks", "other", 1),
+                    log.replace(first, first + "\nI HeifExample: " + "a" * 32 + " " + first, 1)):
+            with self.assertRaises(ValueError):
+                list(android(bad, TAG, recreate=True))
+
     def test_device_link_never_counts_as_execution(self):
         results = [*ios(swift(), TAG), *android(kotlin(), TAG)]
         links = [
