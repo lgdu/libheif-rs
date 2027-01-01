@@ -60,11 +60,16 @@ def check_imports(library, expected):
     print(f"{library.name}: {len(expected)} import slots and {required.total() - len(expected)} thunks")
 
 
-def check_symbols(library, static):
+PLUGIN_DATA = frozenset({"heif_error_ok", "heif_error_unsupported_parameter", "heif_error_invalid_parameter_value"})
+
+
+def check_symbols(library, static, *, archive_plugin_data=False):
     with (ROOT / "docs/c-abi-rust.csv").open() as file:
         expected = {row["name"]: row["elf_type"] for row in csv.DictReader(file)}
     if len(expected) != 466:
         raise ValueError("Unexpected ABI baseline")
+    if static and archive_plugin_data:
+        expected.update(dict.fromkeys(PLUGIN_DATA, "OBJECT"))
     definitions = symbols(library, static)
     found = {}
     for kind, name in re.findall(r"^[0-9a-fA-F]+\s+(\w)\s+_?(heif_\w+)$", definitions, re.M):
@@ -79,6 +84,8 @@ def check_symbols(library, static):
             if not re.search(r"\(__[A-Z_]+,__const\).*\s_heif_error_success$", sections, re.M):
                 raise ValueError(f"Unexpected heif_error_success section in {library}")
             kind = "R"
+        if name in PLUGIN_DATA and kind != "D":
+            raise ValueError(f"Expected initialized writable object {name} in {library}")
         found[name] = "FUNC" if kind == "T" else "OBJECT" if kind in "DBR" else kind
     if expected != found:
         raise ValueError(f"{library}: ABI difference {set(expected.items()) ^ set(found.items())}")
@@ -89,11 +96,11 @@ def check_symbols(library, static):
         public = set(re.findall(r"^\s*\[\s*\d+\].*?\b(heif_\w+)$", pe, re.M))
         if public != set(expected):
             raise ValueError(f"{library}: DLL exports differ: {public ^ set(expected)}")
-    print(f"{library.name}: {len(found)} stable C symbols")
+    print(f"{library.name}: 466 stable C symbols, {len(found) - 466} plugin objects")
     return expected
 
 
-def linked(binary, static, lib, decoder, env):
+def linked(binary, static, lib, decoder, env, *, data_only=False):
     if APPLE or WINDOWS:
         if APPLE:
             depend = output("otool", "-L", binary)
@@ -108,6 +115,10 @@ def linked(binary, static, lib, decoder, env):
     providers = [path for key, path in entries.items() if key.startswith("libheif.so")]
     if static and providers or not static and (len(providers) != 1 or not lib.samefile(providers[0])):
         raise ValueError(f"Unexpected libheif resolution for {binary}: {providers}")
+    # A client referencing only the three data symbols may drop every
+    # codec under --as-needed. If it resolves one, its provider must match.
+    if data_only and "libde265.so.0" not in entries:
+        return
     if decoder.exists() and ("libde265.so.0" not in entries or not decoder.samefile(entries["libde265.so.0"])):
         raise ValueError(f"Wrong libde265 provider for {binary}")
 
@@ -143,7 +154,7 @@ def check(args, work):
             if file.exists():
                 raise ValueError(f"Unexpected {file}")
             continue
-        expected = check_symbols(file, static)
+        expected = check_symbols(file, static, archive_plugin_data=args.archive_plugin_data)
         if WINDOWS and not static:
             check_imports(lib / "libheif.dll.a", expected)
         module = "libheif-static" if static else "libheif"
@@ -162,6 +173,12 @@ def check(args, work):
         c_client = work / f"c-{kind}{suffix}"
         subprocess.run(["cc", "-std=c11", HERE / "p171_select.c", *flags, "-o", c_client], check=True)
         clients.append((c_client, static))
+        if static and args.archive_plugin_data:
+            obj = work / f"plugin-data{suffix}"
+            subprocess.run(["cc", "-std=c11", HERE / "p25/headers.c", *flags, "-o", obj], check=True)
+            linked(obj, True, shared, decoder, env, data_only=True)
+            if output(obj, env=env) != "0/0,5/2005,5/2006":
+                raise ValueError("Unexpected plugin error data")
         old = work / f"legacy-{kind}{suffix}"
         subprocess.run(["cc", "-std=c11", HERE / "p217_prefix.c", *flags, "-o", old], check=True)
         prefixes.append((old, static))
@@ -201,6 +218,8 @@ if __name__ == "__main__":
     parser.add_argument("--prefix", required=True, type=Path)
     parser.add_argument("--libdir", default="lib")
     parser.add_argument("--mode", choices=("static", "shared", "both"), default="both")
+    parser.add_argument("--archive-plugin-data", action="store_true",
+                        help="also require the three writable heif_plugin.h objects in libheif.a")
     parser.add_argument("--sharp", action=argparse.BooleanOptionalAction)
     with tempfile.TemporaryDirectory(prefix="heif linkage ") as tmp:
         check(parser.parse_args(), Path(tmp))

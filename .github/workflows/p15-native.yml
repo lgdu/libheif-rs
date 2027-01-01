@@ -75,7 +75,7 @@ jobs:
           bash benchmarks/c-api/p171_native.sh libheif-1.23.7 install/include "$PWD/install/lib/libheif.dylib" target/apps
       - name: Verify both library forms and concurrent plugin lifetimes
         run: |
-          python3 benchmarks/c-api/p201_linkage.py --source libheif-1.23.7 --prefix install --sharp
+          python3 benchmarks/c-api/p201_linkage.py --source libheif-1.23.7 --prefix install --sharp --archive-plugin-data
           cargo test --locked -p heif-capi --lib -- layout:: ::c_layout public_parameter_layout
           P24_DESKTOP_REFERENCE=target/native-ref.dylib \
             bash benchmarks/c-api/p222_native.sh libheif-1.23.7 install/include "$PWD/install/lib/libheif.dylib" target/apps
@@ -162,7 +162,7 @@ jobs:
           cmake --build native
           cmake --install native
           mv staging install
-          python3 benchmarks/c-api/p201_linkage.py --source libheif-1.23.7 --prefix install --sharp
+          python3 benchmarks/c-api/p201_linkage.py --source libheif-1.23.7 --prefix install --sharp --archive-plugin-data
           cargo test --locked -p heif-capi --lib -- layout:: ::c_layout public_parameter_layout
           P24_DESKTOP_REFERENCE=target/native-ref.dll \
             bash benchmarks/c-api/p222_native.sh libheif-1.23.7 install/include "$PWD/install/bin/heif.dll" target/apps

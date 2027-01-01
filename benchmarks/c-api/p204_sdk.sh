@@ -21,7 +21,7 @@ sdk="$work/installed SDK"
 tar -xzf "$archive" --strip-components=1 -C "$sdk"
 test "$(cat "$sdk/COMMIT")" = "$(git rev-parse HEAD)"
 bash "$sdk/verify-sdk.sh"
-python3 benchmarks/c-api/p201_linkage.py --prefix "$sdk" --sharp
+python3 benchmarks/c-api/p201_linkage.py --prefix "$sdk" --sharp --archive-plugin-data
 cp -L "$sdk/lib/libheif.so.1" "$work/rust/"
 # The harness copies the library into a per-process plugin directory, outside
 # the relocated SDK. Point the loader at that SDK's libde265.so.0 explicitly.

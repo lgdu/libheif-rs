@@ -43,7 +43,7 @@ def from_audit(platform, folder, revision):
     return receipt, entries
 
 
-def summarize(root, control, output, revision, version):
+def summarize(root, control, output, revision, version, *, archive_plugin_data=False):
     require(re.fullmatch("[0-9a-f]{40}", revision) and re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", version),
             "require a full commit and version")
     output.mkdir(parents=True, exist_ok=True)
@@ -58,11 +58,13 @@ def summarize(root, control, output, revision, version):
         copyfile(work / "desktop.csv", output / "history.csv")
         libraries = []
         for arch in ARCHES:
-            libraries.extend(desktop(work, root / f"sdk-{arch}.zip", "linux", arch, revision, version))
+            libraries.extend(desktop(work, root / f"sdk-{arch}.zip", "linux", arch, revision, version,
+                                     archive_plugin_data=archive_plugin_data))
         for base in (root, control):
             records = []
             for name, platform, arch in targets:
-                records.extend(desktop(work, base / f"sdk-{name}.zip", platform, arch, revision, version))
+                records.extend(desktop(work, base / f"sdk-{name}.zip", platform, arch, revision, version,
+                                     archive_plugin_data=archive_plugin_data))
             require(len(records) == 5, "missing desktop SDK")
             if base == root:
                 libraries.extend(records)
@@ -87,5 +89,8 @@ if __name__ == "__main__":
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--revision", required=True)
     parser.add_argument("--version", default="0.3.0")
+    parser.add_argument("--archive-plugin-data", action="store_true",
+                   help="require the three plugin error objects in every desktop archive")
     args = parser.parse_args()
-    summarize(args.root, args.control, args.output, args.revision, args.version)
+    summarize(args.root, args.control, args.output, args.revision, args.version,
+              archive_plugin_data=args.archive_plugin_data)

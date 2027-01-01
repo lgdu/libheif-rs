@@ -13,6 +13,7 @@ import tarfile
 import tempfile
 from zipfile import ZipFile
 
+from p201_linkage import PLUGIN_DATA
 from p219_report import ARCHES, DOCS, digest, read, require, write
 
 RELEASE = DOCS.parent / "tools/release"
@@ -62,7 +63,7 @@ def needed_codecs(nm):
     )
 
 
-def inspect(work, platform, arch, form, data, revision, package):
+def inspect(work, platform, arch, form, data, revision, package, *, archive_plugin_data=False):
     static = form == "static"
     apple = platform in {"macos", "ios", "ios-sim"}
     pe = platform == "windows"
@@ -79,8 +80,12 @@ def inspect(work, platform, arch, form, data, revision, package):
     nm = tool("nm", "-g", *flags, file)
     names = symbol_table(nm)
     expected = {r["name"]: r["elf_type"] for r in read(DOCS / "c-abi-rust.csv")}
+    require(len(expected) == 466, "stable ABI baseline")
+    if static and archive_plugin_data:
+        require(not mobile, "mobile SDKs use the stable ABI only")
+        expected.update(dict.fromkeys(PLUGIN_DATA, "D"))
     require(
-        len(expected) == 466 and names == expected,
+        names == expected,
         f"{platform} {arch} {form} definition mismatch {list(names.items() ^ expected.items())[:8]}",
     )
     if static:
@@ -123,7 +128,7 @@ def inspect(work, platform, arch, form, data, revision, package):
         arch=arch,
         form=form,
         functions=465,
-        objects=1,
+        objects=len(expected) - 465,
         link_codecs=" ".join(deps) or "none",
         on_demand="none",
         bytes=len(data),
@@ -169,7 +174,7 @@ def encoder_sonames(manifest, binary):
     return " ".join(sorted(name.decode("ascii") for _, name in names))
 
 
-def desktop(work, archive, platform, arch, revision, version):
+def desktop(work, archive, platform, arch, revision, version, *, archive_plugin_data=False):
     linux = platform == "linux"
     name = (
         f"linux-{arch}-gnu"
@@ -231,7 +236,8 @@ def desktop(work, archive, platform, arch, revision, version):
             forms.append("Frameworks/heif.framework/Versions/A/heif")
         data = members(sdk, forms)
     for kind, part in [("shared", lib), ("static", static)]:
-        row = inspect(work, platform, arch, kind, data[part], revision, sha)
+        row = inspect(work, platform, arch, kind, data[part], revision, sha,
+                      archive_plugin_data=archive_plugin_data)
         if linux and kind == "shared":
             row["on_demand"] = encoder_sonames(data["BUILD.txt"], data[part])
         yield row
@@ -326,6 +332,8 @@ def main():
         action="store_true",
         help="require both mobile SDKs to use the same revision as desktop",
     )
+    p.add_argument("--archive-plugin-data", action="store_true",
+                   help="require the three plugin error objects in every desktop archive")
     args = p.parse_args()
     require(re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", args.version), "numeric SDK version required")
     require(re.fullmatch("[a-f0-9]{40}", args.revision), "full commit required")
@@ -335,7 +343,8 @@ def main():
         for arch in ARCHES:
             rows.extend(
                 desktop(
-                    folder, args.linux / f"sdk-{arch}.zip", "linux", arch, args.revision, args.version
+                    folder, args.linux / f"sdk-{arch}.zip", "linux", arch, args.revision, args.version,
+                    archive_plugin_data=args.archive_plugin_data,
                 )
             )
         for key, platform, arch in [
@@ -344,7 +353,8 @@ def main():
         ]:
             rows.extend(
                 desktop(
-                    folder, args.native / f"sdk-{key}.zip", platform, arch, args.revision, args.version
+                    folder, args.native / f"sdk-{key}.zip", platform, arch, args.revision, args.version,
+                    archive_plugin_data=args.archive_plugin_data,
                 )
             )
         for platform in ("android", "ios"):
@@ -362,7 +372,7 @@ def main():
     )
     args.output.mkdir(parents=True, exist_ok=True)
     write(args.output, "sdks", rows)
-    print(len(rows), "library slices with 466 symbols")
+    print(len(rows), "library slices with 466 stable symbols")
 
 
 if __name__ == "__main__":

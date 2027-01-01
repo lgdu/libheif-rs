@@ -85,7 +85,7 @@ if [[ -x "$lld/ld.lld" ]]; then
     link+=(-C codegen-units=1 -C "link-arg=-B$lld" -C link-arg=-fuse-ld=lld
            -C "link-arg=-T$PWD/tools/release/still.ld")
 fi
-cargo rustc --release --locked -p heif-capi --target-dir "$work/build" -- \
+cargo rustc --release --locked -p heif-capi --target-dir "$work/build" --lib --crate-type cdylib -- \
     "${link[@]}" \
     -C 'link-arg=-Wl,--enable-new-dtags,-rpath,$ORIGIN/../libde265-rs/lib'
 if [[ $layout == still ]]; then
@@ -108,6 +108,10 @@ cp LICENSE COPYING "$sdk/"
 cp "$upstream/COPYING" "$sdk/COPYING.libheif"
 cp benchmarks/c-api/p171_select.c "$sdk/select-decoder.c"
 cp tools/release/README.md tools/release/verify-sdk.sh "$sdk/"
+# Match the CMake SDK. Private header objects are linkable from archives
+# without changing the reduced-visibility ELF ABI or the encoder wrappers.
+cargo rustc --release --locked -p heif-capi --target-dir "$work/build" \
+    --lib --crate-type staticlib --features header-exports
 cp "$work/build/release/libheif.a" "$sdk/lib/"
 cmake -DHEIF_SDK="$sdk" -DHEIF_BUNDLED_DE265=ON -P cmake/ProviderPackage.cmake
 echo "$revision" > "$sdk/COMMIT"

@@ -26,7 +26,7 @@ cmake --install "$stage/build"
 lib="$prefix/lib/libheif.so.1"
 if readelf -d "$lib" | grep -i libsharpyuv; then exit 1; fi
 readelf -d "$reference/lib/libheif.so.1" | grep -i libsharpyuv
-python3 benchmarks/c-api/p201_linkage.py --prefix "$prefix" --sharp
+python3 benchmarks/c-api/p201_linkage.py --prefix "$prefix" --sharp --archive-plugin-data
 cc -std=c11 -O2 -fPIC -DTEST_FILTERS -I"$reference/include" -L"$reference/lib" \
   benchmarks/c-api/client.c -lheif -ldl -lcrypto -pthread -lm -o "$stage/client"
 args=(--sharp --check --work "$stage" --rust "$lib")

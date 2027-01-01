@@ -15,7 +15,7 @@ library="$sdk/lib/libheif.so.1"
 test "$(cat "$sdk/COMMIT")" = "${HEIF_REVISION:-$(git rev-parse HEAD)}"
 bash "$sdk/verify-sdk.sh"
 bash tools/release/check-encoders.sh "$sdk" "$work/encoders"
-python3 benchmarks/c-api/p201_linkage.py --prefix "$sdk" --source "$tree" --sharp
+python3 benchmarks/c-api/p201_linkage.py --prefix "$sdk" --source "$tree" --sharp --archive-plugin-data
 cmake -S examples/cmake -B "$work/cmake clients" -DCMAKE_BUILD_TYPE=Release \
     -DHEIF_SDK="$sdk" -DHEIC_SAMPLE="$tree/examples/example.heic" \
     -DAVIF_SAMPLE="$tree/tests/data/clap_cropped_irot_imir.avif"
