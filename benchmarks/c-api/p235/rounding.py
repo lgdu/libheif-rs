@@ -9,6 +9,11 @@ import subprocess
 import sys
 
 
+# Both the exhaustive colour jobs and the conditional Cargo replay consume
+# the compare_order fixtures. Each case here writes a distinct set of inputs.
+REFERENCE_CASES = ("P23 rounding order", "P24 RGB expansion", "P25 FMA ordering")
+
+
 def require(value, *details):
     if not value:
         raise ValueError(details)
@@ -186,7 +191,7 @@ def compare(root, exe, env, rust, work, native, sharp):
     from p24.precision import verify as verify_precision
     from p25.precision import verify as verify_exact
 
-    for title in ("P23 rounding order", "P24 RGB expansion", "P25 FMA ordering"):
+    for title in REFERENCE_CASES:
         subprocess.run(
             [exe, title, "--rng-seed", "135", "-r", "compact"], cwd=work, env=env, check=True
         )
