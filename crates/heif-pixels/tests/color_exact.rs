@@ -177,3 +177,59 @@ fn rejects_inconsistent_layouts_before_conversion() {
             .is_err()
     );
 }
+
+#[test]
+fn matrix_contraction_is_an_explicit_choice() {
+    let options = heif_pixels::SequenceColorOptions {
+        version: 1,
+        downsampling: Average,
+        upsampling: heif_pixels::ChromaUpsampling::Bilinear,
+        only_use_preferred_chroma_algorithm: true,
+    };
+    // These are integer values close to rounding boundaries. Together they
+    // distinguish fusing blue only, fusing green first and fusing red first.
+    for (matrix, bit_depth, input, ordinary, fused) in [
+        (1, 8, [47u16, 176, 176], [149, 143, 64], [149, 143, 63]),
+        (6, 8, [217, 123, 144], [153, 123, 173], [154, 123, 173]),
+        (1, 10, [331, 156, 631], [228, 729, 578], [227, 729, 578]),
+        (
+            6,
+            12,
+            [3084, 734, 3259],
+            [1724, 2914, 3018],
+            [1725, 2914, 3018],
+        ),
+    ] {
+        let src = ColorState {
+            layout: PlanarRgb,
+            bit_depth,
+            alpha: true,
+            ..RGB
+        };
+        let dst = ColorState {
+            layout: Ycbcr444,
+            matrix,
+            ..src
+        };
+        let bytes = |values: [u16; 3]| {
+            let mut out = Vec::new();
+            for v in values.into_iter().chain([73]) {
+                out.extend_from_slice(&v.to_le_bytes()[..if bit_depth == 8 { 1 } else { 2 }]);
+            }
+            out
+        };
+        let data = bytes(input);
+        assert_eq!(
+            src.convert(1, 1, &data, dst, options).unwrap(),
+            bytes(ordinary)
+        );
+        assert_eq!(
+            src.convert_libheif(1, 1, &data, dst, options).unwrap(),
+            bytes(ordinary)
+        );
+        assert_eq!(
+            src.convert_libheif_fma(1, 1, &data, dst, options).unwrap(),
+            bytes(fused)
+        );
+    }
+}

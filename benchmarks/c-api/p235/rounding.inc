@@ -90,3 +90,92 @@ TEST_CASE("P23 rounding order") {
         }
     }
 }
+
+// Include scalar tails as well as full vector widths. Alternate unfiltered
+// RGB, chroma half steps (G=B or R=G) and half steps in luma. Pick luma
+// cases using the exact integer BT.709/601 coefficients, not either library.
+TEST_CASE("P25 FMA ordering") {
+    REQUIRE_FALSE(PlatformIsBigEndian());
+    constexpr int w = 257, h = 33;
+    heif_color_conversion_options options = {
+        .preferred_chroma_downsampling_algorithm = heif_chroma_downsampling_average,
+        .preferred_chroma_upsampling_algorithm = heif_chroma_upsampling_bilinear,
+        .only_use_preferred_chroma_algorithm = true};
+    heif_color_conversion_options_ext ext = {.alpha_composition_mode = heif_alpha_composition_mode_none};
+    for (int matrix : {1, 6}) {
+        for (int bits : {8, 10, 12}) {
+            const int max = (1 << bits) - 1;
+            const auto key = "fma-" + std::to_string(matrix) + "-" + std::to_string(bits);
+            ColorState src(heif_colorspace_RGB, heif_chroma_444, false, bits);
+            ColorState dst(heif_colorspace_YCbCr, heif_chroma_444, false, bits);
+            nclx_default_if_undefined(src);
+            nclx_default_if_undefined(dst);
+            src.nclx.set_full_range_flag(true);
+            dst.nclx.set_full_range_flag(true);
+            dst.nclx.set_matrix_coefficients(matrix);
+            auto image = std::make_shared<HeifPixelImage>();
+            REQUIRE(MakeTestImage(src, w, h, image.get()));
+            uint32_t seed = 2166136261u;
+            auto next = [&]() -> int {
+                seed = 1664525u * seed + 1013904223u;
+                return seed >> (32 - bits);
+            };
+            std::vector<uint16_t> values(3 * w * h);
+            for (int i = 0; i < w * h; ++i) {
+                int r = next(), g = next(), b = next();
+                switch (i % 4) {
+                case 1:
+                    b = g;
+                    r = (r & ~1) | ((g ^ 1) & 1);
+                    break;
+                case 2:
+                    r = g;
+                    b = (b & ~1) | ((g ^ 1) & 1);
+                    break;
+                case 3:
+                    for (int j = 0; j <= max; ++j) {
+                        const int a = (r + j) & max;
+                        const int luma =
+                            matrix == 1 ? 2126 * a + 7152 * g + 722 * b : 2990 * a + 5870 * g + 1140 * b;
+                        if (luma % 10000 == 5000) {
+                            r = a;
+                            break;
+                        }
+                    }
+                }
+                values[i] = r;
+                values[w * h + i] = g;
+                values[2 * w * h + i] = b;
+            }
+            size_t index = 0;
+            for (const auto &plane : GetPlanes(src, w, h)) {
+                size_t pitch;
+                auto data = image->get_channel_memory(plane.channel, &pitch);
+                for (int y = 0; y < h; ++y) {
+                    auto row = data + y * pitch;
+                    for (int x = 0; x < w; ++x) {
+                        auto v = values.at(index++);
+                        if (bits == 8)
+                            row[x] = v;
+                        else
+                            reinterpret_cast<uint16_t *>(row)[x] = v;
+                    }
+                }
+            }
+            REQUIRE(index == values.size());
+            std::ofstream input(key + "-input", std::ios::binary);
+            p201_pixels(input, src, *image, w, h, false, 0);
+            input.close();
+            REQUIRE(input.good());
+            ColorConversionPipeline pipe;
+            REQUIRE(pipe.construct_pipeline(src, dst, options, ext));
+            auto result = pipe.convert_image(image, nullptr);
+            REQUIRE(result);
+            REQUIRE(*result);
+            std::ofstream output(key + "-444", std::ios::binary);
+            p201_pixels(output, dst, **result, w, h, false, 0);
+            output.close();
+            REQUIRE(output.good());
+        }
+    }
+}

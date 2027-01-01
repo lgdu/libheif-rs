@@ -24,11 +24,11 @@ impl PlanarImage {
     /// the output matrix, matching Op_to_sdr_planes in libheif 1.23.7.
     #[doc(hidden)]
     pub fn convert_via_rgb(&self, target: Format, profile: Nclx) -> Result<Self, PixelError> {
-        self.rgb_route(target, profile, false, false)
+        self.rgb_route::<false>(target, profile, false, false)
     }
 
     // Packed RGB8 uses a fixed-point inverse and integer chroma averaging.
-    pub(crate) fn rgb_route(
+    pub(crate) fn rgb_route<const FUSED: bool>(
         &self,
         target: Format,
         profile: Nclx,
@@ -65,6 +65,13 @@ impl PlanarImage {
             crate::color::avif_coefficients(image.source_color)?
         };
         // Keep the f32 operation order on each side of the RGB rounding step.
+        let dot = |r: f32, g: f32, b: f32, wr: f32, wg: f32, wb: f32| {
+            if FUSED {
+                b.mul_add(wb, r.mul_add(wr, g * wg))
+            } else {
+                r * wr + g * wg + b * wb
+            }
+        };
         let y_g = 1.0 - kr - kb;
         let cb_r = -kr / (1.0 - kb) / 2.0;
         let cb_g = -y_g / (1.0 - kb) / 2.0;
@@ -164,7 +171,7 @@ impl PlanarImage {
                 for j in y..(y + dst_dy).min(h) {
                     for i in x..(x + dst_dx).min(w) {
                         let [r, g, b] = rgb(i, j);
-                        let l = r * kr + g * y_g + b * kb;
+                        let l = dot(r, g, b, kr, y_g, kb);
                         put(
                             j * w + i,
                             if full {
@@ -190,8 +197,8 @@ impl PlanarImage {
                         v / count
                     }
                 });
-                let cb = r * cb_r + g * cb_g + b * 0.5;
-                let cr = r * 0.5 + g * cr_g + b * cr_b;
+                let cb = dot(r, g, b, cb_r, cb_g, 0.5);
+                let cr = dot(r, g, b, 0.5, cr_g, cr_b);
                 let uv = w * h + y / dst_dy * cw + x / dst_dx;
                 let code = |v: f32| center + if full { v } else { v * 224.0 / 256.0 };
                 put(uv, code(cb));

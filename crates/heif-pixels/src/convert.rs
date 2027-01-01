@@ -9,6 +9,13 @@ use crate::{
     PlanarInfo, SequenceColorOptions, reserve_pixels,
 };
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Conversion {
+    Preserve,
+    Libheif,
+    LibheifFma,
+}
+
 /// Contiguous rows with no padding. Planes and little-endian packed samples
 /// use a byte at 8 bits and the low bits of a 16-bit word at higher depths.
 /// Alpha, if requested, is the last plane or last packed component.
@@ -144,7 +151,7 @@ impl ColorState {
         target: Self,
         options: SequenceColorOptions,
     ) -> Result<Vec<u8>, ColorConversionError> {
-        self.convert_impl(width, height, input, target, options, false)
+        self.convert_impl(width, height, input, target, options, Conversion::Preserve)
     }
 
     /// Reproduce libheif 1.23.7's chosen operators even when only adding
@@ -160,7 +167,30 @@ impl ColorState {
         target: Self,
         options: SequenceColorOptions,
     ) -> Result<Vec<u8>, ColorConversionError> {
-        self.convert_impl(width, height, input, target, options, true)
+        self.convert_impl(width, height, input, target, options, Conversion::Libheif)
+    }
+
+    /// Like [Self::convert_libheif], with explicit fused multiply-adds in
+    /// the forward RGB → YCbCr matrix. Compute green first, then accumulate
+    /// red and blue, each with one rounding. This matches a contracting
+    /// build of libheif on AArch64. Other compilers can fuse differently.
+    /// This choice does not change inverse, fixed-point or SharpYUV steps.
+    pub fn convert_libheif_fma(
+        self,
+        width: u32,
+        height: u32,
+        input: &[u8],
+        target: Self,
+        options: SequenceColorOptions,
+    ) -> Result<Vec<u8>, ColorConversionError> {
+        self.convert_impl(
+            width,
+            height,
+            input,
+            target,
+            options,
+            Conversion::LibheifFma,
+        )
     }
 
     fn convert_impl(
@@ -170,9 +200,10 @@ impl ColorState {
         input: &[u8],
         target: Self,
         options: SequenceColorOptions,
-        match_libheif: bool,
+        mode: Conversion,
     ) -> Result<Vec<u8>, ColorConversionError> {
         use ColorConversionError::*;
+        let match_libheif = mode != Conversion::Preserve;
         let source = self.format()?;
         let dest = target.format()?;
         let from = self.signal()?;
@@ -337,7 +368,7 @@ impl ColorState {
         };
         let mut state = self;
         for (op, next) in path {
-            image = apply(image, state, op, next)?;
+            image = apply(image, state, op, next, mode)?;
             state = next;
         }
         if !target.rgb() && !target.alpha && image.format == dest {
@@ -404,6 +435,7 @@ fn apply(
     src: ColorState,
     op: route::Step,
     dst: ColorState,
+    mode: Conversion,
 ) -> Result<PlanarImage, PixelError> {
     use route::Step::*;
     let format = dst.format()?;
@@ -460,19 +492,19 @@ fn apply(
             let fixed = dst.layout == ColorLayout::RgbLe
                 && dst.bit_depth == 8
                 && src.layout == ColorLayout::Ycbcr420;
-            image.rgb_route(format, signal, false, fixed)
+            image.rgb_route::<false>(format, signal, false, fixed)
         }
         FromRgb => {
             if signal.matrix == 0 && format != full {
                 let gbr = image.convert_via_rgb(full, signal)?;
                 return crate::sequence::nearest(&gbr, format);
             }
-            image.rgb_route(
-                format,
-                signal,
-                src.layout == ColorLayout::RgbLe && src.bit_depth == 8,
-                false,
-            )
+            let packed = src.layout == ColorLayout::RgbLe && src.bit_depth == 8;
+            if mode == Conversion::LibheifFma {
+                image.rgb_route::<true>(format, signal, packed, false)
+            } else {
+                image.rgb_route::<false>(format, signal, packed, false)
+            }
         }
         #[cfg(heif_sharpyuv)]
         Sharp => sharp::convert(&image, format, signal),

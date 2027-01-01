@@ -49,6 +49,30 @@ fn compare_order() {
             }
         }
     }
+    for matrix in [1, 6] {
+        for bit_depth in [8, 10, 12] {
+            let src = ColorState {
+                layout: PlanarRgb,
+                alpha: false,
+                bit_depth,
+                matrix: 6,
+                full_range: true,
+            };
+            let dst = ColorState {
+                layout: Ycbcr444,
+                matrix,
+                ..src
+            };
+            let key = format!("fma-{matrix}-{bit_depth}");
+            let input = fs::read(root.join(format!("{key}-input"))).unwrap();
+            let ordinary = src.convert_libheif(257, 33, &input, dst, options).unwrap();
+            let fused = src
+                .convert_libheif_fma(257, 33, &input, dst, options)
+                .unwrap();
+            fs::write(root.join(format!("{key}-444.rsraw")), ordinary).unwrap();
+            fs::write(root.join(format!("{key}-444.fused")), fused).unwrap();
+        }
+    }
     for (w, h) in [(1, 9), (13, 9), (35, 17), (31, 1)] {
         for bits in [8, 10, 12] {
             for mode in 0..=2 {
@@ -75,6 +99,10 @@ fn compare_order() {
                 let input = fs::read(root.join(format!("{key}-input"))).unwrap();
                 let mid = src.convert_libheif(w, h, &input, full, options).unwrap();
                 fs::write(root.join(format!("{key}-444.rsraw")), &mid).unwrap();
+                let fused = src
+                    .convert_libheif_fma(w, h, &input, full, options)
+                    .unwrap();
+                fs::write(root.join(format!("{key}-444.fused")), &fused).unwrap();
                 if transition && bits == 8 {
                     let up = ColorState {
                         layout: Ycbcr444,
@@ -89,6 +117,15 @@ fn compare_order() {
                     let r = up.convert_libheif(w, h, &u, rgb, options).unwrap();
                     let back = rgb.convert_libheif(w, h, &r, full, options).unwrap();
                     assert_eq!(back, mid);
+                    let uf = src.convert_libheif_fma(w, h, &input, up, options).unwrap();
+                    let rf = up.convert_libheif_fma(w, h, &uf, rgb, options).unwrap();
+                    let bf = rgb.convert_libheif_fma(w, h, &rf, full, options).unwrap();
+                    assert_eq!(uf, u);
+                    assert_eq!(rf, r);
+                    assert_eq!(bf, fused);
+                    for (name, data) in [("up", uf), ("rgb", rf), ("back", bf)] {
+                        fs::write(root.join(format!("{key}-{name}.fused")), data).unwrap();
+                    }
                     fs::write(root.join(format!("{key}-up.rsraw")), u).unwrap();
                     fs::write(root.join(format!("{key}-rgb.rsraw")), r).unwrap();
                     fs::write(root.join(format!("{key}-back.rsraw")), back).unwrap();
@@ -101,6 +138,10 @@ fn compare_order() {
                         fs::write(root.join(format!("{key}-{name}.exact")), exact).unwrap();
                     }
                     let direct = src.convert_libheif(w, h, &input, half, options).unwrap();
+                    let combined = src
+                        .convert_libheif_fma(w, h, &input, half, options)
+                        .unwrap();
+                    fs::write(root.join(format!("{key}-direct.fused")), combined).unwrap();
                     let staged = full.convert_libheif(w, h, &mid, half, options).unwrap();
                     fs::write(root.join(format!("{key}-direct.rsraw")), direct).unwrap();
                     fs::write(root.join(format!("{key}-staged.rsraw")), staged).unwrap();

@@ -77,6 +77,9 @@ def measures(work, w, h, bits, mode):
         half = tag == "422"
         orig = load(key, suffix, bits)
         compat = load(key, suffix + ".rsraw", bits)
+        fused = load(key, suffix + ".fused", bits)
+        require(fused == (subsample(candidates[3], w, h) if half else list(candidates[3])),
+                key, tag, "fused f32")
         high = load(key, f"-{tag}.exact", bits)
         require(high == exact[tag], key, tag, "rational conversion")
         require(compat == (subsample(candidates[0], w, h) if half else list(candidates[0])),
@@ -101,7 +104,7 @@ def measures(work, w, h, bits, mode):
                              zip(ref, zip(*(m[group] for m in candidates), strict=True), strict=True))
             all_codes = slice(offset, offset + size)
             yield [w, h, mode, bits, tag, channel, size, missing, *delta(ref, rs),
-                   *delta(ref, precise), *delta(compat[all_codes], high[all_codes]),
+                   *delta(ref, fused[group]), *delta(ref, precise), *delta(compat[all_codes], high[all_codes]),
                    *delta(high[all_codes], exact[tag][all_codes]), failed]
             offset += size
         require(offset == len(orig) == len(compat) == len(high), key)
@@ -112,19 +115,49 @@ def transition(work, w, h):
     # Establish the first divergence before attributing expansion deltas.
     key = work / f"{w}-8-2"
     for tag in ("up", "rgb", "back"):
-        a, b = [load(key, "-" + tag + ext, 8) for ext in ("", ".rsraw")]
-        require(len(a) == len(b) == 3*w*h, key)
+        a, b, f = [load(key, "-" + tag + ext, 8) for ext in ("", ".rsraw", ".fused")]
+        require(len(a) == len(b) == len(f) == 3*w*h, key)
         if tag == "up":
             require(a == b, key, "bilinear")
         if tag == "back":
-            for ext, base in zip(("", ".rsraw"), [a, b], strict=True):
+            for ext, base in zip(("", ".rsraw", ".fused"), [a, b, f], strict=True):
                 require(load(key, "-444"+ext, 8) == base, key, "pipeline split")
                 for bits in [10, 12]:
                     wide = load(work / f"{w}-{bits}-2", "-444"+ext, bits)
                     require(wide == [expansion(v, bits) for v in base], key, bits, "expansion")
         for i, channel in enumerate(("R", "G", "B") if tag == "rgb" else ("Y", "Cb", "Cr")):
             group = slice(i*w*h, (i+1)*w*h)
-            yield [w, h, 2, 8, tag, channel, w*h, 0, *delta(a[group], b[group]), *[""] * 7]
+            yield [w, h, 2, 8, tag, channel, w*h, 0, *delta(a[group], b[group]),
+                   *delta(a[group], f[group]), *[""] * 7]
+
+
+def order(work, arch, native, sharp):
+    n = 257 * 33
+    totals = [0] * 6
+    rows = []
+    for matrix, bits in product((1, 6), (8, 10, 12)):
+        key = work / f"fma-{matrix}-{bits}"
+        rgb = load(key, "-input", bits)
+        original, separate, fused = (load(key, "-444" + ext, bits) for ext in ("", ".rsraw", ".fused"))
+        require(len(rgb) == len(original) == len(separate) == len(fused) == 3*n, key)
+        candidates = models(rgb, bits, matrix)
+        require(list(candidates[0]) == separate and list(candidates[3]) == fused, key, "operation model")
+        for i, channel in enumerate(("Y", "Cb", "Cr")):
+            group = slice(i*n, (i+1)*n)
+            per_order = [delta(original[group], values[group]) for values in candidates]
+            require(max(peak for _, peak in per_order) <= 1, key, channel, "contraction error exceeds one")
+            counts = [count for count, _ in per_order]
+            totals = [a+b for a, b in zip(totals, counts, strict=True)]
+            rows.append([arch, int(native), int(sharp), matrix, bits, channel, n, *counts,
+                         *delta(separate[group], fused[group])])
+    if not (arch == "aarch64" and native):
+        require(totals[0] == 0, arch, totals)
+    with (work / "p25-order.csv").open("w", newline="") as out:
+        writer = csv.writer(out, lineterminator="\n")
+        writer.writerow(("arch native sharp matrix bits plane samples separate blue red red_blue "
+                         "green green_blue paths_delta paths_max").split())
+        writer.writerows(rows)
+    print("P25 FMA ordering", totals, "mismatches over", n * len(rows), "output samples")
 
 
 def verify(work, native, sharp):
@@ -141,7 +174,8 @@ def verify(work, native, sharp):
     with (work / "p25-precision.csv").open("w", newline="") as out:
         writer = csv.writer(out, lineterminator="\n")
         writer.writerow(("arch native sharp width height pattern bits route plane samples unwritten "
-                         "compat_delta compat_max exact_delta exact_max compat_exact_delta compat_exact_max "
+                         "compat_delta compat_max fused_delta fused_max exact_delta exact_max compat_exact_delta compat_exact_max "
                          "rational_delta rational_max outside_float_models").split())
         writer.writerows((arch, int(native), int(sharp), *r) for r in rows)
+    order(work, arch, native, sharp)
     print("P25 precision", len(rows), "planes", sum(r[6] for r in rows), "values")
