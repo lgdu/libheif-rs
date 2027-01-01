@@ -28,3 +28,5 @@ c++ -std=c++17 -Wall -Wextra -Werror -O2 "$src/direct.cc" \
     --upstream "$de/lib/libde265.so.0" --rust "$rs/lib/libde265.so.0" --output "$out/negotiation.csv"
 /usr/bin/python3 "$src/caps_control.py" --run "$run" --source "$run/$name" \
     --upstream "$de/lib/libde265.so.0" --rust "$rs/lib/libde265.so.0" --output "$out/caps-control.csv"
+/usr/bin/python3 "$src/trace80.py" --run "$run" --source "$run/$name" \
+    --upstream "$de/lib/libde265.so.0" --rust "$rs/lib/libde265.so.0" --output "$out/trace80.csv"
