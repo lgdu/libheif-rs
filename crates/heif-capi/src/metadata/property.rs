@@ -82,7 +82,7 @@ extern "C" fn heif_item_get_property_type(ctx: Option<&Context>, id: u32, prop: 
 
 // The typed getters accept property zero to mean the first matching
 // property. This convention does not apply to get_property_type itself.
-fn lookup(
+pub(crate) fn lookup(
     ctx: Option<&Context>,
     id: u32,
     prop: u32,

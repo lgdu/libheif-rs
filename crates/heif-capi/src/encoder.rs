@@ -210,8 +210,8 @@ impl Encoder {
     }
 
     fn table(&self) -> &'static Table {
-        if matches!(self.format, 8 | 9) || self.session.is_some() {
-            &parameters::UNCI
+        if matches!(self.format, 8 | 9) {
+            &parameters::STORAGE
         } else if self.format == AV1 {
             &parameters::AOM
         } else {

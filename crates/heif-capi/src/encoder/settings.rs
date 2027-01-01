@@ -100,6 +100,9 @@ impl Encoder {
         if let Some(s) = &self.session {
             return s.set_string(name, value);
         }
+        if !matches!(self.format, HEVC | AV1) {
+            return Err(UNKNOWN);
+        }
         let prefix = if self.format == AV1 { "aom:" } else { "x265:" };
         if let Some(key) = name.strip_prefix(prefix) {
             // The native bridge validates backend options at encode time.
@@ -165,6 +168,9 @@ impl Encoder {
     }
 
     fn get_string(&self, name: &str) -> Result<&'static str, Error> {
+        if !matches!(self.format, HEVC | AV1) {
+            return Err(UNKNOWN);
+        }
         match name {
             "chroma" => Ok(self.chroma),
             "preset" if self.format == HEVC => Ok(self.preset),
@@ -420,6 +426,12 @@ fn x265_repeated_keys_and_failed_writes_preserve_precedence() {
 fn storage_controls_do_not_create_codec_parameters() {
     for format in [8, 9] {
         let mut encoder = Encoder::new(format);
+        assert!(matches!(encoder.kind("interleave"), Ok(STRING)));
+        assert!(encoder.set_string("interleave", "planar").is_err());
+        assert!(encoder.get_string("interleave").is_err());
+        assert!(encoder.set_string("x265:crf", "20").is_err());
+        assert!(encoder.get_string("chroma").is_err());
+        assert!(encoder.custom.is_empty());
         for enabled in [1, 0, 1] {
             assert_eq!(
                 heif_encoder_set_lossless(Some(&mut encoder), enabled).code,

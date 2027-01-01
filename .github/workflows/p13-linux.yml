@@ -207,6 +207,41 @@ jobs:
             target/c-api/p134-*.csv
             target/c-api/p135-*.csv
 
+  provisional:
+    name: Provisional C exports and C++ pyramids on ${{ matrix.arch }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { runner: ubuntu-24.04, arch: x86_64 }
+          - { runner: ubuntu-24.04-arm, arch: aarch64 }
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 55
+    env:
+      EXPECT_ARCH: ${{ matrix.arch }}
+      RUSTUP_TOOLCHAIN: stable
+      JOBS: '4'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Link original clients to both archives and both visibility profiles
+        run: |
+          test "$(uname -m)" = "$EXPECT_ARCH"
+          rustup toolchain install stable --profile minimal
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends build-essential binutils cmake pkg-config curl \
+            libaom-dev libdav1d-dev libx265-dev libnuma-dev libssl-dev libbrotli-dev zlib1g-dev \
+            libjpeg-dev libpng-dev libtiff-dev libwebp-dev
+          bash benchmarks/c-api/native.sh reference
+          bash benchmarks/c-api/p25/headers.sh
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: provisional-${{ matrix.arch }}
+          if-no-files-found: error
+          path: target/c-api/p25/*.csv
+          retention-days: 10
+
   reconcile:
     name: Verify both public panels
     if: inputs.public_samples

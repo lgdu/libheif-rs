@@ -141,6 +141,11 @@ impl Parameter {
 
     pub(super) fn choice(&'static self, value: &str) -> Result<&'static str, Error> {
         let mut choices = self.strings()?;
+        // A descriptor may advertise a default without installing a setter
+        // or a list of allowed strings (mask and uncompressed).
+        if choices.is_null() {
+            return Err(UNKNOWN);
+        }
         // SAFETY: our built-in choices consist of static C strings followed
         // by a null pointer. The returned string borrows from this table.
         unsafe {
@@ -250,7 +255,18 @@ pub(super) fn aom_threads() -> i32 {
     *THREADS
 }
 
-pub(super) static UNCI: LazyLock<Table> = LazyLock::new(|| Table::new([]));
+pub(super) static STORAGE: LazyLock<Table> = LazyLock::new(|| {
+    Table::new([Record::new(
+        c"interleave",
+        STRING,
+        Data {
+            string: Text {
+                default_value: c"planar".as_ptr(),
+                valid_values: ptr::null(),
+            },
+        },
+    )])
+});
 pub(super) static X265: LazyLock<Table> = LazyLock::new(|| {
     Table::new([
         integer(c"quality", 50, 0, 100),

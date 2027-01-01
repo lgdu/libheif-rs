@@ -114,6 +114,12 @@ endif()
 if(WITH_HEADER_COMPRESSION)
   list(APPEND cargo_args --features header-compression)
 endif()
+# Upstream heif_plugin.h declares writable error objects without LIBHEIF_API.
+# The provisional camera functions have the same visibility when experimental
+# images are enabled. Archives can resolve these even with hidden visibility.
+if(NOT WITH_REDUCED_VISIBILITY OR NOT BUILD_SHARED_LIBS)
+  list(APPEND cargo_args --features header-exports)
+endif()
 set(cargo_command "${CMAKE_COMMAND}" -E env ${provider_env} "LIBHEIF_PLUGIN_DIRECTORY=${PLUGIN_DIRECTORY}" "${CARGO}")
 set(stage "${CMAKE_CURRENT_BINARY_DIR}/provider")
 file(MAKE_DIRECTORY "${stage}")
@@ -148,8 +154,11 @@ else()
   set(provider "${archive}")
   list(APPEND crate_types --crate-type staticlib)
 endif()
-# The Cargo manifest produces both forms from the same compilation. Restrict
-# crate types only for single-provider installs, never for cargo test.
+# Only a combined reduced-visibility install needs two different symbol sets.
+# Reuse the same dependency build. Apply crate-type flags only to rustc.
+if(BUILD_SHARED_LIBS AND BUILD_STATIC_LIBS AND WITH_REDUCED_VISIBILITY)
+  list(APPEND crate_types --crate-type cdylib)
+endif()
 add_custom_target(heif-rs ALL
   COMMAND ${cargo_command} rustc ${cargo_args} --lib ${crate_types}
   COMMAND "${CMAKE_COMMAND}" -E copy_if_different "${CARGO_TARGET_DIR}/${profile}/${filename}" "${provider}"
@@ -166,6 +175,11 @@ if(MINGW AND BUILD_SHARED_LIBS)
   install(FILES "${import_lib}" DESTINATION "${CMAKE_INSTALL_LIBDIR}")
 endif()
 if(BUILD_SHARED_LIBS AND BUILD_STATIC_LIBS)
+  if(WITH_REDUCED_VISIBILITY)
+    add_custom_command(TARGET heif-rs POST_BUILD
+      COMMAND ${cargo_command} rustc ${cargo_args} --lib --crate-type staticlib --features header-exports
+      WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}" VERBATIM)
+  endif()
   add_custom_command(TARGET heif-rs POST_BUILD
     COMMAND "${CMAKE_COMMAND}" -E copy_if_different "${CARGO_TARGET_DIR}/${profile}/libheif.a" "${archive}"
     BYPRODUCTS "${archive}" VERBATIM)

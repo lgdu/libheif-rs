@@ -1,0 +1,13 @@
+line,name,provider,pixels,width,height,chroma,depth,result,upstream_sha256
+87,Create images,libheif,zero,256,256,RRGGBB_BE,10,ok,107c92b34fa3575abd95eb4630477de4d29a1272a2eaaedb38248a55db1caed3
+96,Encode HDR,libheif,zero,256,256,RRGGBB_BE,10,ok,107c92b34fa3575abd95eb4630477de4d29a1272a2eaaedb38248a55db1caed3
+87,Create images,libheif,maximum,256,256,RRGGBB_BE,10,ok,107c92b34fa3575abd95eb4630477de4d29a1272a2eaaedb38248a55db1caed3
+96,Encode HDR,libheif,maximum,256,256,RRGGBB_BE,10,ok,107c92b34fa3575abd95eb4630477de4d29a1272a2eaaedb38248a55db1caed3
+87,Create images,libheif,gradient,256,256,RRGGBB_BE,10,ok,107c92b34fa3575abd95eb4630477de4d29a1272a2eaaedb38248a55db1caed3
+96,Encode HDR,libheif,gradient,256,256,RRGGBB_BE,10,ok,107c92b34fa3575abd95eb4630477de4d29a1272a2eaaedb38248a55db1caed3
+87,Create images,rust,zero,256,256,RRGGBB_BE,10,ok,107c92b34fa3575abd95eb4630477de4d29a1272a2eaaedb38248a55db1caed3
+96,Encode HDR,rust,zero,256,256,RRGGBB_BE,10,ok,107c92b34fa3575abd95eb4630477de4d29a1272a2eaaedb38248a55db1caed3
+87,Create images,rust,maximum,256,256,RRGGBB_BE,10,ok,107c92b34fa3575abd95eb4630477de4d29a1272a2eaaedb38248a55db1caed3
+96,Encode HDR,rust,maximum,256,256,RRGGBB_BE,10,ok,107c92b34fa3575abd95eb4630477de4d29a1272a2eaaedb38248a55db1caed3
+87,Create images,rust,gradient,256,256,RRGGBB_BE,10,ok,107c92b34fa3575abd95eb4630477de4d29a1272a2eaaedb38248a55db1caed3
+96,Encode HDR,rust,gradient,256,256,RRGGBB_BE,10,ok,107c92b34fa3575abd95eb4630477de4d29a1272a2eaaedb38248a55db1caed3

@@ -13,6 +13,9 @@ use std::{
     ptr,
 };
 
+#[cfg(all(feature = "header-exports", feature = "experimental-images"))]
+mod camera;
+
 type Slot<'a> = Option<&'a mut MaybeUninit<u32>>;
 fn report(out: Slot<'_>, value: u32) {
     if let Some(slot) = out {

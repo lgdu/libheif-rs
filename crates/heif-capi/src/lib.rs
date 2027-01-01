@@ -67,6 +67,19 @@ const fn error(code: c_int, subcode: c_int, message: &'static CStr) -> Error {
 #[unsafe(no_mangle)]
 static heif_error_success: Error = error(0, 0, c"Success");
 
+// heif_plugin.h declares these objects writable. The Rust implementation
+// never reads caller-modifiable storage, including when reporting errors.
+#[cfg(feature = "header-exports")]
+#[unsafe(no_mangle)]
+static mut heif_error_ok: Error = error(0, 0, c"Success");
+#[cfg(feature = "header-exports")]
+#[unsafe(no_mangle)]
+static mut heif_error_unsupported_parameter: Error =
+    error(5, 2005, c"Unsupported encoder parameter");
+#[cfg(feature = "header-exports")]
+#[unsafe(no_mangle)]
+static mut heif_error_invalid_parameter_value: Error = error(5, 2006, c"Invalid parameter value");
+
 const NULL: Error = error(5, 2001, c"Null pointer argument");
 const UNSUPPORTED: Error = error(4, 0, c"Unsupported feature");
 const ALLOCATION: Error = error(6, 0, c"Memory allocation failed");

@@ -22,6 +22,9 @@ header-compression = []
 imported-writeback = []
 # The four upstream 1.23.7 experimental exports are not part of the stable ABI.
 experimental-images = []
+# Symbols reachable in upstream archives and default-visibility builds.
+# Keep them out of normal shared libraries, including experimental ones.
+header-exports = []
 plugin-discovery = ["plugin-loading"]
 # The distribution installs native codecs which also have built-in adapters.
 bundled-plugins = ["plugin-discovery"]

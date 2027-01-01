@@ -1,0 +1,81 @@
+link,codec,mode,unified,writer,result,ids_or_dimensions,layers,bytes,sha256
+public,heic,0,0,libheif,written,1 1 2 3,3,193536,e44d043b4303cc08e0151d8235c79b41e2c4151c5e832d4fe56a02a6178d95ff
+public,heic,0,0,rust,written,1 1 2 3,3,193536,e44d043b4303cc08e0151d8235c79b41e2c4151c5e832d4fe56a02a6178d95ff
+public,heic,0,1,libheif,written,4 1 2 3,3,193536,e44d043b4303cc08e0151d8235c79b41e2c4151c5e832d4fe56a02a6178d95ff
+public,heic,0,1,rust,written,4 1 2 3,3,193536,e44d043b4303cc08e0151d8235c79b41e2c4151c5e832d4fe56a02a6178d95ff
+public,heic,1,0,libheif,zero-before-save,1 0 0 0 0 192 128 2 3,,,
+public,heic,1,0,rust,written,1 1 8 33,3,193536,6d2284f1aff654cf30e206078dac37a824b08ab5240f1b256499edbed6f65ff0
+public,heic,1,1,libheif,zero-before-save,1 0 0 0 0 192 128 2 3,,,
+public,heic,1,1,rust,written,34 1 8 33,3,193536,6d2284f1aff654cf30e206078dac37a824b08ab5240f1b256499edbed6f65ff0
+public,heic,2,0,libheif,written,1 1 2 9,3,193536,6d2284f1aff654cf30e206078dac37a824b08ab5240f1b256499edbed6f65ff0
+public,heic,2,0,rust,written,1 1 2 9,3,193536,6d2284f1aff654cf30e206078dac37a824b08ab5240f1b256499edbed6f65ff0
+public,heic,2,1,libheif,written,34 1 2 9,3,193536,6d2284f1aff654cf30e206078dac37a824b08ab5240f1b256499edbed6f65ff0
+public,heic,2,1,rust,written,34 1 2 9,3,193536,6d2284f1aff654cf30e206078dac37a824b08ab5240f1b256499edbed6f65ff0
+public,heic,3,0,libheif,zero-before-save,0 0 0 0 0 96 64 1 1,,,
+public,heic,3,0,rust,written,1 2 9 34,3,193536,6d2284f1aff654cf30e206078dac37a824b08ab5240f1b256499edbed6f65ff0
+public,heic,3,1,libheif,zero-before-save,0 0 0 0 0 96 64 1 1,,,
+public,heic,3,1,rust,written,35 2 9 34,3,193536,6d2284f1aff654cf30e206078dac37a824b08ab5240f1b256499edbed6f65ff0
+public,heic,4,0,libheif,written,1 1 3 10,3,193536,6d2284f1aff654cf30e206078dac37a824b08ab5240f1b256499edbed6f65ff0
+public,heic,4,0,rust,written,1 1 3 10,3,193536,6d2284f1aff654cf30e206078dac37a824b08ab5240f1b256499edbed6f65ff0
+public,heic,4,1,libheif,written,35 1 3 10,3,193536,6d2284f1aff654cf30e206078dac37a824b08ab5240f1b256499edbed6f65ff0
+public,heic,4,1,rust,written,35 1 3 10,3,193536,6d2284f1aff654cf30e206078dac37a824b08ab5240f1b256499edbed6f65ff0
+public,avif,0,0,libheif,written,1 1 2 3,3,193536,e44d043b4303cc08e0151d8235c79b41e2c4151c5e832d4fe56a02a6178d95ff
+public,avif,0,0,rust,written,1 1 2 3,3,193536,e44d043b4303cc08e0151d8235c79b41e2c4151c5e832d4fe56a02a6178d95ff
+public,avif,0,1,libheif,written,4 1 2 3,3,193536,e44d043b4303cc08e0151d8235c79b41e2c4151c5e832d4fe56a02a6178d95ff
+public,avif,0,1,rust,written,4 1 2 3,3,193536,e44d043b4303cc08e0151d8235c79b41e2c4151c5e832d4fe56a02a6178d95ff
+public,avif,1,0,libheif,zero-before-save,1 0 0 0 0 192 128 2 3,,,
+public,avif,1,0,rust,written,1 1 8 33,3,193536,6d2284f1aff654cf30e206078dac37a824b08ab5240f1b256499edbed6f65ff0
+public,avif,1,1,libheif,zero-before-save,1 0 0 0 0 192 128 2 3,,,
+public,avif,1,1,rust,written,34 1 8 33,3,193536,6d2284f1aff654cf30e206078dac37a824b08ab5240f1b256499edbed6f65ff0
+public,avif,2,0,libheif,written,1 1 2 9,3,193536,6d2284f1aff654cf30e206078dac37a824b08ab5240f1b256499edbed6f65ff0
+public,avif,2,0,rust,written,1 1 2 9,3,193536,6d2284f1aff654cf30e206078dac37a824b08ab5240f1b256499edbed6f65ff0
+public,avif,2,1,libheif,written,34 1 2 9,3,193536,6d2284f1aff654cf30e206078dac37a824b08ab5240f1b256499edbed6f65ff0
+public,avif,2,1,rust,written,34 1 2 9,3,193536,6d2284f1aff654cf30e206078dac37a824b08ab5240f1b256499edbed6f65ff0
+public,avif,3,0,libheif,zero-before-save,0 0 0 0 0 96 64 1 1,,,
+public,avif,3,0,rust,written,1 2 9 34,3,193536,6d2284f1aff654cf30e206078dac37a824b08ab5240f1b256499edbed6f65ff0
+public,avif,3,1,libheif,zero-before-save,0 0 0 0 0 96 64 1 1,,,
+public,avif,3,1,rust,written,35 2 9 34,3,193536,6d2284f1aff654cf30e206078dac37a824b08ab5240f1b256499edbed6f65ff0
+public,avif,4,0,libheif,written,1 1 3 10,3,193536,6d2284f1aff654cf30e206078dac37a824b08ab5240f1b256499edbed6f65ff0
+public,avif,4,0,rust,written,1 1 3 10,3,193536,6d2284f1aff654cf30e206078dac37a824b08ab5240f1b256499edbed6f65ff0
+public,avif,4,1,libheif,written,35 1 3 10,3,193536,6d2284f1aff654cf30e206078dac37a824b08ab5240f1b256499edbed6f65ff0
+public,avif,4,1,rust,written,35 1 3 10,3,193536,6d2284f1aff654cf30e206078dac37a824b08ab5240f1b256499edbed6f65ff0
+static,heic,0,0,libheif,written,1 1 2 3,3,193536,e44d043b4303cc08e0151d8235c79b41e2c4151c5e832d4fe56a02a6178d95ff
+static,heic,0,0,rust,written,1 1 2 3,3,193536,e44d043b4303cc08e0151d8235c79b41e2c4151c5e832d4fe56a02a6178d95ff
+static,heic,0,1,libheif,written,4 1 2 3,3,193536,e44d043b4303cc08e0151d8235c79b41e2c4151c5e832d4fe56a02a6178d95ff
+static,heic,0,1,rust,written,4 1 2 3,3,193536,e44d043b4303cc08e0151d8235c79b41e2c4151c5e832d4fe56a02a6178d95ff
+static,heic,1,0,libheif,zero-before-save,1 0 0 0 0 192 128 2 3,,,
+static,heic,1,0,rust,written,1 1 8 33,3,193536,6d2284f1aff654cf30e206078dac37a824b08ab5240f1b256499edbed6f65ff0
+static,heic,1,1,libheif,zero-before-save,1 0 0 0 0 192 128 2 3,,,
+static,heic,1,1,rust,written,34 1 8 33,3,193536,6d2284f1aff654cf30e206078dac37a824b08ab5240f1b256499edbed6f65ff0
+static,heic,2,0,libheif,written,1 1 2 9,3,193536,6d2284f1aff654cf30e206078dac37a824b08ab5240f1b256499edbed6f65ff0
+static,heic,2,0,rust,written,1 1 2 9,3,193536,6d2284f1aff654cf30e206078dac37a824b08ab5240f1b256499edbed6f65ff0
+static,heic,2,1,libheif,written,34 1 2 9,3,193536,6d2284f1aff654cf30e206078dac37a824b08ab5240f1b256499edbed6f65ff0
+static,heic,2,1,rust,written,34 1 2 9,3,193536,6d2284f1aff654cf30e206078dac37a824b08ab5240f1b256499edbed6f65ff0
+static,heic,3,0,libheif,zero-before-save,0 0 0 0 0 96 64 1 1,,,
+static,heic,3,0,rust,written,1 2 9 34,3,193536,6d2284f1aff654cf30e206078dac37a824b08ab5240f1b256499edbed6f65ff0
+static,heic,3,1,libheif,zero-before-save,0 0 0 0 0 96 64 1 1,,,
+static,heic,3,1,rust,written,35 2 9 34,3,193536,6d2284f1aff654cf30e206078dac37a824b08ab5240f1b256499edbed6f65ff0
+static,heic,4,0,libheif,written,1 1 3 10,3,193536,6d2284f1aff654cf30e206078dac37a824b08ab5240f1b256499edbed6f65ff0
+static,heic,4,0,rust,written,1 1 3 10,3,193536,6d2284f1aff654cf30e206078dac37a824b08ab5240f1b256499edbed6f65ff0
+static,heic,4,1,libheif,written,35 1 3 10,3,193536,6d2284f1aff654cf30e206078dac37a824b08ab5240f1b256499edbed6f65ff0
+static,heic,4,1,rust,written,35 1 3 10,3,193536,6d2284f1aff654cf30e206078dac37a824b08ab5240f1b256499edbed6f65ff0
+static,avif,0,0,libheif,written,1 1 2 3,3,193536,e44d043b4303cc08e0151d8235c79b41e2c4151c5e832d4fe56a02a6178d95ff
+static,avif,0,0,rust,written,1 1 2 3,3,193536,e44d043b4303cc08e0151d8235c79b41e2c4151c5e832d4fe56a02a6178d95ff
+static,avif,0,1,libheif,written,4 1 2 3,3,193536,e44d043b4303cc08e0151d8235c79b41e2c4151c5e832d4fe56a02a6178d95ff
+static,avif,0,1,rust,written,4 1 2 3,3,193536,e44d043b4303cc08e0151d8235c79b41e2c4151c5e832d4fe56a02a6178d95ff
+static,avif,1,0,libheif,zero-before-save,1 0 0 0 0 192 128 2 3,,,
+static,avif,1,0,rust,written,1 1 8 33,3,193536,6d2284f1aff654cf30e206078dac37a824b08ab5240f1b256499edbed6f65ff0
+static,avif,1,1,libheif,zero-before-save,1 0 0 0 0 192 128 2 3,,,
+static,avif,1,1,rust,written,34 1 8 33,3,193536,6d2284f1aff654cf30e206078dac37a824b08ab5240f1b256499edbed6f65ff0
+static,avif,2,0,libheif,written,1 1 2 9,3,193536,6d2284f1aff654cf30e206078dac37a824b08ab5240f1b256499edbed6f65ff0
+static,avif,2,0,rust,written,1 1 2 9,3,193536,6d2284f1aff654cf30e206078dac37a824b08ab5240f1b256499edbed6f65ff0
+static,avif,2,1,libheif,written,34 1 2 9,3,193536,6d2284f1aff654cf30e206078dac37a824b08ab5240f1b256499edbed6f65ff0
+static,avif,2,1,rust,written,34 1 2 9,3,193536,6d2284f1aff654cf30e206078dac37a824b08ab5240f1b256499edbed6f65ff0
+static,avif,3,0,libheif,zero-before-save,0 0 0 0 0 96 64 1 1,,,
+static,avif,3,0,rust,written,1 2 9 34,3,193536,6d2284f1aff654cf30e206078dac37a824b08ab5240f1b256499edbed6f65ff0
+static,avif,3,1,libheif,zero-before-save,0 0 0 0 0 96 64 1 1,,,
+static,avif,3,1,rust,written,35 2 9 34,3,193536,6d2284f1aff654cf30e206078dac37a824b08ab5240f1b256499edbed6f65ff0
+static,avif,4,0,libheif,written,1 1 3 10,3,193536,6d2284f1aff654cf30e206078dac37a824b08ab5240f1b256499edbed6f65ff0
+static,avif,4,0,rust,written,1 1 3 10,3,193536,6d2284f1aff654cf30e206078dac37a824b08ab5240f1b256499edbed6f65ff0
+static,avif,4,1,libheif,written,35 1 3 10,3,193536,6d2284f1aff654cf30e206078dac37a824b08ab5240f1b256499edbed6f65ff0
+static,avif,4,1,rust,written,35 1 3 10,3,193536,6d2284f1aff654cf30e206078dac37a824b08ab5240f1b256499edbed6f65ff0
