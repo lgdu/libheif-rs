@@ -230,3 +230,40 @@ fn short_final_tile_reaches_each_resolution_boundary() {
         }
     }
 }
+
+#[test]
+fn even_dimensions_cannot_hide_a_nonzero_chroma_phase() {
+    for (f, origin, phased) in [
+        (I420, (13, 8), true),
+        (I420p10, (12, 9), true),
+        (I422p12, (13, 9), true),
+        (I422p12, (12, 9), false),
+        (I444, (13, 9), false),
+    ] {
+        let mut p = pixels(f, origin, (3, 3));
+        p.width = 200;
+        p.height = 166;
+        p.bytes.truncate(p.required_bytes().unwrap());
+        let file = p.encode_ht(settings()).unwrap();
+        let dense = decode_planar(&file);
+        let limits = DecodeLimits::default();
+        let native = decode_native_with_backend(&file, DecoderBackend::OpenJpeg, limits);
+        if phased {
+            assert!(matches!(
+                dense,
+                Err(Error::Container(heif_core::ItemError::Unsupported(_)))
+            ));
+            assert!(matches!(
+                native,
+                Err(Error::Container(heif_core::ItemError::Unsupported(_)))
+            ));
+        } else {
+            assert_eq!(dense.unwrap().bytes, p.bytes);
+            assert_eq!(native.unwrap().planes.concat(), p.bytes);
+        }
+        let actual = decode_resolution(&file, 0, limits).unwrap();
+        assert_eq!(actual.grid, p.grid);
+        assert_eq!(actual.component(1).unwrap(), p.component(1).unwrap());
+        assert_eq!(actual.bytes, p.bytes);
+    }
+}

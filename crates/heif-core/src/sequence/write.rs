@@ -205,9 +205,18 @@ impl SequenceEditList {
     }
 
     fn write(&self, out: &mut Writer, origin: u64, repeat: bool) -> Result<()> {
+        Self::write_entries(out, &self.entries, origin, repeat)
+    }
+
+    fn write_entries(
+        out: &mut Writer,
+        entries: &[SequenceEdit],
+        origin: u64,
+        repeat: bool,
+    ) -> Result<()> {
         let edts = out.start(b"edts");
         let elst = out.start(b"elst");
-        let wide = self.entries.iter().any(|e| {
+        let wide = entries.iter().any(|e| {
             e.duration >= u64::from(u32::MAX)
                 || e.media_time
                     .is_some_and(|s| s.saturating_add(origin) > i32::MAX as u64)
@@ -216,10 +225,10 @@ impl SequenceEditList {
             out,
             &[
                 (u32::from(wide) << 24) | u32::from(repeat),
-                self.entries.len() as u32,
+                entries.len() as u32,
             ],
         );
-        for e in &self.entries {
+        for e in entries {
             let start = match e.media_time {
                 None => u64::MAX,
                 Some(s) => s

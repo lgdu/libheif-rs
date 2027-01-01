@@ -164,6 +164,8 @@ pub fn available_decoders() -> impl Iterator<Item = DecoderInfo> {
 /// Read a single Part 1 or HT packet without a JP2 file wrapper.
 /// Explicit FFmpeg on reversible HT also checks the pixels with OpenJPEG.
 /// A disagreement returns an error. Auto decodes once with OpenJPEG.
+/// Planar buffers imply a zero local chroma phase. Use [decode_resolution]
+/// for HEIF items with components that start between sampling boundaries.
 pub fn decode_packet(
     header: &[u8],
     packet: &[u8],
@@ -262,7 +264,23 @@ fn decode_bytes(
     len: usize,
     backend: DecoderBackend,
 ) -> Result<Vec<u8>> {
+    // A dense image has no way to signal a phase. Even dimensions can
+    // produce the expected byte count while chroma sample zero actually
+    // belongs to the second luma column or row.
     let layout = layout.with_grid(ReferenceGrid::parse(packet)?);
+    if layout.planes > 1 && (layout.ox % layout.dx != 0 || layout.oy % layout.dy != 0) {
+        return Err(ItemError::Unsupported("use decode_resolution for phased chroma").into());
+    }
+    decode_grid_bytes(info, packet, layout, len, backend)
+}
+
+fn decode_grid_bytes(
+    info: Codestream,
+    packet: &[u8],
+    layout: Layout,
+    len: usize,
+    backend: DecoderBackend,
+) -> Result<Vec<u8>> {
     if layout.byte_len()? != len {
         return Err(ItemError::Unsupported("use decode_resolution for phased chroma").into());
     }
@@ -297,6 +315,8 @@ fn decode_bytes(
     }
 }
 
+/// Decode dense planes. Use [decode_resolution] with discard zero when
+/// a nonzero chroma phase must be represented, including even-sized items.
 pub fn decode_planar_with_backend(file: &[u8], backend: DecoderBackend) -> Result<PlanarImage> {
     decode_planar_with_limits(file, backend, DecodeLimits::default())
 }

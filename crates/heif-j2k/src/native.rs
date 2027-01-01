@@ -195,6 +195,7 @@ pub fn decode_indexed_with_policy(
 /// Decode unsigned 8/10/12/16-bit monochrome, indexed RGB, straight RGBA
 /// or YCbCr to separate dense little-endian component buffers. Use
 /// [decode_indexed_with_backend] when opacity may be premultiplied.
+/// Nonzero chroma phases require [crate::decode_resolution].
 pub fn decode_native_with_backend(
     file: &[u8],
     backend: DecoderBackend,

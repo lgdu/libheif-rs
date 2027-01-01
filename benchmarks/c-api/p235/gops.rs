@@ -68,6 +68,9 @@ fn packets(t: &HeicTrack<'_>, path: &str) -> Result<Vec<u8>> {
 mod open_gop;
 
 fn main() -> Result<()> {
+    if std::env::args().nth(1).as_deref() == Some("--player") {
+        return open_gop::player();
+    }
     if std::env::args().nth(1).as_deref() == Some("--open") {
         return open_gop::run();
     }

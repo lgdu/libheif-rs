@@ -159,7 +159,7 @@ pub fn decode_resolution_layers(
     l.layers = layers.into();
     let rect = l.rect(0)?;
     let len = l.byte_len()?;
-    let bytes = decode_bytes(info, &item.data, l, len, backend)?;
+    let bytes = decode_grid_bytes(info, &item.data, l, len, backend)?;
     let step = 1u32 << discard;
     let tile = (grid.tile.0.div_ceil(step), grid.tile.1.div_ceil(step));
     Ok(GridComponents {

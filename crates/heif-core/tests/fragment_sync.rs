@@ -142,6 +142,12 @@ fn leading_nals_and_decode_only_samples_do_not_create_spurious_cuts() {
     let track = HeicTrack::parse(&data).unwrap();
     assert_eq!(track.composition_time(6), None);
     assert_eq!(track.samples()[7].dts, 65);
+    let mut out = Vec::new();
+    let movie = SequenceMovie::parse(&data).unwrap();
+    let err = movie.write_player_fragmented(1, &mut out).unwrap_err();
+    assert_eq!(err.kind(), std::io::ErrorKind::InvalidData);
+    assert!(out.is_empty());
+    assert_eq!(movie.to_sync_fragmented(1).unwrap(), data);
 }
 
 #[test]
@@ -447,5 +453,100 @@ fn vfr_cut_preserves_last_display_duration_across_hidden_packets_and_switches() 
             window.discard_group().unwrap();
         }
         assert!(input.is_empty());
+    }
+}
+
+#[test]
+fn unsigned_player_export_preserves_reordered_edits_and_physical_payload() {
+    use heif_core::{SequenceEdit, SequenceEditList};
+    for edited in [false, true] {
+        let mut w = SequenceWriter::with_optional_color(
+            48,
+            36,
+            1000,
+            SequencePlays::Finite(if edited { 2 } else { 1 }),
+            None,
+        )
+        .unwrap();
+        w.set_ctts_version(CttsVersion::V1);
+        if edited {
+            let edits = [
+                SequenceEdit {
+                    duration: 2,
+                    media_time: None,
+                    rate: 65536,
+                },
+                SequenceEdit::reverse(4, 60, 65536).unwrap(),
+                SequenceEdit {
+                    duration: 12,
+                    media_time: Some(10),
+                    rate: 32768,
+                },
+            ];
+            w.set_edits(SequenceEditList::new(500, &edits, Some(8)).unwrap());
+        }
+        for (rank, kind) in [(0, 20), (3, 19), (1, 20), (2, 1), (4, 19), (5, 21), (6, 20)] {
+            w.push_sample_at(&nal(kind), 10, kind >= 19, rank).unwrap();
+        }
+        let file = w
+            .finish(SequenceConfig::Heic(&hevc_config()), None)
+            .unwrap();
+        let movie = SequenceMovie::parse(&file).unwrap();
+        let raw = movie.to_fragmented(10).unwrap();
+        let from_flat = movie.to_player_fragmented(10).unwrap();
+        let mut from_fragments = Vec::new();
+        SequenceMovie::parse(&raw)
+            .unwrap()
+            .write_player_fragmented(10, &mut from_fragments)
+            .unwrap();
+        assert_eq!(from_flat, from_fragments);
+        assert_eq!(
+            SequenceMovie::parse(&from_fragments)
+                .unwrap()
+                .to_player_fragmented(10)
+                .unwrap(),
+            from_flat
+        );
+        let starts = chunks(&from_flat, 1);
+        assert_eq!(starts, chunks(&movie.to_sync_fragmented(10).unwrap(), 1));
+        // Ten movie ticks are twenty media ticks with the 500 Hz edits.
+        assert_eq!(
+            starts,
+            if edited {
+                vec![0, 4, 6]
+            } else {
+                vec![0, 4, 5, 6]
+            }
+        );
+        assert!(raw.windows(5).any(|s| s == b"trun\x01"));
+        assert!(!from_flat.windows(5).any(|s| s == b"trun\x01"));
+        assert!(from_flat.windows(5).any(|s| s == b"trun\x00"));
+        let before = HeicTrack::parse(&file).unwrap();
+        let after = HeicTrack::parse(&from_flat).unwrap();
+        assert_eq!(before.frame_count(), after.frame_count());
+        assert_eq!(
+            before.presentation_duration(),
+            after.presentation_duration()
+        );
+        assert_eq!(
+            before.presentation_timescale(),
+            after.presentation_timescale()
+        );
+        assert_eq!(before.plays, after.plays);
+        for (a, b) in before.samples().iter().zip(after.samples()) {
+            assert_eq!(
+                (a.dts, a.pts, a.duration, a.bytes),
+                (b.dts, b.pts, b.duration, b.bytes)
+            );
+        }
+        for i in 0..before.frame_count() {
+            assert_eq!(before.frame_is_reverse(i), after.frame_is_reverse(i));
+            for pass in 0..2 {
+                assert_eq!(
+                    before.pass_frame_timing(pass, i),
+                    after.pass_frame_timing(pass, i)
+                );
+            }
+        }
     }
 }

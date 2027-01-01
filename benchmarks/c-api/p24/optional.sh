@@ -76,3 +76,5 @@ c++ -std=c++17 -O2 -I"$AVC_WORK/oracle" -I"$ref/libheif/api" -I"$ref/include" \
 cc -Wall -Wextra -Werror -std=c11 "$s233/openjpeg.c" $(pkg-config --libs --cflags libopenjp2) -o "$run/openjpeg"
 c++ -std=c++17 -Wall -Wextra -Werror -O2 "$s233/levels.cc" $(pkg-config --cflags --libs openjph) -o "$run/levels"
 python3 "$src/reversible.py"
+rustc --edition=2024 "${args[@]}" "$src/../p25/phase.rs" -o "$run/phase"
+P25_REPORT="$out" PYTHONPATH="$src:$PYTHONPATH" python3 "$src/../p25/phase.py"

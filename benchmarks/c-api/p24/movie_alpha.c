@@ -5,6 +5,12 @@
 
 static const heif_channel channels[] = {heif_channel_Y, heif_channel_Cb, heif_channel_Cr, heif_channel_Alpha};
 
+static uint32_t scale = 1000, first = 40, step = 1;
+
+static uint32_t duration(int n, int control) {
+    return control ? scale : first + n * step;
+}
+
 static int size_for(int i) {
     return i == 0 || i == 3 ? 64 : 32;
 }
@@ -22,7 +28,7 @@ static heif_image *frame(int n, int control) {
             for (int x = 0; x < side; ++x)
                 p[y * stride + x] = (uint8_t)(x * (3+i) + y * (7-i) + i * 19 + n * (53+i));
     }
-    heif_image_set_duration(im, control ? 1000 : 40+n);
+    heif_image_set_duration(im, duration(n, control));
     return im;
 }
 
@@ -53,7 +59,7 @@ static void encode(heif_context *c, const char *path, int avif, int quality, int
     heif_track_options *to = heif_track_options_alloc();
     // 1.23.7 passes duration/timescale as the codec frame rate. Feed its
     // encoder 1000/40 in a separate control, never the actual time check.
-    heif_track_options_set_timescale(to, control ? 40 : 1000);
+    heif_track_options_set_timescale(to, control ? first : scale);
     heif_sequence_encoding_options *so = heif_sequence_encoding_options_alloc();
     so->save_alpha_channel = 1;
     so->gop_structure = heif_sequence_gop_structure_intra_only;
@@ -75,11 +81,11 @@ static void decode(heif_context *c, const char *path, int control) {
     OK(heif_context_read_from_file(c, path, NULL));
     assert(heif_context_number_of_sequence_tracks(c) == 2);
     heif_track *t = heif_context_get_track(c, 0);
-    assert(t && heif_track_get_timescale(t) == (control ? 40u : 1000u) && heif_track_has_alpha_channel(t));
+    assert(t && heif_track_get_timescale(t) == (control ? first : scale) && heif_track_has_alpha_channel(t));
     heif_image *im = NULL;
     for (int n = 0; n < 3; ++n) {
         OK(heif_track_decode_next_image(t, &im, heif_colorspace_undefined, heif_chroma_undefined, NULL));
-        assert(heif_image_get_duration(im) == (control ? 1000u : (uint32_t)(40+n)));
+        assert(heif_image_get_duration(im) == duration(n, control));
         for (int i = 0; i < 4; ++i) {
             int side = size_for(i);
             assert(heif_image_get_bits_per_pixel_range(im, channels[i]) == 8);
@@ -99,6 +105,13 @@ static void decode(heif_context *c, const char *path, int control) {
 }
 
 int main(int argc, char **argv) {
+    if (argc == 7 || argc == 11) {
+        argc -= 3;
+        scale = (uint32_t)atoi(argv[argc]);
+        first = (uint32_t)atoi(argv[argc+1]);
+        step = (uint32_t)atoi(argv[argc+2]);
+        assert(scale && first);
+    }
     assert(argc == 4 || argc == 8);
     int control = atoi(argv[3]);
     init(argv[1]);

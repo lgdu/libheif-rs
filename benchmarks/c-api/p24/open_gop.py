@@ -124,10 +124,14 @@ def compare(paths):
         yield row
 
 
-if __name__ == "__main__":
+def columns():
     fields = "ctts cra clock split sequential seeks resumed media_start alpha_start table_exact"
     for side in ("upstream", "rust"):
         fields += "".join(f" {side}_{key}" for key in "bound status frames color alpha duration tail".split())
     for side in ("ffmpeg", "ffmpeg_alpha", "gst"):
         fields += "".join(f" {side}_{key}" for key in "frames pts_pixels duration first last initial_ms min_ms max_ms".split())
-    save("open", fields, compare(run("./gops", "--open")))
+    return fields
+
+
+if __name__ == "__main__":
+    save("open", columns(), compare(run("./gops", "--open")))

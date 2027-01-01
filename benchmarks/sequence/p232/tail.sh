@@ -24,3 +24,5 @@ c++ -std=c++17 -Wall -Wextra -Werror -O2 "$src/direct.cc" \
     $(pkg-config --cflags --libs libde265) -o "$run/direct"
 /usr/bin/python3 "$src/tail_seek.py" --run "$run" --source "$run/$name" \
     --upstream "$de/lib/libde265.so.0" --rust "$rs/lib/libde265.so.0" --output "$out/tail.csv"
+/usr/bin/python3 "$src/negotiation.py" --run "$run" --source "$run/$name" \
+    --upstream "$de/lib/libde265.so.0" --rust "$rs/lib/libde265.so.0" --output "$out/negotiation.csv"

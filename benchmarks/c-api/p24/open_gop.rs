@@ -127,3 +127,47 @@ pub(super) fn run() -> Result<()> {
     }
     Ok(())
 }
+
+// P25. Keep the P24 files, including their original signed truns, as controls.
+pub(super) fn player() -> Result<()> {
+    for v in [0, 1] {
+        for flip in [0, 1] {
+            for clock in [0, 1] {
+                let mut previous = None;
+                for cut in ["flat", "duration", "sync", "joint"] {
+                    let file = fs::read(format!("open-{v}-{flip}-{clock}-{cut}.mp4"))?;
+                    let input = SequenceMovie::parse(&file)?;
+                    let bytes = input.to_player_fragmented(125)?;
+                    let mut stream = Vec::new();
+                    input.write_player_fragmented(125, &mut stream)?;
+                    assert!(stream == bytes);
+                    let output = SequenceMovie::parse(&bytes)?;
+                    assert!(output.to_player_fragmented(125)? == bytes);
+                    for lane in [1, 2] {
+                        let a = input.samples(lane)?;
+                        let b = output.samples(lane)?;
+                        assert_eq!((a.len(), b.len()), (14, 14));
+                        for (x, y) in a.iter().zip(b) {
+                            assert_eq!((x.dts, x.pts, x.duration), (y.dts, y.pts, y.duration));
+                            assert_eq!(
+                                (x.decode_duration, x.is_sync),
+                                (y.decode_duration, y.is_sync)
+                            );
+                            assert_eq!(x.description_index, y.description_index);
+                            assert!(x.bytes == y.bytes);
+                        }
+                    }
+                    replay(&bytes, flip == 1, clock == 1)?;
+                    let name = format!("open-0-{flip}-{clock}-v{v}_{cut}.mp4");
+                    fs::write(&name, &bytes)?;
+                    if let Some(prev) = previous {
+                        assert!(prev == bytes);
+                    }
+                    previous = Some(bytes);
+                    println!("{name}");
+                }
+            }
+        }
+    }
+    Ok(())
+}

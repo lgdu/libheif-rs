@@ -25,4 +25,6 @@ else
         "$p25/association.c" -Wl,--export-dynamic -L"$prefix/lib" -Wl,-rpath-link,"$prefix/lib:$LD_LIBRARY_PATH" \
         -lheif -ldl -pthread $(pkg-config --cflags libde265 dav1d) -o "$run/association"
     python3 "$p25/association.py"
+    python3 "$p25/player.py"
+    python3 "$p25/timebase.py"
 fi

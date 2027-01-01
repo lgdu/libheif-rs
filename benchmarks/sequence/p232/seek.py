@@ -14,7 +14,7 @@ def event(label, data=None):
     print("trace:" + json.dumps([label, data]), file=sys.stderr, flush=True)
 
 
-def seek(path, ms, *, trace=False):
+def seek(path, ms, *, trace=False, observer=None):
     # Start with a fresh pipeline, so a prior seek or stale decoder can't
     # supply the parameter sets required by this timestamp.
     player = Gst.ElementFactory.make("playbin")
@@ -25,6 +25,8 @@ def seek(path, ms, *, trace=False):
     player.set_property("flags", 1)
     player.set_property("video-sink", sink)
     player.set_property("uri", path.resolve().as_uri())
+    if observer is not None:
+        player.connect("deep-element-added", observer.added)
     if trace:
         def added(_player, _bin, element):
             factory = element.get_factory()
@@ -39,6 +41,8 @@ def seek(path, ms, *, trace=False):
             return "no-preroll"
         if trace:
             event("seek")
+        if observer is not None:
+            observer.start()
         if not player.seek_simple(
             Gst.Format.TIME, Gst.SeekFlags.FLUSH | Gst.SeekFlags.ACCURATE, ms * Gst.MSECOND
         ):
@@ -58,6 +62,8 @@ def seek(path, ms, *, trace=False):
             event("sample", result)
         return result
     finally:
+        if observer is not None:
+            observer.end()
         if trace:
             event("drain")
         player.set_state(Gst.State.PLAYING)

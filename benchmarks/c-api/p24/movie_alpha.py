@@ -25,8 +25,8 @@ def digest(data):
     return sha256(data).hexdigest()
 
 
-def vui(path):
-    trace = subprocess.run(["ffmpeg", "-hide_banner", "-nostdin", "-i", path, "-map", "0:v:0", "-c", "copy",
+def vui(path, lane=0):
+    trace = subprocess.run(["ffmpeg", "-hide_banner", "-nostdin", "-i", path, "-map", f"0:v:{lane}", "-c", "copy",
                             "-bsf:v", "trace_headers", "-f", "null", "-"], stderr=subprocess.PIPE,
                            text=True, check=True, timeout=30).stderr
     def value(field):
@@ -78,5 +78,6 @@ def generate():
     yield from compare("avif", "shared-range", 50, -1, 5)
 
 
-save("movie-alpha", "codec case quality override mode frame plane samples original_lossless rust_lossless "
-     "same original_sha256 rust_sha256 rate_control_match original_vui rust_vui control_vui", generate())
+if __name__ == "__main__":
+    save("movie-alpha", "codec case quality override mode frame plane samples original_lossless rust_lossless "
+         "same original_sha256 rust_sha256 rate_control_match original_vui rust_vui control_vui", generate())

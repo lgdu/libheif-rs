@@ -9,6 +9,7 @@ use crate::sequence::{
 };
 use std::{borrow::Cow, io, iter::Peekable};
 
+mod player;
 mod sync;
 
 // Bound the current moof even when a very long target duration was requested.
@@ -21,6 +22,7 @@ const MAX_FRAGMENTS: usize = 65_536;
 enum Cuts {
     Time,
     Visual,
+    Player,
     Joint,
 }
 
@@ -71,6 +73,18 @@ impl SequenceMovie<'_> {
         self.collect_fragments(duration, Cuts::Visual)
     }
 
+    /// Like [Self::to_sync_fragmented], using unsigned visual composition
+    /// offsets for players that apply a second shift to signed trun offsets.
+    /// Each visual track gets its own minimum shift and compensating edit.
+    /// Keeps DTS, packets, empty edits, rates, repetition and sync boundaries.
+    ///
+    /// Requires representable u32 offsets. HEVC decode-only markers cannot
+    /// be carried by unsigned offsets. Use [Self::to_sync_fragmented] to
+    /// retain those markers or the original signed timing fields.
+    pub fn to_player_fragmented(&self, duration: u64) -> Result<Vec<u8>> {
+        self.collect_fragments(duration, Cuts::Player)
+    }
+
     /// Like [Self::to_sync_fragmented], but each cut must also coincide
     /// with a sync packet on every active audio track. Permit PCM or an
     /// explicit zero roll/prol distance, and veto all nonzero recovery
@@ -108,6 +122,11 @@ impl SequenceMovie<'_> {
     /// As with [Self::write_fragmented], discard partial output on error.
     pub fn write_sync_fragmented(&self, duration: u64, out: impl io::Write) -> io::Result<()> {
         self.write_fragments(duration, Cuts::Visual, out)
+    }
+
+    /// Stream [Self::to_player_fragmented]. Discard partial output on error.
+    pub fn write_player_fragmented(&self, duration: u64, out: impl io::Write) -> io::Result<()> {
+        self.write_fragments(duration, Cuts::Player, out)
     }
 
     /// Stream [Self::to_joint_sync_fragmented]. Discard partial output on error.
@@ -245,6 +264,7 @@ struct Track<'a> {
     units: u128,
     samples: Peekable<SequenceSamples<'a>>,
     headers: Headers<'a>,
+    timing: player::Timing,
     recovery: Vec<Group<'a>>,
     aux: FragmentAux<'a>,
 }
@@ -255,6 +275,7 @@ impl<'a> Track<'a> {
         t: &SequenceTrack<'a>,
         duration: u64,
         samples: SequenceSamples<'a>,
+        player: bool,
     ) -> Result<Self> {
         if t.descriptions()
             .iter()
@@ -279,11 +300,17 @@ impl<'a> Track<'a> {
             });
         }
         let aux = FragmentAux::new(movie, t, samples.len())?;
+        let timing = if player {
+            player::Timing::plan(t, &samples)?
+        } else {
+            player::Timing::default()
+        };
         Ok(Self {
             id: t.id,
             timescale: t.timescale,
             units: u128::from(duration) * u128::from(t.timescale),
-            headers: headers(t)?,
+            headers: timing.apply(headers(t)?),
+            timing,
             samples: samples.peekable(),
             recovery,
             aux,
@@ -341,12 +368,13 @@ impl<'a> Fragments<'a> {
             .iter()
             .map(|t| movie.sample_iter(t.id))
             .collect::<Result<Vec<_>>>()?;
+        let player = sync == Cuts::Player;
         let sync = (sync != Cuts::Time)
             .then(|| sync::plan(movie, &samples, duration, sync == Cuts::Joint))
             .transpose()?;
         let mut tracks = Vec::new();
         for (t, iter) in movie.tracks().iter().zip(samples) {
-            tracks.push(Track::new(movie, t, duration, iter)?);
+            tracks.push(Track::new(movie, t, duration, iter, player)?);
         }
         let cover = init(movie, &mut header, &tracks)?;
         Ok(Self {
@@ -736,6 +764,8 @@ fn init_children(
         w.leaf(b"stco", &[0; 8]);
         return Ok(());
     };
+    let adjust = target == b"mdia" && tracks[index].timing.shift != 0;
+    let add_edit = adjust && optional(bytes, b"edts")?.is_none();
     for entry in Boxes::new(bytes) {
         let b = entry?;
         if &b.kind == target {
@@ -780,6 +810,11 @@ fn init_children(
                     };
                     w.0[at..at + width].copy_from_slice(&duration.to_be_bytes()[8 - width..]);
                 }
+                b"edts" if adjust => {
+                    tracks[index]
+                        .timing
+                        .edits(w, movie, index, Some(b.payload))?;
+                }
                 b"mvhd" | b"tkhd" | b"edts" | b"mdhd" | b"hdlr" | b"tref" | b"vmhd" | b"smhd"
                 | b"nmhd" | b"dinf" | b"udta" | b"iods" | b"tapt" => {
                     w.leaf(&b.kind, b.payload);
@@ -796,6 +831,9 @@ fn init_children(
                 }
                 b"free" => {}
                 _ => return Err(Error::Unsupported("fragment movie extension")),
+            }
+            if add_edit && &b.kind == b"tkhd" {
+                tracks[index].timing.edits(w, movie, index, None)?;
             }
         }
     }
