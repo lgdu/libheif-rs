@@ -184,6 +184,7 @@ def verify(work, native, sharp):
 
 def compare(root, exe, env, rust, work, native, sharp):
     from p24.precision import verify as verify_precision
+    from p25.precision import verify as verify_exact
 
     for title in ("P23 rounding order", "P24 RGB expansion"):
         subprocess.run(
@@ -209,3 +210,4 @@ def compare(root, exe, env, rust, work, native, sharp):
     )
     verify(work, native, sharp)
     verify_precision(work, native, sharp)
+    verify_exact(work, native, sharp)

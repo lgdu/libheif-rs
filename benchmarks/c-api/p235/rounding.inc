@@ -72,6 +72,16 @@ TEST_CASE("P23 rounding order") {
                     return *result;
                 };
                 auto s = convert(src, full, image, "-444");
+                if (transition && bits == 8) {
+                    // P25: stop at each boundary of the existing pipeline.
+                    auto up = full;
+                    up.nclx.set_matrix_coefficients(7);
+                    ColorState rgb(heif_colorspace_RGB, heif_chroma_444, false, 8);
+                    nclx_default_if_undefined(rgb);
+                    auto yuv = convert(src, up, image, "-up");
+                    auto color = convert(up, rgb, yuv, "-rgb");
+                    convert(rgb, full, color, "-back");
+                }
                 if (!transition) {
                     convert(src, half, image, "-direct");
                     convert(full, half, s, "-staged");

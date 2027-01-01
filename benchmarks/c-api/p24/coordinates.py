@@ -12,7 +12,7 @@ from panels import save
 from sensor import raw, verify
 
 
-def move(data, order, turn, axis, left, top):
+def move(data, order, turn, axis, left, top, annotations=()):
     doc = Directory("unci")
     doc.ftyp = atom(b"ftyp", part(data, b"ftyp"))
     props = properties(data)[1]
@@ -31,6 +31,9 @@ def move(data, order, turn, axis, left, top):
             indices = np.rot90(indices, turn)
     doc.add(1, b"unci", part(data, b"mdat"), operators,
             essential=[i for i, (j, _, _) in enumerate(props) if j & 128])
+    for i, payload in enumerate(annotations, 2):
+        doc.add(i, b"rgan", payload)
+        doc.link(b"cdsc", i, 1)
     return doc.encode(), indices
 
 

@@ -29,3 +29,10 @@ cc -std=c11 -O2 -Wall -Wextra -Werror -Wno-unused-function -I"$prefix/include" \
     "$p24/storage.c" -L"$P235_UNC" -Wl,-rpath-link,"$LD_LIBRARY_PATH" -lheif -ldl -o "$run/storage"
 python3 "$p24/storage.py"
 python3 "$p24/coordinates.py"
+p25="$src/../p25"
+export P25_REPORT="$work/p25"
+mkdir -p "$P25_REPORT"
+cc -std=c11 -O2 -Wall -Wextra -Werror -Wno-unused-function -I"$prefix/include" \
+    "$p25/centers.c" -L"$P235_UNC" -Wl,-rpath-link,"$LD_LIBRARY_PATH:$prefix/lib" -lheif -ldl -o "$run/centers"
+rustc --edition=2024 "${args[@]}" "$p25/centers.rs" -o "$run/centers-rs"
+python3 "$p25/centers.py"

@@ -59,7 +59,7 @@ jobs:
           fi
           python3 benchmarks/c-api/p181_color.py --source libheif-1.23.7 --build oracle --work results "${args[@]}"
           python3 benchmarks/c-api/p201_color.py --source libheif-1.23.7 --build oracle --work results/p20 "${edges[@]}"
-          cargo test --locked -p heif-pixels --test sequence --test sharp --lib
+          cargo test --locked -p heif-pixels --test sequence --test sharp --test color_exact --lib
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: color-${{ matrix.runner }}-${{ matrix.sharp }}-${{ matrix.rounding }}
@@ -69,6 +69,7 @@ jobs:
             results/p20/edges*.csv
             results/p20/p235-rounding.csv
             results/p20/p24-precision.csv
+            results/p20/p25-precision.csv
             results/p20/differences.log
           if-no-files-found: error
           retention-days: 10

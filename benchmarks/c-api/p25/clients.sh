@@ -9,6 +9,8 @@ mkdir -p "$P25_REPORT"
 if [[ ${1:-} == compression ]]; then
     python3 "$p25/bounds.py"
 else
+    # The preceding writeback tests switched to their extension build.
+    ln -sfn "$rust" "$run/rust/libheif.so.1"
     for tool in edit epochs; do
         cc -std=c11 -O2 -fPIC -Wall -Wextra -Werror -Wno-unused-function -Wno-deprecated-declarations \
             -I"$prefix/include" "$p25/$tool.c" -L"$prefix/lib" \
@@ -19,4 +21,8 @@ else
         cp "$run/edit" "$P24_CORPUS_WRITER/edit"
         cp "$run"/420{,b}.{heic,avif}.{config,packet} "$work/p25-interop/"
     fi
+    cc -std=c11 -fPIC -Wall -Wextra -Werror -O2 -Wno-unused-function -I"$prefix/include" \
+        "$p25/association.c" -Wl,--export-dynamic -L"$prefix/lib" -Wl,-rpath-link,"$prefix/lib:$LD_LIBRARY_PATH" \
+        -lheif -ldl -pthread $(pkg-config --cflags libde265 dav1d) -o "$run/association"
+    python3 "$p25/association.py"
 fi

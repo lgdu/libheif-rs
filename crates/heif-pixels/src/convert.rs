@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
 //! Independent source and target formats for unassociated pixel data.
+mod exact;
 mod route;
 #[cfg(heif_sharpyuv)]
 pub(crate) mod sharp;

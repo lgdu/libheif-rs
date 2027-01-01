@@ -75,7 +75,31 @@ fn compare_order() {
                 let input = fs::read(root.join(format!("{key}-input"))).unwrap();
                 let mid = src.convert_libheif(w, h, &input, full, options).unwrap();
                 fs::write(root.join(format!("{key}-444.rsraw")), &mid).unwrap();
+                if transition && bits == 8 {
+                    let up = ColorState {
+                        layout: Ycbcr444,
+                        alpha: false,
+                        ..src
+                    };
+                    let rgb = ColorState {
+                        layout: PlanarRgb,
+                        ..full
+                    };
+                    let u = src.convert_libheif(w, h, &input, up, options).unwrap();
+                    let r = up.convert_libheif(w, h, &u, rgb, options).unwrap();
+                    let back = rgb.convert_libheif(w, h, &r, full, options).unwrap();
+                    assert_eq!(back, mid);
+                    fs::write(root.join(format!("{key}-up.rsraw")), u).unwrap();
+                    fs::write(root.join(format!("{key}-rgb.rsraw")), r).unwrap();
+                    fs::write(root.join(format!("{key}-back.rsraw")), back).unwrap();
+                }
                 if !transition {
+                    for (name, format) in [("444", full), ("422", half)] {
+                        let exact = src
+                            .rgb_to_ycbcr_exact(w, h, &input, format, ChromaDownsampling::Average)
+                            .unwrap();
+                        fs::write(root.join(format!("{key}-{name}.exact")), exact).unwrap();
+                    }
                     let direct = src.convert_libheif(w, h, &input, half, options).unwrap();
                     let staged = full.convert_libheif(w, h, &mid, half, options).unwrap();
                     fs::write(root.join(format!("{key}-direct.rsraw")), direct).unwrap();

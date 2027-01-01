@@ -27,6 +27,12 @@ pub struct RegionTransform {
     legacy: bool,
 }
 
+enum Alignment {
+    Origin,
+    Center,
+    Libheif,
+}
+
 impl RegionTransform {
     pub(crate) fn camera_operations(
         size: Size,
@@ -82,7 +88,7 @@ impl RegionTransform {
             }
             props.ops.orientation.push(orientation);
         }
-        props.transform_rect(size, false, rect)
+        props.transform_rect(size, Alignment::Origin, rect)
     }
 
     /// Apply to a point, corner, centre or polygon vertex.
@@ -109,21 +115,36 @@ impl RegionTransform {
 
 impl Properties<'_> {
     fn transform(&self, reference: Size, legacy: bool) -> Result<RegionTransform> {
-        self.transform_rect(reference, legacy, None)
+        self.transform_rect(
+            reference,
+            if legacy {
+                Alignment::Libheif
+            } else {
+                Alignment::Origin
+            },
+            None,
+        )
     }
 
     fn transform_rect(
         &self,
         reference: Size,
-        legacy: bool,
+        alignment: Alignment,
         rect: Option<(i64, i64, u32, u32)>,
     ) -> Result<RegionTransform> {
         if reference.0 == 0 || reference.1 == 0 {
             return Err(Error::Invalid("region reference size"));
         }
+        let legacy = matches!(alignment, Alignment::Libheif);
         let (mut w, mut h) = self.size;
         let mut x = [f64::from(w) / f64::from(reference.0), 0., 0.];
         let mut y = [0., f64::from(h) / f64::from(reference.1), 0.];
+        if matches!(alignment, Alignment::Center) {
+            // Offset in sensor coordinates. A later reflection must reverse
+            // the offset too, and a quarter turn swaps the two scale factors.
+            x[2] = (x[0] - 1.) * 0.5;
+            y[2] = (y[1] - 1.) * 0.5;
+        }
         let flip = |v: [f64; 3], n: u32| [-v[0], -v[1], f64::from(n - 1) - v[2]];
         for i in 0..=self.ops.orientation.len() {
             if i == self.ops.crop_index && (self.crop.is_some() || rect.is_some()) {
@@ -296,6 +317,21 @@ impl<'a> ImageIndex<'a> {
     pub fn region_transform(&self, image_id: u32, reference_size: Size) -> Result<RegionTransform> {
         self.region_properties(image_id)?
             .transform(reference_size, false)
+    }
+
+    /// Treat integer reference coordinates as sample centres when mapping
+    /// a second raster (e.g. a sensor mask) to the displayed image.
+    /// Each axis maps as `(position + 0.5) * stored / reference - 0.5`
+    /// before any cropping or reorientation. Equal-size grids coincide
+    /// with [Self::region_transform]. Ordinary region coordinates keep
+    /// their existing origin-aligned scaling.
+    pub fn region_pixel_center_transform(
+        &self,
+        image_id: u32,
+        reference_size: Size,
+    ) -> Result<RegionTransform> {
+        self.region_properties(image_id)?
+            .transform_rect(reference_size, Alignment::Center, None)
     }
 
     /// Reproduce libheif 1.23.7 region getters, including nominal (unclipped)

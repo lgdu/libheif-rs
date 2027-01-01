@@ -93,14 +93,24 @@ fn transformed_points_follow_pixels_in_property_order() {
         width: 40,
         height: 38,
     };
-    for (ops, p, legacy) in [
-        ([crop, Rotate(1), Mirror(1)], (31., 29.), (22., 29.)),
-        ([Mirror(1), Rotate(1), crop], (8., 8.), (17., 8.)),
+    for (ops, p, legacy, center) in [
+        (
+            [crop, Rotate(1), Mirror(1)],
+            (31., 29.),
+            (22., 29.),
+            (30., 28.5),
+        ),
+        ([Mirror(1), Rotate(1), crop], (8., 8.), (17., 8.), (9., 8.5)),
     ] {
         let bytes = mux_image_with_transforms(&src, None, false, &ops).unwrap();
         let index = ImageIndex::parse(&bytes).unwrap();
         let t = index.region_transform(1, (32, 16)).unwrap();
         assert_eq!(t.point((7, 4)), p);
+        let centered = index.region_pixel_center_transform(1, (32, 16)).unwrap();
+        assert_eq!(centered.point((7, 4)), center);
+        assert_eq!(centered.extent((3, 4)), t.extent((3, 4)));
+        assert_eq!(centered.display_size(), t.display_size());
+        assert!(index.region_pixel_center_transform(1, (32, 0)).is_err());
         assert_eq!(
             index
                 .libheif_region_transform(1, (32, 16))
