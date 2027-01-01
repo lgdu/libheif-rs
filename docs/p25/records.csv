@@ -1,0 +1,360 @@
+path,v020,p22,p23,p24,probe,public_fields,added_field,candidate
+heif_avc::AvcEntry,compiled,compiled,compiled,compiled,pattern,avc_config nal_length_size,,compiled
+heif_avc::DecoderInfo,compiled,compiled,compiled,compiled,literal,backend implementation version,,compiled
+heif_avc::EncoderOptions,compiled,compiled,compiled,compiled,literal,b_subpartitions bframes fps_den fps_num keyint lossless preset quality tune,,compiled
+heif_avc::PlanarImage,compiled,compiled,compiled,compiled,literal,bytes format height source_color width,,compiled
+heif_avc::SequenceDecoder,compiled,compiled,compiled,compiled,type,,,compiled
+heif_avc::SequenceEncoder,compiled,compiled,compiled,compiled,type,,,compiled
+heif_avc::SequenceFrame,compiled,compiled,compiled,compiled,literal,duration image index play_index pts sample_index,,compiled
+heif_avc::X264Parameters,compiled,compiled,compiled,compiled,type,,,compiled
+heif_avif::AlphaImage,compiled,compiled,compiled,compiled,literal,alpha alpha_bit_depth color premultiplied,,compiled
+heif_avif::AlphaOptions,compiled,compiled,compiled,compiled,literal,alpha color premultiplied threads,,compiled
+heif_avif::AuxiliaryOptions,compiled,compiled,compiled,compiled,literal,interleaved require_content_ids require_timestamps,,compiled
+heif_avif::AuxiliaryStream,compiled,compiled,compiled,compiled,literal,kind parameter samples,,compiled
+heif_avif::Av1EncoderParameters,compiled,compiled,compiled,compiled,type,,,compiled
+heif_avif::CameraExtrinsics,compiled,compiled,compiled,compiled,literal,large_orientation position quaternion_xyz world_coordinate_system_id,,compiled
+heif_avif::CameraIntrinsics,compiled,compiled,compiled,compiled,literal,focal_length_x focal_length_y principal_point_x principal_point_y skew,,compiled
+heif_avif::CameraProjection,compiled,compiled,compiled,compiled,type,,,compiled
+heif_avif::ContentLightLevel,compiled,compiled,compiled,compiled,literal,max_content_light_level max_pic_average_light_level,,compiled
+heif_avif::DecoderInfo,compiled,compiled,compiled,compiled,literal,backend implementation version,,compiled
+heif_avif::DepthCalibration,compiled,compiled,compiled,compiled,literal,intrinsics representation,,compiled
+heif_avif::DepthCalibrationSample,compiled,compiled,compiled,compiled,literal,calibration duration extrinsics,,compiled
+heif_avif::DepthCalibrationTimeline,compiled,compiled,compiled,compiled,type,,,compiled
+heif_avif::DepthRepresentation,compiled,compiled,compiled,compiled,literal,d_max d_min disparity_reference_view kind nonlinear_model z_far z_near,,compiled
+heif_avif::DerivedDecoder,compiled,compiled,compiled,compiled,type,,,compiled
+heif_avif::DerivedIsoGainMap,compiled,compiled,compiled,compiled,literal,height metadata samples width,,compiled
+heif_avif::EncoderChoice,compiled,compiled,compiled,compiled,literal,backend speed,,compiled
+heif_avif::FragmentCheckpoint,compiled,compiled,compiled,compiled,type,,,compiled
+heif_avif::FragmentPacket,compiled,compiled,compiled,compiled,literal,bytes decode_duration description_index dts fragment is_sync pts sample_index timescale track_id,,compiled
+heif_avif::FragmentReader,compiled,compiled,compiled,compiled,type,,,compiled
+heif_avif::FragmentWindow,compiled,compiled,compiled,compiled,type,,,compiled
+heif_avif::GainMap,compiled,compiled,compiled,compiled,literal,headroom height samples width,,compiled
+heif_avif::GridDecoder,compiled,compiled,compiled,compiled,type,,,compiled
+heif_avif::GridEncodeOptions,compiled,compiled,compiled,compiled,literal,alpha color threads tile_size tile_workers,,compiled
+heif_avif::GridEncoder,compiled,compiled,compiled,compiled,type,,,compiled
+heif_avif::GridLayer,compiled,compiled,compiled,compiled,type,,,compiled
+heif_avif::GridTiling,compiled,compiled,compiled,compiled,pattern,columns image_height image_width left_offset rows tile_height tile_width top_offset,,compiled
+heif_avif::HdrImage,compiled,compiled,compiled,compiled,literal,headroom height rgb16_le width,,compiled
+heif_avif::HdrMetadata,compiled,compiled,compiled,compiled,literal,content_light_level mastering_display_colour_volume,,compiled
+heif_avif::HdrRgbaImage,compiled,compiled,compiled,compiled,literal,headroom height rgba16_le width,,compiled
+heif_avif::IccDeviceLink,absent,absent,compiled,compiled,type,,,compiled
+heif_avif::IccGray,absent,absent,compiled,compiled,type,,,compiled
+heif_avif::IccLut,compiled,compiled,compiled,compiled,type,,,compiled
+heif_avif::IccSource,absent,compiled,compiled,compiled,type,,,compiled
+heif_avif::IccTarget,absent,compiled,compiled,compiled,type,,,compiled
+heif_avif::Image,compiled,compiled,compiled,compiled,literal,height rgb source_color width,,compiled
+heif_avif::IsoAlphaGrid,absent,compiled,compiled,compiled,literal,plane size transforms,,compiled
+heif_avif::IsoAlphaInput,compiled,compiled,compiled,compiled,literal,bit_depth mode samples,,compiled
+heif_avif::IsoEncodeOptions,compiled,compiled,compiled,compiled,literal,alternate base gain threads tile_size,,compiled
+heif_avif::IsoGainInput,compiled,compiled,compiled,compiled,literal,height metadata samples width,,compiled
+heif_avif::IsoGridOptions,compiled,compiled,compiled,compiled,literal,alpha_tile_size base_transforms gain_tile_size gain_transforms,,compiled
+heif_avif::IsoHdrOptions,compiled,compiled,compiled,compiled,literal,display_headroom_stops output_primaries threads,,compiled
+heif_avif::IsoPresentation,compiled,compiled,compiled,compiled,literal,alternate base preferred,,compiled
+heif_avif::IsoRenditionProperties,compiled,compiled,compiled,compiled,literal,hdr icc_profile,,compiled
+heif_avif::IsoRgb10Input,compiled,compiled,compiled,compiled,literal,height metadata rgb10_le width,,compiled
+heif_avif::ItemMetadata,compiled,compiled,compiled,compiled,literal,clock component_ids content_id projection timestamp,,compiled
+heif_avif::MasteringDisplayColourVolume,compiled,compiled,compiled,compiled,literal,display_primaries_x display_primaries_y max_display_mastering_luminance min_display_mastering_luminance white_point_x white_point_y,,compiled
+heif_avif::MetadataSample,compiled,compiled,compiled,compiled,literal,bytes duration,,compiled
+heif_avif::OverlayDecoder,compiled,compiled,compiled,compiled,type,,,compiled
+heif_avif::PlanarImage,compiled,compiled,compiled,compiled,literal,bytes format height source_color width,,compiled
+heif_avif::PlanarInfo,compiled,compiled,compiled,compiled,literal,byte_len format height source_color width,,compiled
+heif_avif::PlaneView,compiled,compiled,compiled,compiled,type,,,compiled
+heif_avif::Rgb10GainMap,compiled,compiled,compiled,compiled,literal,headroom height rgb10_le width,,compiled
+heif_avif::RgbGainMap,compiled,compiled,compiled,compiled,literal,headroom height rgb width,,compiled
+heif_avif::RgbPrimaries,absent,absent,compiled,compiled,type,,,compiled
+heif_avif::RgbaImage,compiled,compiled,compiled,compiled,literal,height premultiplied rgba source_color width,,compiled
+heif_avif::SampleMetadata,compiled,compiled,compiled,compiled,literal,content_id timestamp,,compiled
+heif_avif::SequenceColorOptions,compiled,compiled,compiled,compiled,literal,downsampling only_use_preferred_chroma_algorithm upsampling version,,compiled
+heif_avif::SequenceCursor,compiled,compiled,compiled,compiled,type,,,compiled
+heif_avif::SequenceDecoder,compiled,compiled,compiled,compiled,type,,,compiled
+heif_avif::SequenceDecodingOptions,compiled,compiled,compiled,compiled,literal,ignore_sequence_editlist limits max_plays num_codec_threads track_id,,compiled
+heif_avif::SequenceEdit,compiled,compiled,compiled,compiled,literal,duration media_time rate,,compiled
+heif_avif::SequenceEditList,compiled,compiled,compiled,compiled,type,,,compiled
+heif_avif::SequenceEncoder,compiled,compiled,compiled,compiled,type,,,compiled
+heif_avif::SequenceEncodingOptions,compiled,compiled,compiled,compiled,literal,alpha color keyframe_interval plays threads timescale,,compiled
+heif_avif::SequenceEntry,compiled,compiled,compiled,compiled,literal,kind uri,,compiled
+heif_avif::SequenceFrame,compiled,compiled,compiled,compiled,literal,alpha depth duration image index play_index premultiplied pts sample_index,,compiled
+heif_avif::SequenceLimits,compiled,compiled,compiled,compiled,literal,max_index_bytes max_sequence_frames,,compiled
+heif_avif::SequenceMovie,compiled,compiled,compiled,compiled,pattern,duration timescale,,compiled
+heif_avif::SequenceMuxer,compiled,compiled,compiled,compiled,type,,,compiled
+heif_avif::SequenceOptions,compiled,compiled,compiled,compiled,literal,frame_delay ignore_edit_list max_plays threads,,compiled
+heif_avif::SequenceProfile,compiled,compiled,compiled,compiled,literal,color_conversion_options content_kind gop_structure keyframe_distance_max keyframe_distance_min output_nclx_profile save_alpha_channel version,,compiled
+heif_avif::SequenceReference,compiled,compiled,compiled,compiled,literal,kind target,,compiled
+heif_avif::SequenceTrack,compiled,compiled,compiled,compiled,pattern,display_size_16_16 duration enabled handler height id timescale track_duration width,,compiled
+heif_avif::StereoCalibration,compiled,compiled,compiled,compiled,literal,baseline disparity_at_infinity focal_length,,compiled
+heif_avif::TaiClockInfo,compiled,compiled,compiled,compiled,literal,clock_drift_rate clock_resolution clock_type time_uncertainty,,compiled
+heif_avif::TaiTimestamp,compiled,compiled,compiled,compiled,literal,synchronization_state tai_timestamp timestamp_generation_failure timestamp_is_modified,,compiled
+heif_avif::TemporalFrame,absent,absent,E0027 E0063,compiled,literal,frame_count image spatial_id temporal_id,spatial_id,compiled
+heif_avif::TextItem,compiled,compiled,compiled,compiled,literal,content_type language text,,compiled
+heif_avif::TrackMetadata,compiled,compiled,compiled,compiled,literal,clocks content_id extra samples,,compiled
+heif_avif::WideImage,compiled,compiled,compiled,compiled,literal,bit_depth bytes format height source_color width,,compiled
+heif_core::AppleGainMap,compiled,compiled,compiled,compiled,literal,crop_index headroom id image orientation,,compiled
+heif_core::AudioDescription,compiled,compiled,compiled,compiled,literal,channels extensions kind sample_rate sample_size,,compiled
+heif_core::AudioSample,compiled,compiled,compiled,compiled,literal,bytes description_index duration is_sync,,compiled
+heif_core::AudioWindow,compiled,compiled,compiled,compiled,literal,description_index duration offset pts sample_index,,compiled
+heif_core::AuxiliaryOptions,compiled,compiled,compiled,compiled,literal,interleaved require_content_ids require_timestamps,,compiled
+heif_core::AuxiliaryStream,compiled,compiled,compiled,compiled,literal,kind parameter samples,,compiled
+heif_core::Av1Entry,compiled,compiled,compiled,compiled,literal,av1_config,,compiled
+heif_core::AvcEntry,compiled,compiled,compiled,compiled,pattern,avc_config nal_length_size,,compiled
+heif_core::AvifFrameTiming,compiled,compiled,compiled,compiled,literal,duration pts sample_end sample_index,,compiled
+heif_core::AvifSample,compiled,compiled,compiled,compiled,literal,bytes decode_duration description_index dts duration is_sync pts,,compiled
+heif_core::BoxView,compiled,compiled,compiled,compiled,literal,kind payload payload_offset,,compiled
+heif_core::Boxes,compiled,compiled,compiled,compiled,type,,,compiled
+heif_core::CameraCalibration,compiled,compiled,compiled,compiled,type,,,compiled
+heif_core::CameraExtrinsics,compiled,compiled,compiled,compiled,literal,large_orientation position quaternion_xyz world_coordinate_system_id,,compiled
+heif_core::CameraIntrinsics,compiled,compiled,compiled,compiled,literal,focal_length_x focal_length_y principal_point_x principal_point_y skew,,compiled
+heif_core::CameraProjection,compiled,compiled,compiled,compiled,type,,,compiled
+heif_core::ContentLightLevel,compiled,compiled,compiled,compiled,literal,max_content_light_level max_pic_average_light_level,,compiled
+heif_core::DecodePackets,compiled,compiled,compiled,compiled,type,,,compiled
+heif_core::DecodedMasteringDisplayColourVolume,compiled,compiled,compiled,compiled,literal,display_primaries_x display_primaries_y max_display_mastering_luminance min_display_mastering_luminance white_point_x white_point_y,,compiled
+heif_core::DecoderInfo,compiled,compiled,compiled,compiled,literal,backend implementation version,,compiled
+heif_core::DepthCalibration,compiled,compiled,compiled,compiled,literal,intrinsics representation,,compiled
+heif_core::DepthCalibrationSample,compiled,compiled,compiled,compiled,literal,calibration duration extrinsics,,compiled
+heif_core::DepthCalibrationTimeline,compiled,compiled,compiled,compiled,type,,,compiled
+heif_core::DepthRepresentation,compiled,compiled,compiled,compiled,literal,d_max d_min disparity_reference_view kind nonlinear_model z_far z_near,,compiled
+heif_core::DerivedAppleGainMap,compiled,compiled,compiled,compiled,literal,headroom image,,compiled
+heif_core::DerivedComponents,compiled,compiled,compiled,compiled,literal,alpha base gain premultiplied,,compiled
+heif_core::DerivedImage,compiled,compiled,compiled,compiled,type,,,compiled
+heif_core::DerivedNode,compiled,compiled,compiled,compiled,literal,columns crop_index display_size icc_profile inputs item orientation rows,,compiled
+heif_core::FileType,compiled,compiled,compiled,compiled,pattern,major_brand minor_version,,compiled
+heif_core::FragmentCheckpoint,compiled,compiled,compiled,compiled,type,,,compiled
+heif_core::FragmentPacket,compiled,compiled,compiled,compiled,literal,bytes decode_duration description_index dts fragment is_sync pts sample_index timescale track_id,,compiled
+heif_core::FragmentPacketCheckpoint,absent,absent,compiled,compiled,type,,,compiled
+heif_core::FragmentReader,compiled,compiled,compiled,compiled,type,,,compiled
+heif_core::FragmentWindow,compiled,compiled,compiled,compiled,type,,,compiled
+heif_core::Grid,compiled,compiled,compiled,compiled,pattern,clean_aperture color columns crop_index has_alpha has_auxiliary height icc_profile id orientation pixel_depths rows tiles width,,compiled
+heif_core::GridView,compiled,compiled,compiled,compiled,literal,canvas size tiles,,compiled
+heif_core::HdrMetadata,compiled,compiled,compiled,compiled,literal,content_light_level mastering_display_colour_volume,,compiled
+heif_core::HevcEntry,compiled,compiled,compiled,compiled,pattern,hevc_config nal_length_size,,compiled
+heif_core::HevcSps,absent,E0027 E0063,E0027 E0063,compiled,literal,coded profile separate_colour_plane visible,separate_colour_plane,compiled
+heif_core::HuaweiGainMap,compiled,compiled,compiled,compiled,literal,alternate_hdr_headroom base image tmap_id,,compiled
+heif_core::ImageCollection,compiled,compiled,compiled,compiled,type,,,compiled
+heif_core::ImageIndex,compiled,compiled,compiled,compiled,type,,,compiled
+heif_core::IsoGainMap,compiled,compiled,compiled,compiled,literal,alternate_color alternate_icc_profile crop_index id image metadata orientation tmap_id,,compiled
+heif_core::IsoGainMapDiagnostics,compiled,compiled,compiled,compiled,literal,base_id gain_id metadata_error mime_auxiliary_references tmap_id trailing_bytes vivid zero_denominators,,compiled
+heif_core::IsoGainMapMetadata,compiled,compiled,compiled,compiled,literal,alternate_hdr_headroom alternate_offset base_hdr_headroom base_offset channels gain_map_max gain_map_min gamma use_base_colour_space,,compiled
+heif_core::IsoPresentation,compiled,compiled,compiled,compiled,literal,alternate base preferred,,compiled
+heif_core::IsoRenditionProperties,compiled,compiled,compiled,compiled,literal,hdr icc_profile,,compiled
+heif_core::ItemInfo,compiled,compiled,compiled,compiled,literal,hidden id is_auxiliary is_image is_mask is_thumbnail kind protected,,compiled
+heif_core::ItemMetadata,compiled,compiled,compiled,compiled,literal,clock component_ids content_id projection timestamp,,compiled
+heif_core::ItemReference,compiled,compiled,compiled,compiled,literal,from kind to,,compiled
+heif_core::Jpeg2000Entry,compiled,compiled,compiled,compiled,pattern,header,,compiled
+heif_core::JpegEntry,compiled,compiled,compiled,compiled,literal,jpeg_config,,compiled
+heif_core::MaskImage,compiled,compiled,compiled,compiled,literal,bits bytes height width,,compiled
+heif_core::MasteringDisplayColourVolume,compiled,compiled,compiled,compiled,literal,display_primaries_x display_primaries_y max_display_mastering_luminance min_display_mastering_luminance white_point_x white_point_y,,compiled
+heif_core::MetadataSample,compiled,compiled,compiled,compiled,literal,bytes duration,,compiled
+heif_core::Nclx,compiled,compiled,compiled,compiled,literal,full_range matrix primaries transfer,,compiled
+heif_core::OppoGainMap,compiled,compiled,compiled,compiled,pattern,heif height icc_profile jpeg metadata width,,compiled
+heif_core::OverlayImage,compiled,compiled,compiled,compiled,pattern,background crop_index display_size icc_profile item layers orientation,,compiled
+heif_core::OverlayInput,compiled,compiled,compiled,compiled,literal,alpha color premultiplied,,compiled
+heif_core::OverlayLayer,compiled,compiled,compiled,compiled,literal,id x y,,compiled
+heif_core::PlayerExport,compiled,compiled,compiled,compiled,literal,bytes edits frames media_bytes plays preroll,,compiled
+heif_core::PlayerExportOptions,compiled,compiled,compiled,compiled,literal,allow_edits handler max_media_bytes max_plays,,compiled
+heif_core::PrimaryItem,compiled,compiled,compiled,compiled,literal,auxiliary_type av1_config av1_operating_point av1_spatial_layer avc_config clean_aperture cmp_c cmpd color cpat data has_auxiliary has_orientation has_transform height hevc_config icef id jpeg_config kind pixel_aspect_ratio pixel_depths unc_c vvc_config width,,compiled
+heif_core::Pyramid,compiled,compiled,compiled,compiled,literal,id layers tile_height tile_width,,compiled
+heif_core::PyramidLayer,compiled,compiled,compiled,compiled,literal,binning columns id rows,,compiled
+heif_core::RegionItem,compiled,compiled,compiled,compiled,literal,reference_size regions,,compiled
+heif_core::RegionTransform,compiled,compiled,compiled,compiled,type,,,compiled
+heif_core::RegionWriter,compiled,compiled,compiled,compiled,type,,,compiled
+heif_core::RgbIccProfile,compiled,compiled,compiled,compiled,type,,,compiled
+heif_core::SampleMetadata,compiled,compiled,compiled,compiled,literal,content_id timestamp,,compiled
+heif_core::SequenceCover,compiled,compiled,compiled,compiled,type,,,compiled
+heif_core::SequenceDecodeBudget,compiled,compiled,compiled,compiled,type,,,compiled
+heif_core::SequenceDecodingOptions,compiled,compiled,compiled,compiled,literal,ignore_sequence_editlist limits max_plays num_codec_threads track_id,,compiled
+heif_core::SequenceDescriptions,compiled,compiled,compiled,compiled,literal,configs indices,,compiled
+heif_core::SequenceEdit,compiled,compiled,compiled,compiled,literal,duration media_time rate,,compiled
+heif_core::SequenceEditList,compiled,compiled,compiled,compiled,type,,,compiled
+heif_core::SequenceEntry,compiled,compiled,compiled,compiled,literal,kind uri,,compiled
+heif_core::SequenceFrameTiming,compiled,compiled,compiled,compiled,literal,duration pts sample_end sample_index,,compiled
+heif_core::SequenceLimits,compiled,compiled,compiled,compiled,literal,max_index_bytes max_sequence_frames,,compiled
+heif_core::SequenceMovie,compiled,compiled,compiled,compiled,pattern,duration timescale,,compiled
+heif_core::SequenceMuxer,compiled,compiled,compiled,compiled,type,,,compiled
+heif_core::SequenceReference,compiled,compiled,compiled,compiled,literal,kind target,,compiled
+heif_core::SequenceSample,compiled,compiled,compiled,compiled,literal,bytes decode_duration description_index dts duration is_sync pts,,compiled
+heif_core::SequenceSamples,compiled,compiled,compiled,compiled,type,,,compiled
+heif_core::SequenceTrack,compiled,compiled,compiled,compiled,pattern,display_size_16_16 duration enabled handler height id timescale track_duration width,,compiled
+heif_core::SequenceWriter,compiled,compiled,compiled,compiled,type,,,compiled
+heif_core::SingleImageWriter,compiled,compiled,compiled,compiled,type,,,compiled
+heif_core::StereoCalibration,compiled,compiled,compiled,compiled,literal,baseline disparity_at_infinity focal_length,,compiled
+heif_core::TaiClockInfo,compiled,compiled,compiled,compiled,literal,clock_drift_rate clock_resolution clock_type time_uncertainty,,compiled
+heif_core::TaiTimestamp,compiled,compiled,compiled,compiled,literal,synchronization_state tai_timestamp timestamp_generation_failure timestamp_is_modified,,compiled
+heif_core::TextItem,compiled,compiled,compiled,compiled,literal,content_type language text,,compiled
+heif_core::TiledFields,compiled,compiled,compiled,compiled,literal,offset_bits sequential size_bits,,compiled
+heif_core::TiledLayout,E0027 E0063,E0027 E0063,compiled,compiled,literal,columns display_size extra_dimensions height offset_bits rows sequential size_bits template width,extra_dimensions,compiled
+heif_core::TrackMetadata,compiled,compiled,compiled,compiled,literal,clocks content_id extra samples,,compiled
+heif_core::UncompressedEntry,compiled,compiled,compiled,compiled,literal,layout,,compiled
+heif_core::VisualDescription,compiled,compiled,compiled,compiled,literal,auxiliary_type color entry height pixel_aspect_ratio width,,compiled
+heif_core::VisualTrack,compiled,compiled,compiled,compiled,pattern,color duration handler height id kind movie_duration movie_timescale plays timescale track_duration width,,compiled
+heif_core::VividGainMapDiagnostics,compiled,compiled,compiled,compiled,literal,available_bytes components declared_bytes item_id,,compiled
+heif_core::VvcEntry,compiled,compiled,compiled,compiled,pattern,nal_length_size vvc_config,,compiled
+heif_core::av1::LayerIndex,compiled,compiled,compiled,compiled,type,,,compiled
+heif_core::av1::TemporalUnit,absent,absent,absent,compiled,literal,bytes spatial_mask temporal_id,,compiled
+heif_core::avc::AvcEntry,compiled,compiled,compiled,compiled,pattern,avc_config nal_length_size,,compiled
+heif_core::avc::Picture,absent,absent,compiled,compiled,type,,,compiled
+heif_core::avc::Sps,compiled,compiled,compiled,compiled,literal,chroma chroma_depth coded depth interlaced visible,,compiled
+heif_core::jpeg2000::Channel,compiled,compiled,compiled,compiled,literal,association index kind,,compiled
+heif_core::jpeg2000::Codestream,E0027 E0063,E0027 E0063,compiled,compiled,literal,block_size chroma depth height high_throughput levels progression quality_layers reversible tile_height tile_width width,quality_layers,compiled
+heif_core::jpeg2000::Component,compiled,compiled,compiled,compiled,literal,h_separation precision signed v_separation,,compiled
+heif_core::jpeg2000::ComponentRect,absent,absent,compiled,compiled,literal,height origin width,,compiled
+heif_core::jpeg2000::Layer,compiled,compiled,compiled,compiled,literal,decode_layers discard_levels id,,compiled
+heif_core::jpeg2000::MainHeader,compiled,compiled,compiled,compiled,literal,capabilities components height high_throughput tile_height tile_width tile_x_origin tile_y_origin width x_origin y_origin,,compiled
+heif_core::jpeg2000::Mapping,compiled,compiled,compiled,compiled,literal,column component kind,,compiled
+heif_core::jpeg2000::PaletteColumn,absent,absent,compiled,compiled,literal,depth signed,,compiled
+heif_core::jpeg2000::PaletteTable,absent,absent,compiled,compiled,type,,,compiled
+heif_core::jpeg2000::ReferenceGrid,absent,absent,compiled,compiled,literal,image tile,,compiled
+heif_core::jpeg2000::RgbPalette,absent,compiled,compiled,compiled,type,,,compiled
+heif_core::mini::MiniImage,compiled,compiled,compiled,compiled,pattern,centered chroma color compressed_metadata depth exif explicit_cicp height icc orientation premultiplied width xmp,,compiled
+heif_core::uncompressed::AlphaReader,absent,compiled,compiled,compiled,type,,,compiled
+heif_core::uncompressed::AlphaRegion,absent,absent,compiled,compiled,type,,,compiled
+heif_core::uncompressed::BayerPattern,compiled,compiled,compiled,compiled,literal,height sites width,,compiled
+heif_core::uncompressed::Component,compiled,compiled,compiled,compiled,literal,align depth format kind uri,,compiled
+heif_core::uncompressed::GridOutput,compiled,compiled,compiled,compiled,literal,alpha_without_opaque_value image missing,,compiled
+heif_core::uncompressed::GridReader,compiled,compiled,compiled,compiled,type,,,compiled
+heif_core::uncompressed::Image,compiled,compiled,compiled,compiled,literal,color height layout planes width,,compiled
+heif_core::uncompressed::Layout,E0027 E0063,E0027 E0063,E0027 E0063,compiled,literal,block_little_endian block_pad_lsb block_reversed block_size columns components interleave little_endian multi_y_order pad_unknown pattern pixel_size row_align rows sampling tile_align,multi_y_order,compiled
+heif_core::uncompressed::RasterTransform,compiled,compiled,compiled,compiled,type,,,compiled
+heif_core::uncompressed::RgbInput,compiled,compiled,compiled,compiled,type,,,compiled
+heif_core::uncompressed::SequenceEncoder,compiled,compiled,compiled,compiled,type,,,compiled
+heif_core::uncompressed::Site,compiled,compiled,compiled,compiled,literal,gain_bits kind,,compiled
+heif_core::uncompressed::UnciEncoder,compiled,compiled,compiled,compiled,type,,,compiled
+heif_core::uncompressed::UnciEncodingOptions,compiled,compiled,compiled,compiled,literal,prefer_short_form unci_parameters version,,compiled
+heif_core::uncompressed::UnciParameters,compiled,compiled,compiled,compiled,literal,compression image_height image_width tile_height tile_width version,,compiled
+heif_core::uncompressed::boxes::Channel,compiled,compiled,compiled,compiled,literal,align depth format index,,compiled
+heif_core::uncompressed::boxes::CompressedUnit,compiled,compiled,compiled,compiled,literal,offset size,,compiled
+heif_core::uncompressed::boxes::Configuration,compiled,compiled,compiled,compiled,literal,block_little_endian block_pad_lsb block_reversed block_size columns components interleave little_endian pad_unknown pixel_size profile row_align rows sampling tile_align,,compiled
+heif_core::uncompressed::boxes::Definition,compiled,compiled,compiled,compiled,literal,kind uri,,compiled
+heif_core::uncompressed::boxes::UncompressedBox,compiled,compiled,compiled,compiled,pattern,data,,compiled
+heif_core::uncompressed::components::ComponentMut,compiled,compiled,compiled,compiled,pattern,description stride,,compiled
+heif_core::uncompressed::components::Components,compiled,compiled,compiled,compiled,literal,entries site_ids,,compiled
+heif_core::uncompressed::components::Description,compiled,compiled,compiled,compiled,literal,channel depth format height id kind width,,compiled
+heif_core::uncompressed::components::InterleavedRgb,compiled,compiled,compiled,compiled,literal,bytes components stride,,compiled
+heif_core::vvc::Sps,compiled,compiled,compiled,compiled,literal,chroma coded depth id sublayers visible vps_id,,compiled
+heif_core::vvc::VvcEntry,compiled,compiled,compiled,compiled,pattern,nal_length_size vvc_config,,compiled
+heif_heic::AlphaImage,compiled,compiled,compiled,compiled,literal,alpha alpha_bit_depth color premultiplied,,compiled
+heif_heic::AlphaOptions,compiled,compiled,compiled,compiled,literal,alpha color premultiplied threads,,compiled
+heif_heic::AuxiliaryOptions,compiled,compiled,compiled,compiled,literal,interleaved require_content_ids require_timestamps,,compiled
+heif_heic::AuxiliaryStream,compiled,compiled,compiled,compiled,literal,kind parameter samples,,compiled
+heif_heic::CameraExtrinsics,compiled,compiled,compiled,compiled,literal,large_orientation position quaternion_xyz world_coordinate_system_id,,compiled
+heif_heic::CameraIntrinsics,compiled,compiled,compiled,compiled,literal,focal_length_x focal_length_y principal_point_x principal_point_y skew,,compiled
+heif_heic::CameraProjection,compiled,compiled,compiled,compiled,type,,,compiled
+heif_heic::ContentLightLevel,compiled,compiled,compiled,compiled,literal,max_content_light_level max_pic_average_light_level,,compiled
+heif_heic::DecoderInfo,compiled,compiled,compiled,compiled,literal,backend implementation version,,compiled
+heif_heic::DepthCalibration,compiled,compiled,compiled,compiled,literal,intrinsics representation,,compiled
+heif_heic::DepthCalibrationSample,compiled,compiled,compiled,compiled,literal,calibration duration extrinsics,,compiled
+heif_heic::DepthCalibrationTimeline,compiled,compiled,compiled,compiled,type,,,compiled
+heif_heic::DepthRepresentation,compiled,compiled,compiled,compiled,literal,d_max d_min disparity_reference_view kind nonlinear_model z_far z_near,,compiled
+heif_heic::DerivedDecoder,compiled,compiled,compiled,compiled,type,,,compiled
+heif_heic::DerivedIsoGainMap,compiled,compiled,compiled,compiled,literal,height metadata samples width,,compiled
+heif_heic::EncoderChoice,compiled,compiled,compiled,compiled,literal,backend speed,,compiled
+heif_heic::FragmentCheckpoint,compiled,compiled,compiled,compiled,type,,,compiled
+heif_heic::FragmentPacket,compiled,compiled,compiled,compiled,literal,bytes decode_duration description_index dts fragment is_sync pts sample_index timescale track_id,,compiled
+heif_heic::FragmentReader,compiled,compiled,compiled,compiled,type,,,compiled
+heif_heic::FragmentWindow,compiled,compiled,compiled,compiled,type,,,compiled
+heif_heic::GainMap,compiled,compiled,compiled,compiled,literal,headroom height samples width,,compiled
+heif_heic::GridDecoder,compiled,compiled,compiled,compiled,type,,,compiled
+heif_heic::GridEncodeOptions,compiled,compiled,compiled,compiled,literal,alpha color threads tile_size tile_workers,,compiled
+heif_heic::GridEncoder,compiled,compiled,compiled,compiled,type,,,compiled
+heif_heic::GridLayer,compiled,compiled,compiled,compiled,type,,,compiled
+heif_heic::GridTiling,compiled,compiled,compiled,compiled,pattern,columns image_height image_width left_offset rows tile_height tile_width top_offset,,compiled
+heif_heic::HdrImage,compiled,compiled,compiled,compiled,literal,headroom height rgb16_le width,,compiled
+heif_heic::HdrMetadata,compiled,compiled,compiled,compiled,literal,content_light_level mastering_display_colour_volume,,compiled
+heif_heic::HdrRgbaImage,compiled,compiled,compiled,compiled,literal,headroom height rgba16_le width,,compiled
+heif_heic::HevcGopOptions,compiled,compiled,compiled,compiled,literal,b_frames b_pyramid ctts_version open_gop,,compiled
+heif_heic::HuaweiGainCurve,compiled,compiled,compiled,compiled,literal,alternate_offset base_offset gamma maximum minimum,,compiled
+heif_heic::IccDeviceLink,absent,absent,compiled,compiled,type,,,compiled
+heif_heic::IccGray,absent,absent,compiled,compiled,type,,,compiled
+heif_heic::IccLut,compiled,compiled,compiled,compiled,type,,,compiled
+heif_heic::IccSource,absent,compiled,compiled,compiled,type,,,compiled
+heif_heic::IccTarget,absent,compiled,compiled,compiled,type,,,compiled
+heif_heic::Image,compiled,compiled,compiled,compiled,literal,height rgb source_color width,,compiled
+heif_heic::IsoAlphaGrid,absent,compiled,compiled,compiled,literal,plane size transforms,,compiled
+heif_heic::IsoAlphaInput,compiled,compiled,compiled,compiled,literal,bit_depth mode samples,,compiled
+heif_heic::IsoEncodeOptions,compiled,compiled,compiled,compiled,literal,alternate base gain threads tile_size,,compiled
+heif_heic::IsoGainInput,compiled,compiled,compiled,compiled,literal,height metadata samples width,,compiled
+heif_heic::IsoGridOptions,compiled,compiled,compiled,compiled,literal,alpha_tile_size base_transforms gain_tile_size gain_transforms,,compiled
+heif_heic::IsoHdrOptions,compiled,compiled,compiled,compiled,literal,display_headroom_stops output_primaries threads,,compiled
+heif_heic::IsoPresentation,compiled,compiled,compiled,compiled,literal,alternate base preferred,,compiled
+heif_heic::IsoRenditionProperties,compiled,compiled,compiled,compiled,literal,hdr icc_profile,,compiled
+heif_heic::IsoRgb10Input,compiled,compiled,compiled,compiled,literal,height metadata rgb10_le width,,compiled
+heif_heic::ItemMetadata,compiled,compiled,compiled,compiled,literal,clock component_ids content_id projection timestamp,,compiled
+heif_heic::KvazaarParameters,compiled,compiled,compiled,compiled,type,,,compiled
+heif_heic::MasteringDisplayColourVolume,compiled,compiled,compiled,compiled,literal,display_primaries_x display_primaries_y max_display_mastering_luminance min_display_mastering_luminance white_point_x white_point_y,,compiled
+heif_heic::MetadataSample,compiled,compiled,compiled,compiled,literal,bytes duration,,compiled
+heif_heic::OverlayDecoder,compiled,compiled,compiled,compiled,type,,,compiled
+heif_heic::PlanarImage,compiled,compiled,compiled,compiled,literal,bytes format height source_color width,,compiled
+heif_heic::PlanarInfo,compiled,compiled,compiled,compiled,literal,byte_len format height source_color width,,compiled
+heif_heic::PlaneView,compiled,compiled,compiled,compiled,type,,,compiled
+heif_heic::Rgb10GainMap,compiled,compiled,compiled,compiled,literal,headroom height rgb10_le width,,compiled
+heif_heic::RgbGainMap,compiled,compiled,compiled,compiled,literal,headroom height rgb width,,compiled
+heif_heic::RgbPrimaries,absent,absent,compiled,compiled,type,,,compiled
+heif_heic::RgbaImage,compiled,compiled,compiled,compiled,literal,height premultiplied rgba source_color width,,compiled
+heif_heic::SampleMetadata,compiled,compiled,compiled,compiled,literal,content_id timestamp,,compiled
+heif_heic::SequenceColorOptions,compiled,compiled,compiled,compiled,literal,downsampling only_use_preferred_chroma_algorithm upsampling version,,compiled
+heif_heic::SequenceCursor,compiled,compiled,compiled,compiled,type,,,compiled
+heif_heic::SequenceDecoder,compiled,compiled,compiled,compiled,type,,,compiled
+heif_heic::SequenceDecodingOptions,compiled,compiled,compiled,compiled,literal,ignore_sequence_editlist limits max_plays num_codec_threads track_id,,compiled
+heif_heic::SequenceEdit,compiled,compiled,compiled,compiled,literal,duration media_time rate,,compiled
+heif_heic::SequenceEditList,compiled,compiled,compiled,compiled,type,,,compiled
+heif_heic::SequenceEncoder,compiled,compiled,compiled,compiled,type,,,compiled
+heif_heic::SequenceEncodingOptions,compiled,compiled,compiled,compiled,literal,alpha color keyframe_interval plays threads timescale,,compiled
+heif_heic::SequenceEntry,compiled,compiled,compiled,compiled,literal,kind uri,,compiled
+heif_heic::SequenceFrame,compiled,compiled,compiled,compiled,literal,alpha depth duration image index play_index premultiplied pts sample_index,,compiled
+heif_heic::SequenceLimits,compiled,compiled,compiled,compiled,literal,max_index_bytes max_sequence_frames,,compiled
+heif_heic::SequenceMovie,compiled,compiled,compiled,compiled,pattern,duration timescale,,compiled
+heif_heic::SequenceMuxer,compiled,compiled,compiled,compiled,type,,,compiled
+heif_heic::SequenceProfile,compiled,compiled,compiled,compiled,literal,color_conversion_options content_kind gop_structure keyframe_distance_max keyframe_distance_min output_nclx_profile save_alpha_channel version,,compiled
+heif_heic::SequenceReference,compiled,compiled,compiled,compiled,literal,kind target,,compiled
+heif_heic::SequenceTrack,compiled,compiled,compiled,compiled,pattern,display_size_16_16 duration enabled handler height id timescale track_duration width,,compiled
+heif_heic::StereoCalibration,compiled,compiled,compiled,compiled,literal,baseline disparity_at_infinity focal_length,,compiled
+heif_heic::TaiClockInfo,compiled,compiled,compiled,compiled,literal,clock_drift_rate clock_resolution clock_type time_uncertainty,,compiled
+heif_heic::TaiTimestamp,compiled,compiled,compiled,compiled,literal,synchronization_state tai_timestamp timestamp_generation_failure timestamp_is_modified,,compiled
+heif_heic::TextItem,compiled,compiled,compiled,compiled,literal,content_type language text,,compiled
+heif_heic::TrackMetadata,compiled,compiled,compiled,compiled,literal,clocks content_id extra samples,,compiled
+heif_heic::WideImage,compiled,compiled,compiled,compiled,literal,bit_depth bytes format height source_color width,,compiled
+heif_j2k::Codestream,E0027 E0063,E0027 E0063,compiled,compiled,literal,block_size chroma depth height high_throughput levels progression quality_layers reversible tile_height tile_width width,quality_layers,compiled
+heif_j2k::ComponentRect,absent,absent,compiled,compiled,literal,height origin width,,compiled
+heif_j2k::DecodeLimits,compiled,compiled,compiled,compiled,literal,max_tile_header_bytes max_tiles,,compiled
+heif_j2k::DecoderInfo,compiled,compiled,compiled,compiled,literal,backend implementation version,,compiled
+heif_j2k::GridComponents,absent,absent,compiled,compiled,literal,bytes format grid height source_color width,,compiled
+heif_j2k::HtOptions,compiled,compiled,compiled,compiled,literal,block comment decompositions lossless progression tile tile_parts tlm,,compiled
+heif_j2k::IndexedImage,absent,compiled,compiled,compiled,literal,image premultiplied,,compiled
+heif_j2k::J2kParameters,compiled,compiled,compiled,compiled,type,,,compiled
+heif_j2k::PlanarImage,compiled,compiled,compiled,compiled,literal,bytes format height source_color width,,compiled
+heif_j2k::ReferenceGrid,absent,absent,compiled,compiled,literal,image tile,,compiled
+heif_j2k::SequenceEncoder,compiled,compiled,compiled,compiled,type,,,compiled
+heif_jpeg::CmykImage,absent,absent,compiled,compiled,literal,height icc_profile inks model width,,compiled
+heif_jpeg::DecoderInfo,compiled,compiled,compiled,compiled,literal,backend implementation version,,compiled
+heif_jpeg::Header,compiled,compiled,compiled,compiled,literal,format height scan width,,compiled
+heif_jpeg::Image,compiled,compiled,compiled,compiled,literal,height rgb source_color width,,compiled
+heif_jpeg::InkProfile,absent,absent,compiled,compiled,type,,,compiled
+heif_jpeg::JpegParameters,compiled,compiled,compiled,compiled,type,,,compiled
+heif_jpeg::PlanarImage,compiled,compiled,compiled,compiled,literal,bytes format height source_color width,,compiled
+heif_jpeg::SequenceEncoder,compiled,compiled,compiled,compiled,type,,,compiled
+heif_pixels::AlphaImage,compiled,compiled,compiled,compiled,literal,alpha alpha_bit_depth color premultiplied,,compiled
+heif_pixels::AlphaOptions,compiled,compiled,compiled,compiled,literal,alpha color premultiplied threads,,compiled
+heif_pixels::ColorState,compiled,compiled,compiled,compiled,literal,alpha bit_depth full_range layout matrix,,compiled
+heif_pixels::I420,compiled,compiled,compiled,compiled,type,,,compiled
+heif_pixels::Image,compiled,compiled,compiled,compiled,literal,height rgb source_color width,,compiled
+heif_pixels::ItemPlaneOptions,compiled,compiled,compiled,compiled,literal,autocorrect ignore_transformations strict,,compiled
+heif_pixels::Output,compiled,compiled,compiled,compiled,literal,bytes color format height width,,compiled
+heif_pixels::PlanarImage,compiled,compiled,compiled,compiled,literal,bytes format height source_color width,,compiled
+heif_pixels::PlanarInfo,compiled,compiled,compiled,compiled,literal,byte_len format height source_color width,,compiled
+heif_pixels::PlaneView,compiled,compiled,compiled,compiled,type,,,compiled
+heif_pixels::RgbaImage,compiled,compiled,compiled,compiled,literal,height premultiplied rgba source_color width,,compiled
+heif_pixels::SequenceColorOptions,compiled,compiled,compiled,compiled,literal,downsampling only_use_preferred_chroma_algorithm upsampling version,,compiled
+heif_pixels::SequenceProfile,compiled,compiled,compiled,compiled,literal,color_conversion_options content_kind gop_structure keyframe_distance_max keyframe_distance_min output_nclx_profile save_alpha_channel version,,compiled
+heif_pixels::WideImage,compiled,compiled,compiled,compiled,literal,bit_depth bytes format height source_color width,,compiled
+heif_sequence::DecoderBackends,compiled,compiled,compiled,compiled,literal,av1 hevc,,compiled
+heif_sequence::RgbaFrame,compiled,compiled,compiled,compiled,literal,duration image pts,,compiled
+heif_sequence::SequenceDecoder,compiled,compiled,compiled,compiled,type,,,compiled
+heif_sequence::SequenceFrame,compiled,compiled,compiled,compiled,literal,alpha depth duration image index play_index premultiplied pts sample_index,,compiled
+heif_vvc::DecoderInfo,compiled,compiled,compiled,compiled,literal,backend implementation version,,compiled
+heif_vvc::EncoderOptions,compiled,compiled,compiled,compiled,literal,backend gop keyint lossless quality,,compiled
+heif_vvc::PlanarImage,compiled,compiled,compiled,compiled,literal,bytes format height source_color width,,compiled
+heif_vvc::SequenceDecoder,compiled,compiled,compiled,compiled,type,,,compiled
+heif_vvc::SequenceEncoder,compiled,compiled,compiled,compiled,type,,,compiled
+heif_vvc::SequenceFrame,compiled,compiled,compiled,compiled,literal,duration image index play_index pts sample_index,,compiled
+heif_vvc::VvcEntry,compiled,compiled,compiled,compiled,pattern,nal_length_size vvc_config,,compiled
+heif_webcodecs::Chunk,compiled,compiled,compiled,compiled,literal,data duration key timestamp,,compiled
+heif_webcodecs::Plan,compiled,compiled,compiled,compiled,literal,segments,,compiled
+heif_webcodecs::Segment,compiled,compiled,compiled,compiled,literal,chunks codec crop description height width,,compiled

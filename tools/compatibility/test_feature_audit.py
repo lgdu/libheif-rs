@@ -113,14 +113,14 @@ class FeatureReview(unittest.TestCase):
     def test_transition_links_count_an_id_only_once(self):
         rows = [dict(r) for r in self.records]
         first = rows[0]
-        first.update({"P24.0 实现": "已实现", "P24.0 验证": "已验证",
+        first.update({"P25.0 实现": "已实现", "P25.0 验证": "已验证",
                       "实现状态": "部分实现", "验证状态": "局部验证"})
         before_after = ("实现", "验证")
         changed, back = [], []
         for row in rows:
-            if any(row["P24.0 " + k] != row[k + "状态"] for k in before_after):
+            if any(row["P25.0 " + k] != row[k + "状态"] for k in before_after):
                 changed.append(row["编号"].lower())
-            if any(row["P24.0 " + k] == "已" + k != row[k + "状态"] for k in before_after):
+            if any(row["P25.0 " + k] == "已" + k != row[k + "状态"] for k in before_after):
                 back.append(row)
         report = audit_report(rows).split("## 这次改了什么", 1)[1].split("## 按模块复算", 1)[0]
         self.assertIn(f"回退 {len(back)} 项", report)

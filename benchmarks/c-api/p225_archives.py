@@ -104,6 +104,35 @@ def player_archives(roots, reports):
     print("8 player reports and 4 native candidate archives verified, including overlapping primary runs")
 
 
+def desktop_rebuilds(extra, bundles, reports, revision):
+    """Bind each payload to its own platform and build, including repeated filenames."""
+    targets = {
+        ("macos", "arm64"): ("macos-arm64", ("shared", "static", "framework")),
+        ("windows", "x86_64"): ("windows-x86_64-gnu", ("shared", "static")),
+    }
+    names = {}
+    for target, (tag, _) in targets.items():
+        matches = [p for p in bundles if p.endswith(f"-{tag}-sdk.tar.gz")]
+        require(len(matches) == 1, f"expected a single SDK for {tag}")
+        names[target] = matches[0]
+
+    for name, payloads in {"desktop-sdk": bundles, **extra}.items():
+        if name == "desktop-sdk":
+            records = [r for r in read(reports / "sdks.csv") if r["platform"] in ("macos", "windows")]
+        else:
+            require(payloads.keys() == set(names.values()), f"{name} package names changed")
+            records = read(reports / (name.replace("desktop-", "sdk-") + ".csv"))
+        expected = {
+            (platform, arch, form, payloads[names[platform, arch]], revision)
+            for (platform, arch), (_, forms) in targets.items()
+            for form in forms
+        }
+        observed = {(r["platform"], r["arch"], r["form"], r["package_sha256"], r["commit"])
+                    for r in records}
+        require(len(records) == len(expected) and observed == expected,
+                f"{name} build differs from tested binaries")
+
+
 def verify(roots, reports, *, hosted_mobile=False):
     runs = read(reports / "workflows.csv")
     owners = {r["run_id"]: r["purpose"] for r in runs if r["conclusion"] == "success"}
@@ -149,23 +178,15 @@ def verify(roots, reports, *, hosted_mobile=False):
         archive = inventory.get((owner, "mobile-" + owner + "-audit"))
         require(archive is not None, f"missing audit for {owner}")
         bundles.update(checked_remotely(owner, row, archive, reports, runs[0]["revision"]))
-    control = {}
+    extra = {key: {} for key in ("desktop-control", "desktop-repeat") if key in owners.values()}
     for (owner, _), path in inventory.items():
-        if owner in ("linux-sdk", "desktop-sdk", "desktop-control", "android", "ios"):
-            target = control if owner == "desktop-control" else bundles
+        if owner in ("linux-sdk", "desktop-sdk", "android", "ios") or owner in extra:
+            target = extra.get(owner, bundles)
             for name, checksum in members(path).items():
                 if name.endswith(("-sdk.tar.gz", ".aar", ".xcframework.zip")):
                     require(name not in target, f"duplicate package: {name}")
                     target[name] = checksum
-    if "desktop-control" in owners.values():
-        second = read(reports / "sdk-control.csv")
-        require(
-            len(control) == 2
-            and control.keys() <= bundles.keys()
-            and set(control.values()) == {r["package_sha256"] for r in second}
-            and {r["commit"] for r in second} == {runs[0]["revision"]},
-            "desktop control build differs from tested binaries",
-        )
+    desktop_rebuilds(extra, bundles, reports, runs[0]["revision"])
     require(
         len(bundles) == 7 and set(bundles.values()) == {r["package_sha256"] for r in packages},
         "package set differs from tested binaries",

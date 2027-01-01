@@ -114,7 +114,7 @@ header a{white-space:nowrap}#version{margin-right:12px}
 </style>
 <header>
 <h1>libheif-rs　功能兼容性矩阵</h1>
-<p><span id="version"></span> <a href="https://github.com/lgdu/libheif-rs/blob/main/docs/roadmap.zh-CN.md">开发计划</a>　·　<a href="https://github.com/lgdu/libheif-rs/blob/main/docs/feature-audit.zh-CN.md">统计口径</a>　·　<a href="https://github.com/lgdu/libheif-rs/blob/main/docs/p24.zh-CN.md">P24 对照报告</a>　·　<a href="https://github.com/lgdu/libheif-rs/blob/main/docs/p23.zh-CN.md">P23 历史报告</a></p>
+<p><span id="version"></span> <a href="https://github.com/lgdu/libheif-rs/blob/main/docs/roadmap.zh-CN.md">开发计划</a>　·　<a href="https://github.com/lgdu/libheif-rs/blob/main/docs/feature-audit.zh-CN.md">统计口径</a>　·　<a href="https://github.com/lgdu/libheif-rs/blob/main/docs/p25.zh-CN.md">P25 对照报告</a>　·　<a href="https://github.com/lgdu/libheif-rs/blob/main/docs/p24.zh-CN.md">P24 历史报告</a></p>
 </header>
 <main>
 <div id="cards" role="group" aria-label="固定范围统计，点击筛选功能"></div>
@@ -208,11 +208,11 @@ const activeSize = data.assessment.length;
 const groups = [...new Set(data.assessment.map(a => a.模块))];
 options("module", [["","全部"], ...groups.map(x => [x, x+" · "+count(a=>a.模块===x)])]);
 const changes = {
-  changed: ["较 P24.0 有变化", a=>a["P24.0 实现"]!==a.实现状态 || a["P24.0 验证"]!==a.验证状态],
-  added: ["新增实现", a=>a["P24.0 实现"]!=="已实现" && a.实现状态==="已实现"],
-  completed: ["新增通过验证", a=>a["P24.0 验证"]!=="已验证" && a.验证状态==="已验证"],
-  regressed: ["实现或验证回退", a=>(a["P24.0 实现"]==="已实现" && a.实现状态!=="已实现") ||
-    (a["P24.0 验证"]==="已验证" && a.验证状态!=="已验证")],
+  changed: ["较 P25.0 有变化", a=>a["P25.0 实现"]!==a.实现状态 || a["P25.0 验证"]!==a.验证状态],
+  added: ["新增实现", a=>a["P25.0 实现"]!=="已实现" && a.实现状态==="已实现"],
+  completed: ["新增通过验证", a=>a["P25.0 验证"]!=="已验证" && a.验证状态==="已验证"],
+  regressed: ["实现或验证回退", a=>(a["P25.0 实现"]==="已实现" && a.实现状态!=="已实现") ||
+    (a["P25.0 验证"]==="已验证" && a.验证状态!=="已验证")],
   previous: ["P23 部分实现", a=>a["P23 实现"]==="部分实现"],
   archived: ["较 P23 有变化", a=>a["P23 实现"]!==a.实现状态 || a["P23 验证"]!==a.验证状态],
   pending: ["未通过全部验证", a=>a.验证状态!=="已验证"],
@@ -258,11 +258,11 @@ for (const key of data.reasons) {
 }
 const cards = [
   ["all","功能总数","","","", "固定验收范围"],
-  ["done","已实现","已实现","","", "P24.0 实现"],
-  ["verified","已验证","","已验证","", "P24.0 验证"],
+  ["done","已实现","已实现","","", "P25.0 实现"],
+  ["verified","已验证","","已验证","", "P25.0 验证"],
   ["difference","差异复现","","差异复现","","保留行为差异"],
-  ["added","新增实现","","","","相对 P24.0","added"],
-  ["completed","新增通过验证","","","","相对 P24.0","completed"],
+  ["added","新增实现","","","","相对 P25.0","added"],
+  ["completed","新增通过验证","","","","相对 P25.0","completed"],
 ];
 for (const [kind, label, impl, check, why, caption, delta] of cards) {
   const n=delta ? count(changes[delta][1]) : count(a=>(!impl || a.实现状态===impl) && (!check || a.验证状态===check) && (!why || a[why]));
@@ -273,7 +273,7 @@ for (const [kind, label, impl, check, why, caption, delta] of cards) {
   if (kind==="done" || kind==="verified") {
     node(card,"span",(n*100/activeSize).toFixed(1)+"%","percent");
     const prior=count(a=>a[caption]===(impl || check));
-    node(card,"span","P24.0 为 "+prior+" / "+activeSize,"hint");
+    node(card,"span","P25.0 为 "+prior+" / "+activeSize,"hint");
     const meter=node(card,"meter","");
     meter.max=activeSize;
     meter.value=n;
@@ -285,7 +285,7 @@ function tag(parent, value, old) {
   const cls = ({"已实现":"ok","已移植":"ok","已验证":"ok","部分实现":"part","局部验证":"part","差异复现":"diff"})[value] || "";
   const cell=node(parent,"td","");
   node(cell,"span",value,"tag "+cls);
-  if (old && old!==value) node(cell,"small","P24.0 "+old,"old");
+  if (old && old!==value) node(cell,"small","P25.0 "+old,"old");
 }
 function paths(parent, references) {
   const list=node(parent,"div","","proofs");
@@ -309,6 +309,7 @@ function featureNote(note, f, a) {
   else node(evidence,"small","尚无运行证据");
   const prior=node(note,"details","");
   node(evidence,"small","P24.0 复核 · "+f["P24.0 实现"]+" · "+f["P24.0 验证"]);
+  node(evidence,"small","P25.0 起点 · "+f["P25.0 实现"]+" · "+f["P25.0 验证"]);
   node(prior,"summary","P23 历史记录 · "+f["P23 实现"]+" · "+f["P23 验证"]);
   if (a) {
     const box=node(prior,"div","","review");
@@ -378,8 +379,8 @@ function render() {
     link(name,r[9].split("/").pop(),data.upstream+"/"+r[9]);
     const detail=node(tr,"td",f ? f.通过条件 : r[3],"source");
     if (f) node(detail,"small","原范围　"+r[3]);
-    tag(tr,r[4],f?.["P24.0 实现"]);
-    tag(tr,r[5],f?.["P24.0 验证"]);
+    tag(tr,r[4],f?.["P25.0 实现"]);
+    tag(tr,r[5],f?.["P25.0 验证"]);
     const note=node(tr,"td","");
     if (f) featureNote(note,f,record(key,r));
     else node(note,"div",r[6]);
@@ -389,7 +390,8 @@ function render() {
       if (key === "api" && calls.has(r[2])) {
         const call = data.desktop[r[2]];
         if (call) {
-          node(details,"strong","P24 桌面客户端 · 两套库各自的调用次数");
+          node(details,"strong","桌面客户端 · 两套库各自的调用次数");
+          link(details,"P25 复测和逐平台摘要",repo+"docs/p25/desktop.csv");
           node(details,"div",call.clients);
           for (const [target, num] of Object.entries(call.counts)) {
             link(details,target+" · "+num+" 次",repo+"docs/p24/p24-direct-"+target+".csv");

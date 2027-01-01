@@ -1,0 +1,5 @@
+phase,run_id,aar,activity_recreate,reused,checked,started,cancelled,resumed,saved,released,restarted,restored,success_marker_once
+trial,53079832823,0.3.0,0,0,2,1,1,1,1,1,1,1,0
+trial,53079832823,0.2.0,0,0,1,1,1,1,1,1,1,1,1
+candidate,53083895432,0.3.0,1,1,1,1,1,1,1,1,1,1,1
+candidate,53083895432,0.2.0,1,1,1,1,1,1,1,1,1,1,1

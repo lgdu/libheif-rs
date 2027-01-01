@@ -1,0 +1,97 @@
+host,version,flags,dispatch,different_settings,different_packets,different_planes,samples,max_delta
+aarch64-gcc,3.3.0,-O2 -DNDEBUG,default,6,5,16,34011,254
+aarch64-gcc,3.3.0,-O2 -DNDEBUG,neon,6,5,16,34011,254
+aarch64-gcc,3.3.0,-O2 -DNDEBUG,rdm,6,5,16,34011,254
+aarch64-gcc,3.3.0,-O2 -DNDEBUG,scalar,0,0,0,0,0
+aarch64-gcc,3.3.0,-O2 -DNDEBUG,sve,6,5,16,34011,254
+aarch64-gcc,3.3.0,-O2 -DNDEBUG,sve2,6,5,16,34011,254
+aarch64-gcc,3.3.0,-O2 -DNDEBUG -fno-strict-aliasing,default,0,0,0,0,0
+aarch64-gcc,3.3.0,-O2 -DNDEBUG -fno-strict-aliasing,neon,0,0,0,0,0
+aarch64-gcc,3.3.0,-O2 -DNDEBUG -fno-strict-aliasing,rdm,0,0,0,0,0
+aarch64-gcc,3.3.0,-O2 -DNDEBUG -fno-strict-aliasing,scalar,0,0,0,0,0
+aarch64-gcc,3.3.0,-O2 -DNDEBUG -fno-strict-aliasing,sve,0,0,0,0,0
+aarch64-gcc,3.3.0,-O2 -DNDEBUG -fno-strict-aliasing,sve2,0,0,0,0,0
+aarch64-gcc,3.4.0-dev,-O2 -DNDEBUG,default,6,5,16,34011,254
+aarch64-gcc,3.4.0-dev,-O2 -DNDEBUG,neon,6,5,16,34011,254
+aarch64-gcc,3.4.0-dev,-O2 -DNDEBUG,rdm,6,5,16,34011,254
+aarch64-gcc,3.4.0-dev,-O2 -DNDEBUG,scalar,0,0,0,0,0
+aarch64-gcc,3.4.0-dev,-O2 -DNDEBUG,sve,6,5,16,34011,254
+aarch64-gcc,3.4.0-dev,-O2 -DNDEBUG,sve2,6,5,16,34011,254
+aarch64-gcc,3.4.0-dev,-O2 -DNDEBUG -fno-strict-aliasing,default,0,0,0,0,0
+aarch64-gcc,3.4.0-dev,-O2 -DNDEBUG -fno-strict-aliasing,neon,0,0,0,0,0
+aarch64-gcc,3.4.0-dev,-O2 -DNDEBUG -fno-strict-aliasing,rdm,0,0,0,0,0
+aarch64-gcc,3.4.0-dev,-O2 -DNDEBUG -fno-strict-aliasing,scalar,0,0,0,0,0
+aarch64-gcc,3.4.0-dev,-O2 -DNDEBUG -fno-strict-aliasing,sve,0,0,0,0,0
+aarch64-gcc,3.4.0-dev,-O2 -DNDEBUG -fno-strict-aliasing,sve2,0,0,0,0,0
+aarch64-clang,3.3.0,-O2 -DNDEBUG,default,0,0,0,0,0
+aarch64-clang,3.3.0,-O2 -DNDEBUG,neon,0,0,0,0,0
+aarch64-clang,3.3.0,-O2 -DNDEBUG,rdm,0,0,0,0,0
+aarch64-clang,3.3.0,-O2 -DNDEBUG,scalar,0,0,0,0,0
+aarch64-clang,3.3.0,-O2 -DNDEBUG,sve,0,0,0,0,0
+aarch64-clang,3.3.0,-O2 -DNDEBUG,sve2,0,0,0,0,0
+aarch64-clang,3.3.0,-O2 -DNDEBUG -fno-strict-aliasing,default,0,0,0,0,0
+aarch64-clang,3.3.0,-O2 -DNDEBUG -fno-strict-aliasing,neon,0,0,0,0,0
+aarch64-clang,3.3.0,-O2 -DNDEBUG -fno-strict-aliasing,rdm,0,0,0,0,0
+aarch64-clang,3.3.0,-O2 -DNDEBUG -fno-strict-aliasing,scalar,0,0,0,0,0
+aarch64-clang,3.3.0,-O2 -DNDEBUG -fno-strict-aliasing,sve,0,0,0,0,0
+aarch64-clang,3.3.0,-O2 -DNDEBUG -fno-strict-aliasing,sve2,0,0,0,0,0
+aarch64-clang,3.4.0-dev,-O2 -DNDEBUG,default,0,0,0,0,0
+aarch64-clang,3.4.0-dev,-O2 -DNDEBUG,neon,0,0,0,0,0
+aarch64-clang,3.4.0-dev,-O2 -DNDEBUG,rdm,0,0,0,0,0
+aarch64-clang,3.4.0-dev,-O2 -DNDEBUG,scalar,0,0,0,0,0
+aarch64-clang,3.4.0-dev,-O2 -DNDEBUG,sve,0,0,0,0,0
+aarch64-clang,3.4.0-dev,-O2 -DNDEBUG,sve2,0,0,0,0,0
+aarch64-clang,3.4.0-dev,-O2 -DNDEBUG -fno-strict-aliasing,default,0,0,0,0,0
+aarch64-clang,3.4.0-dev,-O2 -DNDEBUG -fno-strict-aliasing,neon,0,0,0,0,0
+aarch64-clang,3.4.0-dev,-O2 -DNDEBUG -fno-strict-aliasing,rdm,0,0,0,0,0
+aarch64-clang,3.4.0-dev,-O2 -DNDEBUG -fno-strict-aliasing,scalar,0,0,0,0,0
+aarch64-clang,3.4.0-dev,-O2 -DNDEBUG -fno-strict-aliasing,sve,0,0,0,0,0
+aarch64-clang,3.4.0-dev,-O2 -DNDEBUG -fno-strict-aliasing,sve2,0,0,0,0,0
+x86_64-gcc,3.3.0,-O2 -DNDEBUG,avx,0,0,0,0,0
+x86_64-gcc,3.3.0,-O2 -DNDEBUG,avx2,0,0,0,0,0
+x86_64-gcc,3.3.0,-O2 -DNDEBUG,default,0,0,0,0,0
+x86_64-gcc,3.3.0,-O2 -DNDEBUG,scalar,0,0,0,0,0
+x86_64-gcc,3.3.0,-O2 -DNDEBUG,sse41,0,0,0,0,0
+x86_64-gcc,3.3.0,-O2 -DNDEBUG,sse42,0,0,0,0,0
+x86_64-gcc,3.3.0,-O2 -DNDEBUG -fno-strict-aliasing,avx,0,0,0,0,0
+x86_64-gcc,3.3.0,-O2 -DNDEBUG -fno-strict-aliasing,avx2,0,0,0,0,0
+x86_64-gcc,3.3.0,-O2 -DNDEBUG -fno-strict-aliasing,default,0,0,0,0,0
+x86_64-gcc,3.3.0,-O2 -DNDEBUG -fno-strict-aliasing,scalar,0,0,0,0,0
+x86_64-gcc,3.3.0,-O2 -DNDEBUG -fno-strict-aliasing,sse41,0,0,0,0,0
+x86_64-gcc,3.3.0,-O2 -DNDEBUG -fno-strict-aliasing,sse42,0,0,0,0,0
+x86_64-gcc,3.4.0-dev,-O2 -DNDEBUG,avx,0,0,0,0,0
+x86_64-gcc,3.4.0-dev,-O2 -DNDEBUG,avx2,0,0,0,0,0
+x86_64-gcc,3.4.0-dev,-O2 -DNDEBUG,default,0,0,0,0,0
+x86_64-gcc,3.4.0-dev,-O2 -DNDEBUG,scalar,0,0,0,0,0
+x86_64-gcc,3.4.0-dev,-O2 -DNDEBUG,sse41,0,0,0,0,0
+x86_64-gcc,3.4.0-dev,-O2 -DNDEBUG,sse42,0,0,0,0,0
+x86_64-gcc,3.4.0-dev,-O2 -DNDEBUG -fno-strict-aliasing,avx,0,0,0,0,0
+x86_64-gcc,3.4.0-dev,-O2 -DNDEBUG -fno-strict-aliasing,avx2,0,0,0,0,0
+x86_64-gcc,3.4.0-dev,-O2 -DNDEBUG -fno-strict-aliasing,default,0,0,0,0,0
+x86_64-gcc,3.4.0-dev,-O2 -DNDEBUG -fno-strict-aliasing,scalar,0,0,0,0,0
+x86_64-gcc,3.4.0-dev,-O2 -DNDEBUG -fno-strict-aliasing,sse41,0,0,0,0,0
+x86_64-gcc,3.4.0-dev,-O2 -DNDEBUG -fno-strict-aliasing,sse42,0,0,0,0,0
+x86_64-clang,3.3.0,-O2 -DNDEBUG,avx,0,0,0,0,0
+x86_64-clang,3.3.0,-O2 -DNDEBUG,avx2,0,0,0,0,0
+x86_64-clang,3.3.0,-O2 -DNDEBUG,default,0,0,0,0,0
+x86_64-clang,3.3.0,-O2 -DNDEBUG,scalar,0,0,0,0,0
+x86_64-clang,3.3.0,-O2 -DNDEBUG,sse41,0,0,0,0,0
+x86_64-clang,3.3.0,-O2 -DNDEBUG,sse42,0,0,0,0,0
+x86_64-clang,3.3.0,-O2 -DNDEBUG -fno-strict-aliasing,avx,0,0,0,0,0
+x86_64-clang,3.3.0,-O2 -DNDEBUG -fno-strict-aliasing,avx2,0,0,0,0,0
+x86_64-clang,3.3.0,-O2 -DNDEBUG -fno-strict-aliasing,default,0,0,0,0,0
+x86_64-clang,3.3.0,-O2 -DNDEBUG -fno-strict-aliasing,scalar,0,0,0,0,0
+x86_64-clang,3.3.0,-O2 -DNDEBUG -fno-strict-aliasing,sse41,0,0,0,0,0
+x86_64-clang,3.3.0,-O2 -DNDEBUG -fno-strict-aliasing,sse42,0,0,0,0,0
+x86_64-clang,3.4.0-dev,-O2 -DNDEBUG,avx,0,0,0,0,0
+x86_64-clang,3.4.0-dev,-O2 -DNDEBUG,avx2,0,0,0,0,0
+x86_64-clang,3.4.0-dev,-O2 -DNDEBUG,default,0,0,0,0,0
+x86_64-clang,3.4.0-dev,-O2 -DNDEBUG,scalar,0,0,0,0,0
+x86_64-clang,3.4.0-dev,-O2 -DNDEBUG,sse41,0,0,0,0,0
+x86_64-clang,3.4.0-dev,-O2 -DNDEBUG,sse42,0,0,0,0,0
+x86_64-clang,3.4.0-dev,-O2 -DNDEBUG -fno-strict-aliasing,avx,0,0,0,0,0
+x86_64-clang,3.4.0-dev,-O2 -DNDEBUG -fno-strict-aliasing,avx2,0,0,0,0,0
+x86_64-clang,3.4.0-dev,-O2 -DNDEBUG -fno-strict-aliasing,default,0,0,0,0,0
+x86_64-clang,3.4.0-dev,-O2 -DNDEBUG -fno-strict-aliasing,scalar,0,0,0,0,0
+x86_64-clang,3.4.0-dev,-O2 -DNDEBUG -fno-strict-aliasing,sse41,0,0,0,0,0
+x86_64-clang,3.4.0-dev,-O2 -DNDEBUG -fno-strict-aliasing,sse42,0,0,0,0,0

@@ -25,7 +25,7 @@ REASONS = ("Rust 功能缺失", "范围内待验证", "原版问题", "第三方
 RESULTS = ("编号", "条目", "实现状态", "验证状态", "实现依据", "验证依据", "核对结果", *REASONS)
 CSV_FIELDS = (
     "编号", "模块", "条目", "上游声明或范围", "通过条件", "上游位置",
-    "P23 实现", "P23 验证", "P24.0 实现", "P24.0 验证", *RESULTS[2:],
+    "P23 实现", "P23 验证", "P24.0 实现", "P24.0 验证", "P25.0 实现", "P25.0 验证", *RESULTS[2:],
 )
 IMPL = {"已实现", "部分实现", "未实现"}
 CHECKS = {"已验证", "局部验证", "差异复现", "仅源码核对", "未验证"}
@@ -148,12 +148,15 @@ def records(features, findings=None, criteria=CRITERIA):
     decisions = read_table(FINDINGS if findings is None else findings, RESULTS)
     if decisions.keys() != {r["编号"] for r in keys.values()}:
         raise ValueError("Assessment must cover each contract exactly once")
-    # Like P23, the P24.0 snapshot provides comparison fields only.
-    with (ROOT / "docs/p24/baseline.csv").open(newline="", encoding="utf-8") as f:
-        archive = list(csv.DictReader(f))
-    baseline = {r["编号"]: r for r in archive}
-    if len(archive) != len(baseline) or decisions.keys() != baseline.keys():
-        raise ValueError("P24.0 comparison must cover each contract exactly once")
+    # Snapshots supply comparison columns only, never the live verdict.
+    baselines = {}
+    for phase in ("P24", "P25"):
+        with (ROOT / f"docs/{phase.lower()}/baseline.csv").open(newline="", encoding="utf-8") as f:
+            archive = list(csv.DictReader(f))
+        baseline = {r["编号"]: r for r in archive}
+        if len(archive) != len(baseline) or decisions.keys() != baseline.keys():
+            raise ValueError(f"{phase}.0 comparison must cover each contract exactly once")
+        baselines[phase] = baseline
     out = []
     for row in features:
         key = row.group, row.name
@@ -163,12 +166,15 @@ def records(features, findings=None, criteria=CRITERIA):
             raise ValueError(f"Wrong assessment for {rule['编号']}")
         check_result(item)
         old_impl, old_check = history[key]
-        base = baseline[rule["编号"]]
-        if base["条目"] != row.name:
-            raise ValueError(f"Wrong P24.0 comparison for {rule['编号']}")
+        previous = {}
+        for phase, baseline in baselines.items():
+            base = baseline[rule["编号"]]
+            if base["条目"] != row.name:
+                raise ValueError(f"Wrong {phase}.0 comparison for {rule['编号']}")
+            for field in ("实现", "验证"):
+                previous[f"{phase}.0 {field}"] = base[field + "状态"]
         out.append({**rule, "上游声明或范围": row.detail, "上游位置": row.origin,
-                    "P23 实现": old_impl, "P23 验证": old_check,
-                    "P24.0 实现": base["实现状态"], "P24.0 验证": base["验证状态"], **item})
+                    "P23 实现": old_impl, "P23 验证": old_check, **previous, **item})
     return out
 
 
@@ -176,9 +182,11 @@ def project(row, result):
     """Show current proofs first and preserve earlier references for historical checks."""
     paths = result["实现依据"].split() + result["验证依据"].split() + row.evidence.split()
     notes = [result["核对结果"]] + [f"{k}　{result[k]}" for k in REASONS if result[k]]
+    current = next((stage for stage in ("P25", "P24")
+                    if any(p.startswith(f"docs/{stage.lower()}/") for p in result["验证依据"].split())), row.phase)
     return replace(
         row, implementation=result["实现状态"], verification=result["验证状态"],
-        phase="P24" if any(p.startswith("docs/p24/") for p in result["验证依据"].split()) else row.phase,
+        phase=current,
         gap=" ".join(notes), evidence=" ".join(dict.fromkeys(paths))
     )
 

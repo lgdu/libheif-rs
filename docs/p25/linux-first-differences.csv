@@ -1,0 +1,6 @@
+arch,file,target_ms,field,reference,first
+x86_64,switches-stsd-flat.mp4,80,gst,match,no-output
+x86_64,switches-stsd-flat.mp4,80,gst_ms,80,
+x86_64,switches-stsd-flat.mp4,80,gst_duration_ms,40,
+x86_64,switches-stsd-flat.mp4,80,gst_sha256,7c337dd8d6417981dcb7ad844012035a1c18d64675d6b5b83d2014b72326660e,
+x86_64,switches-stsd-flat.mp4,80,gst_raw_ms,80,

@@ -1,0 +1,74 @@
+test,host,provider,file,mode,target_ms,trial,field,trial_value,candidate_value
+negotiation,aarch64,libde265,switches-stsd-flat.mp4,,160,2,decoder_input_ms,160 200 240 280 320,160 200 240 280
+negotiation,aarch64,libde265,switches-stsd-time.mp4,,160,1,decoder_input_ms,160 200 240 280 320,160 200 240 280 320 360
+negotiation,aarch64,libde265,switches-stsd-sync.mp4,,160,1,decoder_input_ms,160 200 240 280 320 360,160 200 240 280 320
+negotiation,aarch64,libde265,switches-stsd-sync.mp4,,160,1,decoder_output_ms,160 200 240,160 200
+negotiation,aarch64,libde265-rs,switches-stsd-sync.mp4,,160,1,decoder_input_ms,160 200 240 280 320,160 200 240 280
+negotiation,aarch64,libde265-rs,switches-stsd-sync.mp4,,160,2,decoder_input_ms,160 200 240 280 320,160 200 240 280
+negotiation,aarch64,libde265-rs,switches-hvc1-time.mp4,,160,2,decoder_input_ms,160 200 240 280,160 200 240 280 320
+negotiation,aarch64,libde265-rs,switches-hvc1-time.mp4,,160,2,decoder_output_ms,160,160 200
+negotiation,aarch64,libde265-rs,switches-hvc1-sync.mp4,,160,2,decoder_input_ms,160 200 240 280 320,160 200 240 280
+negotiation,aarch64,libde265,switches-hev1-flat.mp4,,80,2,decoder_input_ms,80 120 160 200,80 120 160 200 240
+negotiation,aarch64,libde265,switches-hev1-flat.mp4,,120,2,decoder_input_ms,80 120 160 200 240 280,80 120 160 200 240
+negotiation,aarch64,libde265,switches-hev1-time.mp4,,160,2,decoder_input_ms,160 200 240 280,160 200 240 280 320
+negotiation,x86_64,libde265,switch.mov,,80,1,got_yuv,7c337dd8d6417981dcb7ad844012035a1c18d64675d6b5b83d2014b72326660e,
+negotiation,x86_64,libde265,switch.mov,,80,1,actual_ms,80,
+negotiation,x86_64,libde265,switch.mov,,80,1,presented_ns,80000000,
+negotiation,x86_64,libde265,switch.mov,,80,1,duration_ns,40000000,
+negotiation,x86_64,libde265,switch.mov,,80,1,size,128x256,
+negotiation,x86_64,libde265,switch.mov,,80,1,observed,match,no-output
+negotiation,x86_64,libde265,switch.mov,,80,1,phase,done,stop
+negotiation,x86_64,libde265,switch.mov,,80,1,closed,1,0
+negotiation,x86_64,libde265,switch.mov,,80,1,decoder_input_ms,80 120,80
+negotiation,x86_64,libde265,switch.mov,,80,1,decoder_output_ms,80 120,
+negotiation,x86_64,libde265,switch.mov,,80,1,decoder_size,128x256,
+negotiation,x86_64,libde265,switch.mov,,80,1,decoder_duration_ms,40,
+negotiation,x86_64,libde265,switch.mov,,120,1,got_yuv,,e1dc4bcff55eac507b3db5ca6473e55841cc7b96241080b2d153ab918bb1b248
+negotiation,x86_64,libde265,switch.mov,,120,1,actual_ms,,120
+negotiation,x86_64,libde265,switch.mov,,120,1,presented_ns,,120000000
+negotiation,x86_64,libde265,switch.mov,,120,1,duration_ns,,40000000
+negotiation,x86_64,libde265,switch.mov,,120,1,size,,128x256
+negotiation,x86_64,libde265,switch.mov,,120,1,observed,no-output,match
+negotiation,x86_64,libde265,switch.mov,,120,1,phase,stop,done
+negotiation,x86_64,libde265,switch.mov,,120,1,closed,0,1
+negotiation,x86_64,libde265,switch.mov,,120,1,parser_config,,595fdba504eb
+negotiation,x86_64,libde265,switch.mov,,120,1,decoder_config,,595fdba504eb
+negotiation,x86_64,libde265,switch.mov,,120,1,nals,,1
+negotiation,x86_64,libde265,switch.mov,,120,1,decoder_input_ms,80,80 120
+negotiation,x86_64,libde265,switch.mov,,120,1,decoder_output_ms,,120
+negotiation,x86_64,libde265,switch.mov,,120,1,decoder_size,,128x256
+negotiation,x86_64,libde265,switch.mov,,120,1,decoder_duration_ms,,40
+negotiation,x86_64,libde265-rs,switches-stsd-flat.mp4,,80,1,decoder_input_ms,80 120 160 200 240,80 120 160 200
+negotiation,x86_64,libde265,switches-stsd-flat.mp4,,160,2,decoder_input_ms,160 200 240 280,160 200 240 280 320
+negotiation,x86_64,libde265-rs,switches-stsd-time.mp4,,160,1,decoder_input_ms,160 200 240 280 320,160 200 240 280
+negotiation,x86_64,libde265,switches-stsd-time.mp4,,160,2,decoder_input_ms,160 200 240 280,160 200 240 280 320 360
+negotiation,x86_64,libde265,switches-stsd-time.mp4,,160,2,decoder_output_ms,160,160 200 240
+negotiation,x86_64,libde265,switches-stsd-sync.mp4,,160,1,decoder_input_ms,160 200 240 280 320,160 200 240 280
+negotiation,x86_64,libde265,switches-stsd-sync.mp4,,160,1,decoder_output_ms,160 200,160
+negotiation,x86_64,libde265-rs,switches-stsd-sync.mp4,,160,2,decoder_output_ms,160,160 200
+negotiation,x86_64,libde265,switches-stsd-sync.mp4,,160,2,decoder_output_ms,160 200 240,160 200 240 280
+negotiation,x86_64,libde265-rs,switches-hvc1-flat.mp4,,80,1,decoder_input_ms,80 120 160 200,80 120 160 200 240
+negotiation,x86_64,libde265-rs,switches-hvc1-flat.mp4,,80,1,decoder_output_ms,80,80 120
+negotiation,x86_64,libde265,switches-hvc1-flat.mp4,,120,1,decoder_input_ms,80 120 160 200 240 280,80 120 160 200 240
+negotiation,x86_64,libde265,switches-hvc1-flat.mp4,,160,1,decoder_input_ms,160 200 240 280 320,160 200 240 280
+negotiation,x86_64,libde265,switches-hvc1-flat.mp4,,280,1,decoder_input_ms,240 280 320 360 400,240 280 320 360 400 440
+negotiation,x86_64,libde265-rs,switches-hvc1-time.mp4,,160,2,decoder_input_ms,160 200 240 280 320,160 200 240 280
+negotiation,x86_64,libde265-rs,switches-hvc1-time.mp4,,160,2,decoder_output_ms,160 200,160
+negotiation,x86_64,libde265,switches-hvc1-time.mp4,,160,2,decoder_input_ms,160 200 240 280 320,160 200 240 280 320 360
+negotiation,x86_64,libde265,switches-hvc1-time.mp4,,160,2,decoder_output_ms,160,160 200 240
+negotiation,x86_64,libde265-rs,switches-hvc1-sync.mp4,,160,1,decoder_input_ms,160 200 240 280 320,160 200 240 280
+negotiation,x86_64,libde265-rs,switches-hvc1-sync.mp4,,160,2,decoder_input_ms,160 200 240 280 320,160 200 240 280
+tail,aarch64,libde265,switch.mov,single,120,1,invalid_size,1,0
+tail,aarch64,libde265,switch.mov,single,120,1,map_error,1,0
+tail,aarch64,libde265,switch.mov,single,120,16,invalid_size,0,1
+tail,aarch64,libde265,switch.mov,single,120,16,map_error,0,1
+tail,x86_64,libde265,switch.mov,single,120,3,invalid_size,0,1
+tail,x86_64,libde265,switch.mov,single,120,3,map_error,0,1
+tail,x86_64,libde265,switch.mov,single,120,5,invalid_size,0,1
+tail,x86_64,libde265,switch.mov,single,120,5,map_error,0,1
+tail,x86_64,libde265,switch.mov,single,120,14,invalid_size,0,1
+tail,x86_64,libde265,switch.mov,single,120,14,map_error,0,1
+tail,x86_64,libde265,switch.mov,single,120,15,invalid_size,1,0
+tail,x86_64,libde265,switch.mov,single,120,15,map_error,1,0
+tail,x86_64,libde265,switch.mov,single,120,16,invalid_size,0,1
+tail,x86_64,libde265,switch.mov,single,120,16,map_error,0,1

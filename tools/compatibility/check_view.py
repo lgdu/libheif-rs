@@ -29,7 +29,7 @@ def check(engine, page, html, rows):
 
     expect(len(rows))
     for key, field, value in [("added", "实现", "已实现"), ("completed", "验证", "已验证")]:
-        updated = [r for r in rows if r["P24.0 " + field] != value and r[field + "状态"] == value]
+        updated = [r for r in rows if r["P25.0 " + field] != value and r[field + "状态"] == value]
         page.locator(f'#cards button[data-kind="{key}"]').click()
         expect(len(updated))
         if updated:
@@ -39,9 +39,9 @@ def check(engine, page, html, rows):
                 raise ValueError(f"{engine}: wrong CSV for {key}")
 
     page.select_option("#change", "changed")
-    expect(sum(any(r["P24.0 " + k] != r[k + "状态"] for k in ("实现", "验证")) for r in rows))
+    expect(sum(any(r["P25.0 " + k] != r[k + "状态"] for k in ("实现", "验证")) for r in rows))
     page.select_option("#change", "regressed")
-    expect(sum(any(r["P24.0 " + k] == "已" + k and r[k + "状态"] != "已" + k
+    expect(sum(any(r["P25.0 " + k] == "已" + k and r[k + "状态"] != "已" + k
                    for k in ("实现", "验证")) for r in rows))
     page.select_option("#change", "previous")
     expect(sum(r["P23 实现"] == "部分实现" for r in rows))
@@ -57,6 +57,8 @@ def check(engine, page, html, rows):
     expect(1)
     if page.locator('#body a[href*="/p24/p24-direct-"]').count() != 5:
         raise ValueError("missing desktop ABI reports")
+    if not page.locator('#body a[href$="/p25/desktop.csv"]').count():
+        raise ValueError("missing candidate ABI summary")
     page.click("#clearFilters")
     page.set_viewport_size({"width": 390, "height": 844})
     page.fill("#query", "F021")

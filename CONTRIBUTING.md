@@ -36,14 +36,20 @@ The [current audit](docs/feature-audit.zh-CN.md) and [row data](docs/feature-aud
 cover the full feature inventory. Open the HTML report with `#F059`, `#rust`,
 `#pending` or `#devices` to inspect a feature, missing implementations,
 outstanding checks or physical device work. Export downloads every matching row.
-The [P23 review](docs/p23/review.csv) and the [P24.0 baseline](docs/p24/baseline.csv)
-are separate historical comparisons. See the [replay guide](docs/p24.zh-CN.md#如何复核)
+The [P23 review](docs/p23/review.csv), [P24.0 baseline](docs/p24/baseline.csv)
+and [P25.0 baseline](docs/p25/baseline.csv) are independent snapshots.
+Use the [P25 replay guide](docs/p25.zh-CN.md#如何复核)
 for native observations, public inputs and package checks. To audit the saved
 evidence without downloading samples, run the following commands.
 
 ```sh
 python3 -m unittest discover -s benchmarks/c-api -p 'test_p24*.py'
 python3 -m unittest discover -s tools/compatibility -p 'test_p24.py'
+python3 -m unittest discover -s benchmarks/c-api -p 'test_p25*.py'
+python3 -m unittest discover -s tools/compatibility -p 'test_p25*.py'
+python3 benchmarks/sequence/p232/tail_report.py docs/p25 --controls docs/p24 --check
+python3 benchmarks/sequence/p232/negotiation_report.py docs/p25 --check
+python3 benchmarks/sequence/p232/caps_report.py docs/p25 --check
 ```
 
 For the interactive checks, install Playwright and its Chromium and Firefox
@@ -60,7 +66,8 @@ These tests derive the expected filtered counts and CSV rows from the audit.
 Put exploratory cases in the next review plan. A changed acceptance condition requires a new edition, a migration note explaining every affected ID, review of the canonical scope digest and an explicit comparison with the previous edition. Keep earlier results available.
 
 ### Other inventories
-- For an extracted row, copy the table stem and the exact category, module, name and upstream location into [status.tsv](tools/compatibility/status.tsv). Supply implementation, verification, gap, repository evidence paths separated by spaces and phase. Use the existing Chinese labels. Include a reproducible test or a comparison report for every verified claim. Duplicate keys, obsolete entries and missing evidence paths fail validation.
+- For the 186 options in the [P25 configuration baseline](docs/p25/config-baseline.csv), edit [p25-config.tsv](tools/compatibility/p25-config.tsv) and cite the test or comparison supporting each decision. Check both the observed defaults and the effect of the setting. Preserve the baseline, including the original source locations.
+- For an extracted row outside the P25 review, copy the table stem and the exact category, module, name and upstream location into [status.tsv](tools/compatibility/status.tsv). Supply implementation, verification, gap, repository evidence paths separated by spaces and phase. Use the existing Chinese labels. Include a reproducible test or a comparison report for every verified claim. Duplicate keys, obsolete entries and missing evidence paths fail validation.
 - Keep C ABI claims distinct from Rust equivalents. A similar test is a lead. Mark a port verified only after checking the original inputs, assertions and conditional branches. When a known difference starts matching, review it, update the matrix and keep a positive regression case in [the AVIF probe](tools/compatibility/probe.py) or [the HEIC comparison tests](benchmarks/libheif/test_benchmark.py).
 - For an upstream bump, update the benchmark and inventory pins together. Review the header manifest, release-specific extraction checks, options, registration forms, test counts and changed source anchors before accepting regenerated output. Run the reference export check on a clean build. Check upstream licensing and attribution when porting code.
 

@@ -1,0 +1,1681 @@
+crate,harness,test,x86_64,aarch64
+heif,unittests src/lib.rs,annotations::still_edits_are_lazy_and_shared_after_context_release,regular,regular
+heif,unittests src/lib.rs,annotations::upstream_retained_text_budget,regular,regular
+heif,unittests src/lib.rs,auxiliary::c_layout,regular,regular
+heif,unittests src/lib.rs,auxiliary::upstream_bounded_dependency_dump,regular,regular
+heif,unittests src/lib.rs,composite::tests::duplicate_alpha_does_not_consume_source,regular,regular
+heif,unittests src/lib.rs,composite::tests::overlay_checks_every_plane_before_blending,regular,regular
+heif,unittests src/lib.rs,composite::tests::overlay_clamps_alpha,regular,regular
+heif,unittests src/lib.rs,composite::tests::overlay_independent_alpha_precision_and_clipping,regular,regular
+heif,unittests src/lib.rs,composite::tests::overlay_mono_opaque,regular,regular
+heif,unittests src/lib.rs,composite::tests::overlay_mono_rejects_short_alpha,regular,regular
+heif,unittests src/lib.rs,composite::tests::overlay_rejects_incompatible_storage,regular,regular
+heif,unittests src/lib.rs,context::track_input_reuses_owned_movie_and_survives_document_replacement,regular,regular
+heif,unittests src/lib.rs,context::upstream::upstream_encode_explicit_profile,regular,regular
+heif,unittests src/lib.rs,context::upstream::upstream_file_layout,fixtures,fixtures
+heif,unittests src/lib.rs,context::upstream::upstream_ftyp_limit_is_not_missing,fixtures,fixtures
+heif,unittests src/lib.rs,context::upstream::upstream_ftyp_zero_means_unlimited,fixtures,fixtures
+heif,unittests src/lib.rs,context::upstream::upstream_meta_to_eof,fixtures,fixtures
+heif,unittests src/lib.rs,context::upstream::upstream_mini_to_eof,fixtures,fixtures
+heif,unittests src/lib.rs,context::upstream::upstream_moov_to_eof,fixtures,fixtures
+heif,unittests src/lib.rs,context::upstream::upstream_oversized_clap,fixtures,fixtures
+heif,unittests src/lib.rs,context::upstream::upstream_profile_read_once,fixtures,fixtures
+heif,unittests src/lib.rs,context::upstream::upstream_profile_setting_is_not_an_association,regular,regular
+heif,unittests src/lib.rs,decode::output::contracts::color_matrix_roundtrips,regular,regular
+heif,unittests src/lib.rs,decode::output::contracts::composite_luma_and_checkerboard,regular,regular
+heif,unittests src/lib.rs,decode::output::contracts::convert_independent_alpha_depths,regular,regular
+heif,unittests src/lib.rs,decode::output::contracts::declared_plane_shapes_match_operator_results,regular,regular
+heif,unittests src/lib.rs,decode::output::contracts::every_success_returns_requested_format,regular,regular
+heif,unittests src/lib.rs,decode::output::contracts::plan_independent_alpha_depths,regular,regular
+heif,unittests src/lib.rs,decode::output::contracts::reject_contradictory_output_states,regular,regular
+heif,unittests src/lib.rs,decode::output::contracts::reject_unsupported_matrices,regular,regular
+heif,unittests src/lib.rs,decode::output::contracts::rgb24_large_row_offset,regular,regular
+heif,unittests src/lib.rs,decode::output::contracts::rgb_to_yuv_only_planar_targets,regular,regular
+heif,unittests src/lib.rs,decode::output::tests::dropping_444_alpha_widens_yuv_before_rgb,regular,regular
+heif,unittests src/lib.rs,decode::output::tests::monochrome_with_independent_alpha_and_wide_words,regular,regular
+heif,unittests src/lib.rs,decode::output::tests::native_and_explicit_profile_preserve_different_codes,regular,regular
+heif,unittests src/lib.rs,decode::output::tests::normalized_yuv_noop_preserves_independent_alpha,regular,regular
+heif,unittests src/lib.rs,decode::output::tests::odd_yuv12_keeps_two_chroma_samples_and_truncates_only_on_request,regular,regular
+heif,unittests src/lib.rs,decode::output::tests::planar_rgb_reorders_identity_gbr_channels,regular,regular
+heif,unittests src/lib.rs,decode::tests::distinguish_missing_selector_from_other_missing_boxes,regular,regular
+heif,unittests src/lib.rs,decode::tests::repacks_overlapping_rows_and_checks_the_source_extent,regular,regular
+heif,unittests src/lib.rs,encode::pixels::operators::sharp_reduces_original_alpha_without_treating_it_as_color,regular,regular
+heif,unittests src/lib.rs,encode::pixels::operators::sharp_yuv_formats_and_policy,regular,regular
+heif,unittests src/lib.rs,encode::pixels::operators::sharp_yuv_rejects_out_of_range_samples,regular,regular
+heif,unittests src/lib.rs,encode::pixels::tests::wide_input_orders_and_range_checks,regular,regular
+heif,unittests src/lib.rs,encoder::parameters::public_parameter_layout,regular,regular
+heif,unittests src/lib.rs,encoder::settings::independent_alpha_overrides_and_lossless_reset,regular,regular
+heif,unittests src/lib.rs,encoder::settings::storage_controls_do_not_create_codec_parameters,regular,regular
+heif,unittests src/lib.rs,encoder::settings::x265_repeated_keys_and_failed_writes_preserve_precedence,regular,regular
+heif,unittests src/lib.rs,guard_tests::guard_allocation_error,regular,regular
+heif,unittests src/lib.rs,guard_tests::guard_length_error,regular,regular
+heif,unittests src/lib.rs,guard_tests::guard_non_string_payload,regular,regular
+heif,unittests src/lib.rs,guard_tests::guard_passthrough,regular,regular
+heif,unittests src/lib.rs,guard_tests::guard_unexpected_error,regular,regular
+heif,unittests src/lib.rs,ids::upstream_ids::allocate_last_id_once,regular,regular
+heif,unittests src/lib.rs,ids::upstream_ids::exhausted_id_stays_exhausted,regular,regular
+heif,unittests src/lib.rs,ids::upstream_ids::independent_namespaces,regular,regular
+heif,unittests src/lib.rs,ids::upstream_ids::reserved_ids_never_reused,regular,regular
+heif,unittests src/lib.rs,ids::upstream_ids::unified_namespaces,regular,regular
+heif,unittests src/lib.rs,ids::upstream_ids::unique_increasing_ids,regular,regular
+heif,unittests src/lib.rs,image::area::capture_tests::private_and_bayer_crop_survives_native_slots,regular,regular
+heif,unittests src/lib.rs,image::background::tests::checkerboard_uses_the_secondary_square_first_and_truncates_alpha,regular,regular
+heif,unittests src/lib.rs,image::background::tests::monochrome_scales_coverage_before_composition,regular,regular
+heif,unittests src/lib.rs,image::components::sensors::c_layout,regular,regular
+heif,unittests src/lib.rs,image::components::sensors::display::capture_tests::crop_rephases_polarization_and_gathers_native_nuc_values,regular,regular
+heif,unittests src/lib.rs,image::components::sensors::upstream::upstream_clone_description,regular,regular
+heif,unittests src/lib.rs,image::components::sensors::upstream::upstream_crop_description,regular,regular
+heif,unittests src/lib.rs,image::components::sensors::upstream::upstream_rotate_description,regular,regular
+heif,unittests src/lib.rs,image::tests::odd_planar_rows_use_channel_geometry_and_byte_strides,regular,regular
+heif,unittests src/lib.rs,image::tests::validates_plane_lengths_and_byte_stride_before_publication,regular,regular
+heif,unittests src/lib.rs,image::unci::c_layout,regular,regular
+heif,unittests src/lib.rs,image::writable::contracts::bytes_per_sample_for_all_depths,regular,regular
+heif,unittests src/lib.rs,image::writable::contracts::canonical_visual_layouts,regular,regular
+heif,unittests src/lib.rs,image::writable::contracts::ceil_subsampled_planes,regular,regular
+heif,unittests src/lib.rs,image::writable::contracts::conversions_validate_source_before_no_op,regular,regular
+heif,unittests src/lib.rs,image::writable::contracts::crop_center_pixels,regular,regular
+heif,unittests src/lib.rs,image::writable::contracts::crop_chroma_dimensions,regular,regular
+heif,unittests src/lib.rs,image::writable::contracts::crop_rejects_short_plane,regular,regular
+heif,unittests src/lib.rs,image::writable::contracts::extend_padding_preserves_visible_plane,regular,regular
+heif,unittests src/lib.rs,image::writable::contracts::extract_rejects_short_plane,regular,regular
+heif,unittests src/lib.rs,image::writable::contracts::fill_native_words_and_interleaved_components,regular,regular
+heif,unittests src/lib.rs,image::writable::contracts::grow_and_zero_new_pixels,regular,regular
+heif,unittests src/lib.rs,image::writable::contracts::independent_depth_plane_dimensions,regular,regular
+heif,unittests src/lib.rs,image::writable::contracts::nearest_alpha_and_luma,regular,regular
+heif,unittests src/lib.rs,image::writable::contracts::noncanonical_visual_layouts,regular,regular
+heif,unittests src/lib.rs,image::writable::contracts::packed_component_depth_contract,regular,regular
+heif,unittests src/lib.rs,image::writable::contracts::padding_cannot_shrink_height,regular,regular
+heif,unittests src/lib.rs,image::writable::contracts::padding_cannot_shrink_width,regular,regular
+heif,unittests src/lib.rs,image::writable::contracts::padding_rejects_negative_dimensions,regular,regular
+heif,unittests src/lib.rs,image::writable::contracts::reject_oversized_cb,regular,regular
+heif,unittests src/lib.rs,image::writable::contracts::reject_rounded_down_chroma,regular,regular
+heif,unittests src/lib.rs,image::writable::contracts::reject_visible_height_shrink,regular,regular
+heif,unittests src/lib.rs,image::writable::contracts::reject_visible_width_shrink,regular,regular
+heif,unittests src/lib.rs,image::writable::contracts::scale_rejects_duplicate_channel,regular,regular
+heif,unittests src/lib.rs,image::writable::contracts::scale_rejects_short_alpha,regular,regular
+heif,unittests src/lib.rs,image::writable::contracts::scale_rejects_short_luma,regular,regular
+heif,unittests src/lib.rs,image::writable::contracts::unchanged_extent_is_valid,regular,regular
+heif,unittests src/lib.rs,image::writable::contracts::unsigned_sample_limits_and_byte_order,regular,regular
+heif,unittests src/lib.rs,layout::homogeneous_structs,regular,regular
+heif,unittests src/lib.rs,layout::item_and_profile_layouts_match_the_original_headers,regular,regular
+heif,unittests src/lib.rs,layout::public_encoding_structs_match_c_size_alignment_and_offsets,regular,regular
+heif,unittests src/lib.rs,layout::public_read_structs_match_c_size_alignment_and_offsets,regular,regular
+heif,unittests src/lib.rs,limits::tests::a_derived_table_may_only_reduce_the_context_limits,regular,regular
+heif,unittests src/lib.rs,limits::tests::aligned_plane_budgets_include_padding_and_slack,regular,regular
+heif,unittests src/lib.rs,limits::tests::concurrent_reservations_and_release_use_one_account,regular,regular
+heif,unittests src/lib.rs,limits::tests::metadata_and_sequence_counts_are_checked_before_decode,regular,regular
+heif,unittests src/lib.rs,limits::tests::mini_payload_charges_both_limits_and_releases_after_use,regular,regular
+heif,unittests src/lib.rs,limits::tests::presentation_tables_share_a_budget_across_tracks,regular,regular
+heif,unittests src/lib.rs,limits::tests::retained_frame_blocks_are_atomic_and_reusable,regular,regular
+heif,unittests src/lib.rs,limits::tests::sequence_aux_counts_and_description_properties,regular,regular
+heif,unittests src/lib.rs,limits::tests::standalone_and_referenced_packet_charges_keep_all_extents_and_limits,regular,regular
+heif,unittests src/lib.rs,limits::tests::writable_planes_share_the_decode_budget_and_release_after_context,regular,regular
+heif,unittests src/lib.rs,metadata::property::tests::crop_keeps_asymmetric_rounding,regular,regular
+heif,unittests src/lib.rs,metadata::tai::tests::copies_preserve_version_and_skip_absent_prefix,regular,regular
+heif,unittests src/lib.rs,metadata::tests::item_strings_keep_arbitrary_bytes_and_missing_encoding,regular,regular
+heif,unittests src/lib.rs,metadata::tests::negative_and_short_list_capacities,regular,regular
+heif,unittests src/lib.rs,metadata::upstream::only_wrapped_1237_xmp_can_retry_the_raw_deflate_label,regular,regular
+heif,unittests src/lib.rs,metadata::upstream::upstream_metadata_expansion_limited_on_read,regular,regular
+heif,unittests src/lib.rs,metadata::upstream::upstream_metadata_work_is_cumulative,regular,regular
+heif,unittests src/lib.rs,metadata::upstream::upstream_unreferenced_metadata_is_lazy,regular,regular
+heif,unittests src/lib.rs,options::tests::reads_a_real_short_prefix_and_snapshots_nested_options,regular,regular
+heif,unittests src/lib.rs,plugins::c_layout,regular,regular
+heif,unittests src/lib.rs,plugins::decoder::c_layout,regular,regular
+heif,unittests src/lib.rs,plugins::decoder::packet::tests::jpeg_still_checks_negotiated_layout_at_the_marker_boundary,regular,regular
+heif,unittests src/lib.rs,plugins::decoder::packet::tests::reject_malformed_short_prefixes,regular,regular
+heif,unittests src/lib.rs,plugins::decoder::packet::tests::short_prefixes_include_config_and_charge_expansion,regular,regular
+heif,unittests src/lib.rs,plugins::encoder::c_layout,regular,regular
+heif,unittests src/lib.rs,plugins::encoder::sequence::tests::incomplete_sequence_dimensions_are_rejected,regular,regular
+heif,unittests src/lib.rs,plugins::encoder::sequence::tests::independent_orders_share_presentation_intervals,regular,regular
+heif,unittests src/lib.rs,reader::tests::incomplete_v2_callback_table_is_rejected_before_invocation,regular,regular
+heif,unittests src/lib.rs,reader::tests::sparse_v1_reorders_extents_and_serializes_concurrent_loads,regular,regular
+heif,unittests src/lib.rs,sequence::profile::upstream::upstream_sequence_color_per_frame,regular,regular
+heif,unittests src/lib.rs,sequence::sample::c_layout,regular,regular
+heif,unittests src/lib.rs,sequence::uncv::tests::rejected_sample_does_not_advance_the_track_or_retain_scratch,regular,regular
+heif,unittests src/lib.rs,warnings::tests::unspecified_components_do_not_mask_a_range_conflict,regular,regular
+heif_avc,tests/codec.rs,clap_preserves_odd_and_small_lossless_stills,regular,regular
+heif_avc,tests/codec.rs,decoder_selection_is_explicit,regular,regular
+heif_avc,tests/codec.rs,ffmpeg_reconstructs_all_x264_lossless_layouts,regular,regular
+heif_avc,tests/codec.rs,independent_runs_change_dimensions_and_depth,regular,regular
+heif_avc,tests/codec.rs,never_deliver_divergent_openh264_b_subpartitions,regular,regular
+heif_avc,tests/codec.rs,still_and_length_sizes,regular,regular
+heif_avc,tests/codec.rs,upstream_p1110_avc_coded_size,fixtures,fixtures
+heif_avc,tests/codec.rs,validate_input_before_submission,regular,regular
+heif_avc,tests/codec.rs,vfr_reordering_drain_loops_and_seeks,regular,regular
+heif_avc,tests/fields.rs,avc3_seek_requires_the_initial_description_or_a_complete_pps_prefix,regular,regular
+heif_avc,tests/fields.rs,no_orphan_same_parity_foreign_frame_or_second_sync,regular,regular
+heif_avc,tests/fields.rs,self_contained_field_pair_is_a_single_picture,regular,regular
+heif_avc,tests/fields.rs,split_fields_reuse_a_surface_across_seeks_edits_and_play_boundaries,regular,regular
+heif_avc,tests/parameters.rs,both_encoder_chroma_paths,regular,regular
+heif_avc,tests/parameters.rs,descriptor_defaults_and_updates,regular,regular
+heif_avc,tests/parameters.rs,native_overwrite_reset_and_layout_guards,regular,regular
+heif_avc,tests/parameters.rs,ordered_parameters_affect_the_encoder,regular,regular
+heif_avc,tests/parameters.rs,requested_chroma_and_sequence_snapshot,regular,regular
+heif_avc,tests/parameters.rs,sequence_without_repeated_headers_preserves_its_snapshot,regular,regular
+heif_avc,tests/parameters.rs,upstream_p1111_x264_encode,parameters,parameters
+heif_avif,doc-tests,crates/heif-avif/src/lib.rs - with_decoded_planes (line 574) - compile fail,regular,regular
+heif_avif,doc-tests,crates/heif-avif/src/native/sequence.rs - native::sequence::SequenceDecoder (line 96) - compile,regular,regular
+heif_avif,doc-tests,crates/heif-avif/src/native/sequence/seek.rs - native::sequence::seek::SequenceCursor (line 13) - compile,regular,regular
+heif_avif,tests/alpha.rs,high_depth_owned_planes_match_native_rows_after_decoder_release,regular,regular
+heif_avif,tests/alpha.rs,mixed_collection_matches_libheif,pinned,pinned
+heif_avif,tests/alpha.rs,planar_alpha_matches_libheif,pinned,pinned
+heif_avif,tests/alpha.rs,planar_collection_matches_libheif,pinned,pinned
+heif_avif,tests/alpha.rs,reused_alpha_outputs_are_checked_together,regular,regular
+heif_avif,tests/alpha_gain.rs,associated_rgb_is_undone_before_transfer_and_fractional_gain,regular,regular
+heif_avif,tests/alpha_gain.rs,libavif_profile_preserves_straight_coverage_and_clips_at_sdr_white,regular,regular
+heif_avif,tests/alpha_gain.rs,mirrored_grid_unassociates_in_display_coordinates_even_across_blocks,regular,regular
+heif_avif,tests/alpha_gain.rs,pq_tiles::libavif_profile_transforms_before_yuv_scaling_and_pq_composition,regular,regular
+heif_avif,tests/alpha_gain.rs,premultiplied_grid_preserves_all_twelve_alpha_bits_in_wide_rgba,regular,regular
+heif_avif,tests/alpha_gain.rs,straight_alpha_is_independent_of_gain_and_thread_budget,regular,regular
+heif_avif,tests/alpha_gain.rs,tile_masks_can_be_shared_but_must_cover_every_tile_once,regular,regular
+heif_avif,tests/alt_encoders.rs,explicit_selection_never_falls_back,regular,regular
+heif_avif,tests/alt_encoders.rs,optional::odd_stills_preserve_color_and_independent_alpha_depth,regular,regular
+heif_avif,tests/alt_encoders.rs,optional::rav1e_preserves_native_12_bit_formats,regular,regular
+heif_avif,tests/alt_encoders.rs,optional::reject_unsupported_modes_and_invalid_input_before_submission,regular,regular
+heif_avif,tests/alt_encoders.rs,optional::svt_parallel_encoder_lifecycles,regular,regular
+heif_avif,tests/alt_encoders.rs,optional::svt_requires_color_420_at_8_or_10_bits,regular,regular
+heif_avif,tests/alt_encoders.rs,optional::unrestricted_video_drains_delayed_packets_in_order,regular,regular
+heif_avif,tests/alt_encoders.rs,optional::variable_duration_keyframes_seek_and_repeat_with_alpha,regular,regular
+heif_avif,tests/av1_items.rs,explicit_operating_point_is_opt_in_and_respects_the_container,regular,regular
+heif_avif,tests/av1_items.rs,extended_pixi_checks_layout_and_optional_labels,regular,regular
+heif_avif,tests/av1_items.rs,indexed_av1_prefix_uses_the_requested_operating_point_and_spatial_id,regular,regular
+heif_avif,tests/av1_items.rs,missing_spatial_layer_and_excessive_sequence_size_are_distinct,regular,regular
+heif_avif,tests/av1_items.rs,only_supported_selectors_reach_the_decoder,regular,regular
+heif_avif,tests/av1_items.rs,operating_point_never_falls_back_or_relaxes_the_frame_budget,regular,regular
+heif_avif,tests/av1_items.rs,operating_point_selects_the_highest_promised_spatial_layer,regular,regular
+heif_avif,tests/av1_items.rs,professional_422_is_implicit_below_twelve_bits_only,regular,regular
+heif_avif,tests/av1_items.rs,professional_mono_requires_matching_coded_profile,regular,regular
+heif_avif,tests/av1_items.rs,progressive_image_must_reach_the_requested_layer,regular,regular
+heif_avif,tests/av1_items.rs,sequence_brand_with_an_independent_primary_is_still_an_image,regular,regular
+heif_avif,tests/av1_items.rs,twelve_bit_422_recovery_requires_matching_sequence_headers,regular,regular
+heif_avif,tests/av1_items.rs,two_visible_frames_are_rejected_before_the_visit,regular,regular
+heif_avif,tests/component_descriptions.rs,upstream_unc_avif_444,fixtures,fixtures
+heif_avif,tests/component_descriptions.rs,upstream_unc_avif_alpha,fixtures,fixtures
+heif_avif,tests/decode.rs,avis_explicit_item_does_not_invent_a_primary,regular,regular
+heif_avif,tests/decode.rs,avis_without_a_primary_never_guesses_among_multiple_items,regular,regular
+heif_avif,tests/decode.rs,borrowed_rows_match_packed_planes_for_all_layouts,regular,regular
+heif_avif,tests/decode.rs,decode_12bit_professional_preserves_samples_and_matches_reference_rgb,regular,regular
+heif_avif,tests/decode.rs,decode_extended_formats_at_odd_sizes,regular,regular
+heif_avif,tests/decode.rs,decode_identity_matrix_10bit,regular,regular
+heif_avif,tests/decode.rs,decode_odd_size_and_release_input,regular,regular
+heif_avif,tests/decode.rs,errors_before_and_after_decoding_skip_the_visitor,regular,regular
+heif_avif,tests/decode.rs,explicit_selection_never_falls_back_to_primary,regular,regular
+heif_avif,tests/decode.rs,explicit_thread_budgets_preserve_native_and_wide_pixels,regular,regular
+heif_avif,tests/decode.rs,ignore_unused_chroma_positions_outside_420,regular,regular
+heif_avif,tests/decode.rs,item_planes::explicit_zero_turn_does_not_hide_a_mirror_or_invalid_rotation,regular,regular
+heif_avif,tests/decode.rs,item_planes::original_signal_is_seen_before_autocorrection_and_container_override,regular,regular
+heif_avif,tests/decode.rs,item_planes::strict_direct_grid_matches_plane_visitor_and_defers_chroma_phase_changes,regular,regular
+heif_avif,tests/decode.rs,item_planes::strict_opaque_planes_match_all_depths_and_crops,regular,regular
+heif_avif,tests/decode.rs,reject_incomplete_input_and_recover_from_codec_errors,regular,regular
+heif_avif,tests/decode.rs,reject_inconsistent_coded_planes_despite_valid_444_metadata,regular,regular
+heif_avif,tests/decode.rs,reject_invalid_dimensions_and_inconsistent_depth,regular,regular
+heif_avif,tests/decode.rs,reject_unsupported_av1_configurations,regular,regular
+heif_avif,tests/decode.rs,require_one_pixi_channel_for_monochrome_and_three_for_color,regular,regular
+heif_avif,tests/decode.rs,reusable_output_matches_owned_planes_and_preserves_unused_bytes,regular,regular
+heif_avif,tests/decode.rs,reused_output_checks_threads_and_times_native_calls,regular,regular
+heif_avif,tests/decode.rs,verify_coded_layout_depth_and_chroma_position,regular,regular
+heif_avif,tests/decode.rs,verify_pixel_depths_and_optional_pixi,regular,regular
+heif_avif,tests/decode.rs,visitor_panic_preserves_payload_and_decoder_recovers,regular,regular
+heif_avif,tests/decode.rs,visitor_panic_still_counts_native_cleanup,regular,regular
+heif_avif,tests/encode.rs,complete_avif_and_odd_size_round_trip,regular,regular
+heif_avif,tests/encode.rs,eight_bit_only_backend,eight-avif,eight-avif
+heif_avif,tests/encode.rs,lossless_12bit_preserves_every_code_value,regular,regular
+heif_avif,tests/encode.rs,lossless_rgb_round_trip_uses_identity_gbr,regular,regular
+heif_avif,tests/encode.rs,native_lossless_preserves_every_sample_and_layout,regular,regular
+heif_avif,tests/encode.rs,native_lossy_quality_reaches_the_codec_at_all_depths,regular,regular
+heif_avif,tests/encode.rs,quality_and_threads_reach_the_encoder,regular,regular
+heif_avif,tests/encode.rs,reject_invalid_thread_counts_and_quality_for_native_encoders,regular,regular
+heif_avif,tests/encode.rs,reject_unsupported_source_metadata_and_invalid_samples,regular,regular
+heif_avif,tests/encode.rs,reject_wrong_plane_lengths_and_nonzero_high_bits,regular,regular
+heif_avif,tests/encode.rs,rejects_bad_input_before_calling_the_codec,regular,regular
+heif_avif,tests/encode.rs,sequence_quantizers_are_independent_and_fixed_at_the_first_frame,regular,regular
+heif_avif,tests/encode.rs,thread_budgets_apply_to_lossless_rgb_and_native_planes,regular,regular
+heif_avif,tests/encode.rs,tight_odd_wide_planes_realign_and_validate_before_codec_calls,regular,regular
+heif_avif,tests/encode.rs,upstream_odd_ispe_normal_orientation,regular,regular
+heif_avif,tests/gain.rs,black_constant_colour_and_negative_gain_round_trip,regular,regular
+heif_avif,tests/gain.rs,coded_primary_and_one_tile_grid_have_the_same_display_pixels,regular,regular
+heif_avif,tests/gain.rs,half_size_rgb10_gain_preserves_low_bits_through_interpolation,regular,regular
+heif_avif,tests/gain.rs,larger_colour_map_samples_four_neighbours_in_encoded_space,regular,regular
+heif_avif,tests/gain.rs,lossy_odd_dimensions_and_separate_base_gain_modes,regular,regular
+heif_avif,tests/gain.rs,multiple_tiles_and_fractional_rgb_gain_preserve_raster_order,regular,regular
+heif_avif,tests/gain.rs,pq_and_hlg_reverse_gain_at_both_headrooms,regular,regular
+heif_avif,tests/gain.rs,rejects_invalid_gain_samples_and_geometry,regular,regular
+heif_avif,tests/gain.rs,strided_lossy_tiles_match_separately_packed_rgb,regular,regular
+heif_avif,tests/gain.rs,ten_bit_sdr_and_rgb_gain_preserve_low_bits_in_linear_composition,regular,regular
+heif_avif,tests/gain.rs,ten_bit_sdr_with_mono_gain_keeps_its_precision,regular,regular
+heif_avif,tests/inband_size.rs,upstream_p1110_avif_inband_size,fixtures,fixtures
+heif_avif,tests/inband_size.rs,upstream_p1110_terminal_obu,fixtures,fixtures
+heif_avif,tests/multi_image.rs,assign_detach_and_rebind_thumbnails_match_libheif,pinned,pinned
+heif_avif,tests/multi_image.rs,libheif_reopens_a_thousand_images_with_primary_999,pinned,pinned
+heif_avif,tests/multi_image.rs,linked::alpha_depth_and_thumbnail_links_match_libheif,pinned,pinned
+heif_avif,tests/multi_image.rs,lossless_thumbnail_and_pair_preserve_source_pixels,regular,regular
+heif_avif,tests/multi_image.rs,rgba_and_premultiplication_match_libheif,pinned,pinned
+heif_avif,tests/multi_image.rs,rgba_encoding_matches_libheif,pinned,pinned
+heif_avif,tests/multi_image.rs,static_image_ids_primary_and_thumbnail_match_libheif,pinned,pinned
+heif_avif,tests/multi_image.rs,write_collection_and_thumbnail_match_libheif,pinned,pinned
+heif_avif,tests/multi_image.rs,write_multiple_images_matches_libheif,pinned,pinned
+heif_avif,tests/parameters.rs,named_and_dedicated_accessors_are_distinct,regular,regular
+heif_avif,tests/parameters.rs,parameter_inventory_and_domains,regular,regular
+heif_avif,tests/parameters.rs,rav1e_422_obeys_encoder_chroma_policy,regular,regular
+heif_avif,tests/parameters.rs,still_and_picture_track_use_the_selected_parameters,regular,regular
+heif_avif,tests/parameters.rs,upstream_av1_parameter_encodes,av1,av1
+heif_avif,tests/sequence.rs,a_repeated_one_tick_cut_drains_even_when_shorter_than_decoder_latency,regular,regular
+heif_avif,tests/sequence.rs,config_is_sent_on_nonzero_restarts_and_long_loops_do_not_expand,regular,regular
+heif_avif,tests/sequence.rs,delayed_color_drains_short_edits_and_seeks_with_both_auxiliaries,regular,regular
+heif_avif,tests/sequence.rs,delayed_output_cannot_leak_from_future_edits_or_shift_past_invalid_samples,regular,regular
+heif_avif,tests/sequence.rs,every_track_restarts_at_the_same_verified_sample,regular,regular
+heif_avif,tests/sequence.rs,expanding_alpha_is_opt_in_and_idempotent,regular,regular
+heif_avif,tests/sequence.rs,explicit_420_alpha_uses_only_the_auxiliary_luma_after_format_checks,regular,regular
+heif_avif,tests/sequence.rs,ignore_edits_reads_physical_samples_once_and_seeks_in_media_time,regular,regular
+heif_avif,tests/sequence.rs,inter_frames_use_one_context_and_preserve_variable_timing,regular,regular
+heif_avif,tests/sequence.rs,invalid_output_count_is_terminal_and_never_shifts_timestamps,regular,regular
+heif_avif,tests/sequence.rs,latency_is_bounded_by_threads_and_checked_before_playback,regular,regular
+heif_avif,tests/sequence.rs,loops_restart_all_contexts_and_stop_at_the_requested_bound,regular,regular
+heif_avif,tests/sequence.rs,missing_coverage_never_reuses_the_previous_picture_or_restarts,regular,regular
+heif_avif,tests/sequence.rs,seek_by_time_and_number_across_passes_resumes_after_target,regular,regular
+heif_avif,tests/sequence.rs,seek_cannot_skip_a_missing_preroll_picture_or_return_stale_alpha,regular,regular
+heif_avif,tests/sequence.rs,sequence_header_can_live_in_the_sample_description,regular,regular
+heif_avif,tests/sequence.rs,silent_input_is_bounded_even_with_indefinite_repetition,regular,regular
+heif_avif,tests/sequence.rs,thread_budget_and_track_format_are_checked,regular,regular
+heif_avif,tests/transform.rs,color_and_alpha_have_distinct_orientations,regular,regular
+heif_avif,tests/transform.rs,malformed_properties_are_rejected_and_fractional_crops_match_grid_rounding,regular,regular
+heif_avif,tests/transform.rs,rotated_twelve_bit_alpha_keeps_its_precision_unless_matching_libheif,regular,regular
+heif_avif,tests/transform.rs,signed_offsets_crop_then_rotate_and_mirror_in_association_order,regular,regular
+heif_avif,unittests examples/avif-worker.rs,worker::meter::tests::excludes_each_alpha_output_only_after_it_is_allocated,regular,regular
+heif_avif,unittests examples/avif-worker.rs,worker::meter::tests::keeps_early_peak_and_reused_address,regular,regular
+heif_avif,unittests examples/avif-worker.rs,worker::meter::tests::keeps_temporary_copy_and_unused_capacity,regular,regular
+heif_avif,unittests examples/avif-worker.rs,worker::meter::tests::rejects_wrong_output_pointer_and_overflow,regular,regular
+heif_avif,unittests src/lib.rs,backend::tests::explicit_backend_selection_never_falls_back,regular,regular
+heif_avif,unittests src/lib.rs,encode_rgba::tests::explicit_rgba_budgets_keep_color_and_alpha_lossless,regular,regular
+heif_avif,unittests src/lib.rs,encode_rgba::tests::independent_alpha_is_identical_in_owned_and_borrowed_output,regular,regular
+heif_avif,unittests src/lib.rs,encode_rgba::tests::malformed_mask_and_invalid_modes_are_rejected,regular,regular
+heif_avif,unittests src/lib.rs,encode_rgba::tests::opaque_and_transparent_lossless_round_trip,regular,regular
+heif_avif,unittests src/lib.rs,encode_rgba::tests::rejects_bad_rgba_before_encoding,regular,regular
+heif_avif,unittests src/lib.rs,encoder::gain::tests::coverage_is_validated_before_compression,regular,regular
+heif_avif,unittests src/lib.rs,encoder::gain::tests::layers::independent_coverage_validates_depth_padding_and_retries,regular,regular
+heif_avif,unittests src/lib.rs,encoder::gain::tests::layers::independent_writer,modern,modern
+heif_avif,unittests src/lib.rs,encoder::gain::tests::layers::inline_mask_and_three_channel_texture_reuse_their_packets,regular,regular
+heif_avif,unittests src/lib.rs,encoder::gain::tests::layers::masks_may_have_different_stored_coordinates,regular,regular
+heif_avif,unittests src/lib.rs,encoder::gain::tests::layers::p218::p218_fractional_clap_and_cross_gamut_coverage,regular,regular
+heif_avif,unittests src/lib.rs,encoder::gain::tests::layers::p223::p223_forward_independent_coverage_and_packet_writer,regular,regular
+heif_avif,unittests src/lib.rs,encoder::gain::tests::layers::separate_grids_match_whole_canvas_and_allow_independent_selection,regular,regular
+heif_avif,unittests src/lib.rs,encoder::gain::tests::lossy_colour_does_not_quantize_the_mask,regular,regular
+heif_avif,unittests src/lib.rs,encoder::gain::tests::p182_independent_crop_and_rotation_match_flat_coverage,regular,regular
+heif_avif,unittests src/lib.rs,encoder::gain::tests::p182_pq_and_hlg_partial_tiles_match_flat,regular,regular
+heif_avif,unittests src/lib.rs,encoder::gain::tests::p192_nested_alpha_and_three_channel_gain_have_separate_coordinates,regular,regular
+heif_avif,unittests src/lib.rs,encoder::gain::tests::pq_and_hlg_premultiply_nonlinear_rgb_before_subsampling,regular,regular
+heif_avif,unittests src/lib.rs,encoder::gain::tests::presentation::choice_handles_plain_stills_and_does_not_mask_alternate_errors,regular,regular
+heif_avif,unittests src/lib.rs,encoder::gain::tests::presentation::display_card::independent_display_controls,regular,regular
+heif_avif,unittests src/lib.rs,encoder::gain::tests::presentation::display_choice_does_not_change_any_packets_or_coverage,regular,regular
+heif_avif,unittests src/lib.rs,encoder::gain::tests::presentation::duplicate_profiles_reuse_one_box_and_bad_preferences_are_not_guessed,regular,regular
+heif_avif,unittests src/lib.rs,encoder::gain::tests::presentation::p214_distinct_matrix_and_lut_profiles_on_both_renditions,regular,regular
+heif_avif,unittests src/lib.rs,encoder::gain::tests::presentation::p219_separate_light_and_mastering_metadata_by_rendition,regular,regular
+heif_avif,unittests src/lib.rs,encoder::gain::tests::presentation::reverse_maps_put_the_profile_on_the_alternate,regular,regular
+heif_avif,unittests src/lib.rs,encoder::gain::tests::sdr_association_matches_original_coverage_across_tiles_and_padding,regular,regular
+heif_avif,unittests src/lib.rs,encoder::gain::tests::tiled_base_and_gain_match_flat_hdr_and_sdr,regular,regular
+heif_avif,unittests src/lib.rs,encoder::gain::tests::tiled_gain_checks_both_layouts_before_compression,regular,regular
+heif_avif,unittests src/lib.rs,encoder::gain::tests::wide::identity_over_rgb10_grid_decodes_in_the_gain_coordinate_space,regular,regular
+heif_avif,unittests src/lib.rs,encoder::gain::tests::wide::no_implicit_downconversion_or_invalid_words,regular,regular
+heif_avif,unittests src/lib.rs,encoder::gain::tests::wide::p223::p223_reverse_with_transformed_independent_coverage,regular,regular
+heif_avif,unittests src/lib.rs,encoder::gain::tests::wide::pq_and_hlg_reverse_use_the_actual_gain_depth,regular,regular
+heif_avif,unittests src/lib.rs,encoder::gain::tests::wide::ten_bit_gain_rgb_is_lossless_and_independent_of_tiling,regular,regular
+heif_avif,unittests src/lib.rs,encoder::gain::tests::wide::ten_bit_layers_check_words_and_keep_rotated_low_bits,regular,regular
+heif_avif,unittests src/lib.rs,encoder::grid::tests::grid_roundtrip_preserves_every_pixel_and_tile_order,regular,regular
+heif_avif,unittests src/lib.rs,encoder::grid::tests::incremental_planar_alpha_honours_independent_quality_on_an_odd_edge,regular,regular
+heif_avif,unittests src/lib.rs,encoder::grid::tests::incremental_planar_alpha_rejects_invalid_pairs_without_consuming_a_slot,regular,regular
+heif_avif,unittests src/lib.rs,encoder::grid::tests::incremental_planar_locks_profile_and_retries_visible_edges,regular,regular
+heif_avif,unittests src/lib.rs,encoder::grid::tests::lossy_grid_handles_interior_stride_and_partial_edges,regular,regular
+heif_avif,unittests src/lib.rs,encoder::grid::tests::lossy_native_grid_does_not_fall_back_to_8bit_420,regular,regular
+heif_avif,unittests src/lib.rs,encoder::grid::tests::p192_premultiplication_preserves_plane_codes_at_both_scopes,regular,regular
+heif_avif,unittests src/lib.rs,encoder::grid::tests::p202_strict_transparent_tail_tiles,modern,modern
+heif_avif,unittests src/lib.rs,encoder::grid::tests::pad_repeats_last_visible_row_and_column,regular,regular
+heif_avif,unittests src/lib.rs,encoder::grid::tests::planar_grid_keeps_native_alpha_depth_and_association,regular,regular
+heif_avif,unittests src/lib.rs,encoder::grid::tests::planar_grid_rejects_invalid_samples_profile_and_avif_subsampling,regular,regular
+heif_avif,unittests src/lib.rs,encoder::grid::tests::planar_tiles_preserve_native_samples_and_repeat_each_plane_edge,regular,regular
+heif_avif,unittests src/lib.rs,encoder::grid::tests::validates_raster_and_limits_before_starting_any_worker,regular,regular
+heif_avif,unittests src/lib.rs,encoder::mux::tests::derive_level_from_sequence_after_delimiter,regular,regular
+heif_avif,unittests src/lib.rs,encoder::rgb_encode::tests::still_filters_preserve_defaults_and_odd_edges,regular,regular
+heif_avif,unittests src/lib.rs,encoder::sequence_encode::tests::alternative_decoder_flushes_across_runs_and_plays,regular,regular
+heif_avif,unittests src/lib.rs,encoder::sequence_encode::tests::alternative_encoders_reject_mixed_sizes_without_advancing,regular,regular
+heif_avif,unittests src/lib.rs,encoder::sequence_encode::tests::alternative_single_packet_drain,regular,regular
+heif_avif,unittests src/lib.rs,encoder::sequence_encode::tests::alternative_still_decoders_preserve_planes,regular,regular
+heif_avif,unittests src/lib.rs,encoder::sequence_encode::tests::av1_independent_composition_maps_follow_the_same_display_clock,regular,regular
+heif_avif,unittests src/lib.rs,encoder::sequence_encode::tests::clipped_last_pass_with_auxiliaries_and_reordered_references,regular,regular
+heif_avif,unittests src/lib.rs,encoder::sequence_encode::tests::defaults_keep_alpha_and_drain_a_single_frame,regular,regular
+heif_avif,unittests src/lib.rs,encoder::sequence_encode::tests::drain_vfr_descriptions_before_repeating,regular,regular
+heif_avif,unittests src/lib.rs,encoder::sequence_encode::tests::ignore_edit_list_and_preserve_per_frame_color,regular,regular
+heif_avif,unittests src/lib.rs,encoder::sequence_encode::tests::independent_cover_survives_layout_retries_and_is_not_a_video_frame,regular,regular
+heif_avif,unittests src/lib.rs,encoder::sequence_encode::tests::independent_depth_prem_and_grid_cover_survive_seeks_and_layout_retries,regular,regular
+heif_avif,unittests src/lib.rs,encoder::sequence_encode::tests::independent_frames_with_unequal_depth_alpha_loop,regular,regular
+heif_avif,unittests src/lib.rs,encoder::sequence_encode::tests::invalid_settings_and_empty_movie_are_rejected,regular,regular
+heif_avif,unittests src/lib.rs,encoder::sequence_encode::tests::layout_rejection_does_not_advance_either_encoder,regular,regular
+heif_avif,unittests src/lib.rs,encoder::sequence_encode::tests::mixed_frame_dimensions_are_recoverable,regular,regular
+heif_avif,unittests src/lib.rs,encoder::sequence_encode::tests::native_planes_roundtrip_intra_and_inter,regular,regular
+heif_avif,unittests src/lib.rs,encoder::sequence_encode::tests::only_confirmed_monochrome_alpha_accepts_provisional_libheif_flags,regular,regular
+heif_avif,unittests src/lib.rs,encoder::sequence_encode::tests::playback_limit_counts_only_the_visible_part_of_the_final_pass,regular,regular
+heif_avif,unittests src/lib.rs,encoder::sequence_encode::tests::premultiplied_cover_is_independent_of_a_depth_only_animation,regular,regular
+heif_avif,unittests src/lib.rs,encoder::sequence_encode::tests::profile_mixed_depth_and_frame_dimensions,regular,regular
+heif_avif,unittests src/lib.rs,encoder::sequence_encode::tests::profile_null_alpha_defaults_match_explicit_on,regular,regular
+heif_avif,unittests src/lib.rs,encoder::sequence_encode::tests::profile_version_bounds_gop_and_video_handler,regular,regular
+heif_avif,unittests src/lib.rs,encoder::sequence_encode::tests::switching_descriptions_reconfigures_each_stream_independently,regular,regular
+heif_avif,unittests src/lib.rs,encoder::sequence_encode::tests::track_selection_preserves_each_groups_own_auxiliaries_and_clock,regular,regular
+heif_avif,unittests src/lib.rs,gain_scale::tests::clips_tiles_to_odd_canvas_before_chroma_interpolation,regular,regular
+heif_avif,unittests src/lib.rs,gain_scale::tests::container_gain_colour_has_its_own_defaults,regular,regular
+heif_avif,unittests src/lib.rs,gain_scale::tests::doubled_planes_round_once_and_generic_scaling_keeps_axis_precision,regular,regular
+heif_avif,unittests src/lib.rs,gain_scale::tests::reference_rgb_for_odd_chroma_edges_and_reduction,regular,regular
+heif_avif,unittests src/lib.rs,gain_scale::tests::rejects_bad_layout_color_and_dimensions,regular,regular
+heif_avif,unittests src/lib.rs,grid::access::tests::a_bad_bitstream_is_local_to_its_tile_for_both_planes,regular,regular
+heif_avif,unittests src/lib.rs,grid::access::tests::asymmetric_grid_all_eight_orientations_clip_before_reversing_axes,regular,regular
+heif_avif,unittests src/lib.rs,grid::access::tests::differently_tiled_coverage_exposes_the_whole_image_once,regular,regular
+heif_avif,unittests src/lib.rs,grid::access::tests::generic_miaf_brand_is_scoped_to_av1_grids,regular,regular
+heif_avif,unittests src/lib.rs,grid::access::tests::grid_native_views_and_reused_buffers_keep_depth_and_tail,regular,regular
+heif_avif,unittests src/lib.rs,grid::access::tests::high_depth_chroma_filter_uses_samples_on_both_sides_of_a_seam,regular,regular
+heif_avif,unittests src/lib.rs,grid::access::tests::matched_child_apertures_leave_alpha_tiles_independently_seekable,regular,regular
+heif_avif,unittests src/lib.rs,grid::access::tests::neighbors::p201_interpolated_tiles_match_canvas_across_apertures_and_orientations,regular,regular
+heif_avif,unittests src/lib.rs,grid::access::tests::neighbors::p201_mask_depth_and_association_survive_neighbor_interpolation,regular,regular
+heif_avif,unittests src/lib.rs,grid::access::tests::odd_mirrored_canvas_requires_cross_tile_chroma_in_compatibility_mode,regular,regular
+heif_avif,unittests src/lib.rs,grid::access::tests::parent_clap_can_hide_whole_tiles_without_losing_their_ids,regular,regular
+heif_avif,unittests src/lib.rs,grid::access::tests::wide_transparent_tiles_keep_mask_precision_and_word_order,regular,regular
+heif_avif,unittests src/lib.rs,grid::derived::tests::deepest_supported_grid_chain_decodes_as_one_visible_picture,regular,regular
+heif_avif,unittests src/lib.rs,grid::derived::tests::identity_exposes_one_tile_and_preserves_precision,regular,regular
+heif_avif,unittests src/lib.rs,grid::derived::tests::p192_odd_aperture_interpolates_422_across_child_boundaries,regular,regular
+heif_avif,unittests src/lib.rs,grid::derived::tests::reading_one_branch_does_not_submit_a_broken_sibling,regular,regular
+heif_avif,unittests src/lib.rs,grid::derived::tests::root_and_nested_transforms_are_local,regular,regular
+heif_avif,unittests src/lib.rs,grid::overlay::linear_tests::canvas_icc_is_independent_of_the_first_layers_nclx,regular,regular
+heif_avif,unittests src/lib.rs,grid::overlay::linear_tests::identity_over_grid_inherits_colour_through_nested_backgrounds,regular,regular
+heif_avif,unittests src/lib.rs,grid::overlay::linear_tests::invalid_options_and_unsupported_signals_fail_before_blending,regular,regular
+heif_avif,unittests src/lib.rs,grid::overlay::linear_tests::limited_monochrome_and_identity_rgb_share_black_and_white,regular,regular
+heif_avif,unittests src/lib.rs,grid::overlay::linear_tests::profiles::p202_icc_target_and_directory_validation,regular,regular
+heif_avif,unittests src/lib.rs,grid::overlay::linear_tests::profiles::p202_nested_icc_lut_and_unassociated_codes,regular,regular
+heif_avif,unittests src/lib.rs,grid::overlay::linear_tests::profiles::p202_nested_icc_masks_round_trip_and_compose,regular,regular
+heif_avif,unittests src/lib.rs,grid::overlay::linear_tests::signed_light_survives_three_transformed_transparent_canvases,regular,regular
+heif_avif,unittests src/lib.rs,grid::overlay::tests::nested_coverage_is_straight_and_transformed_before_reuse,regular,regular
+heif_avif,unittests src/lib.rs,grid::overlay::tests::offsets_and_repeated_ids_in_both_field_sizes,regular,regular
+heif_avif,unittests src/lib.rs,grid::overlay::tests::p192_derived_mask_applies_once_per_placement,regular,regular
+heif_avif,unittests src/lib.rs,grid::overlay::tests::shallow_overlay_with_one_input_per_canvas,regular,regular
+heif_avif,unittests src/lib.rs,grid::overlay::tests::transparent_background_and_premultiplication_are_explicit,regular,regular
+heif_avif,unittests src/lib.rs,grid::overlay::tests::wide_alpha_byte_order_and_opaque_defaults,regular,regular
+heif_avif,unittests src/lib.rs,grid::progress::tests::cancel_drains_admitted_workers_including_last_tile,regular,regular
+heif_avif,unittests src/lib.rs,grid::progress::tests::nested_cancellation_skips_tile_only_in_non_strict_mode,regular,regular
+heif_avif,unittests src/lib.rs,grid::rotate::tests::luma_band_clips_padding_and_keeps_both_neighbors,regular,regular
+heif_avif,unittests src/lib.rs,grid::rotate::tests::padded_planes_match_coordinate_transform_in_both_directions,regular,regular
+heif_avif,unittests src/lib.rs,grid::rotate::tests::rotated_rgb_windows_preserve_reversed_edges_and_neighbouring_columns,regular,regular
+heif_avif,unittests src/lib.rs,grid::rotate::tests::transposed_rgb_strips_cover_both_flips_and_partial_edges,regular,regular
+heif_avif,unittests src/lib.rs,grid::stage::tests::clipped_tiles_and_last_pair_match_full_planar_conversion,regular,regular
+heif_avif,unittests src/lib.rs,grid::strict::tests::reject_mixed_children_even_if_a_canvas_profile_would_hide_them,regular,regular
+heif_avif,unittests src/lib.rs,grid::tests::avoid_excess_decoder_surfaces_for_small_auxiliaries,regular,regular
+heif_avif,unittests src/lib.rs,grid::tests::owned_hdr_surface_keeps_unaligned_444_planes_and_last_partial_band,regular,regular
+heif_avif,unittests src/lib.rs,grid::tests::short_grid_decoder_budget_respects_tile_size_and_wave_limit,regular,regular
+heif_avif,unittests src/lib.rs,grid_builder::tests::incomplete_duplicate_and_bad_submissions_are_recoverable,regular,regular
+heif_avif,unittests src/lib.rs,grid_builder::tests::p182_tiled_and_grid_share_partial_independent_masks,regular,regular
+heif_avif,unittests src/lib.rs,grid_builder::tests::rgba_grid_accepts_padded_input_and_preserves_the_prem_flag,regular,regular
+heif_avif,unittests src/lib.rs,grid_builder::tests::upstream_gradient_roundtrip_checks_right_bottom_and_corner_tiles,regular,regular
+heif_avif,unittests src/lib.rs,hdr::applied::tests::exact_gain_tables_match_scalar_and_vector_spans,regular,regular
+heif_avif,unittests src/lib.rs,hdr::applied::tests::hlg_reference_white_and_fifth_root,regular,regular
+heif_avif,unittests src/lib.rs,hdr::applied::tests::small_integer_inverse_gamma_matches_reference,regular,regular
+heif_avif,unittests src/lib.rs,hdr::avx2::tests::matrix_stages,avx2,
+heif_avif,unittests src/lib.rs,hdr::avx2::tests::matrix_strips_match_scalar_with_clipping_flips_and_unaligned_edges,regular,
+heif_avif,unittests src/lib.rs,hdr::icc::lut::tests::both_pcs_precisions_and_bradford_white,regular,regular
+heif_avif,unittests src/lib.rs,hdr::icc::lut::tests::independent_input_and_output_curves,regular,regular
+heif_avif,unittests src/lib.rs,hdr::icc::lut::tests::lab8_neutral_axis_and_chromatic_sample,regular,regular
+heif_avif,unittests src/lib.rs,hdr::icc::lut::tests::p214_v4_reference_black_depends_on_intent_not_lut_layout,regular,regular
+heif_avif,unittests src/lib.rs,hdr::icc::lut::tests::rejects_invalid_directory_dimensions_and_unsupported_tags,regular,regular
+heif_avif,unittests src/lib.rs,hdr::icc::lut::tests::tetrahedra_and_shared_faces,regular,regular
+heif_avif,unittests src/lib.rs,hdr::icc::mpe::tests::p235_shared_float_elements_run_in_order_only_as_an_explicit_link,regular,regular
+heif_avif,unittests src/lib.rs,hdr::icc::p214::rendering_intent_and_both_lut_directions,regular,regular
+heif_avif,unittests src/lib.rs,hdr::icc::p214::target_peak_and_tone_mapping_boundaries,regular,regular
+heif_avif,unittests src/lib.rs,hdr::icc::p214::truncated_overlapping_or_missing_stages_and_intents,regular,regular
+heif_avif,unittests src/lib.rs,hdr::icc::p218::p218_absolute_display_white_is_bidirectional_and_versioned,regular,regular
+heif_avif,unittests src/lib.rs,hdr::icc::p218::p218_classic_output_matrix_precedes_shapers,regular,regular
+heif_avif,unittests src/lib.rs,hdr::icc::p218::p218_device_curves_accept_only_zero_alignment,regular,regular
+heif_avif,unittests src/lib.rs,hdr::icc::p218::p218_nonzero_black_is_not_a_colorimetric_offset,regular,regular
+heif_avif,unittests src/lib.rs,hdr::icc::p218::p218_reject_ambiguous_transforms_without_silently_changing_pcs,regular,regular
+heif_avif,unittests src/lib.rs,hdr::icc::p218::p233_only_the_fixed_point_d50_code_has_exact_unit_scale,regular,regular
+heif_avif,unittests src/lib.rs,hdr::icc::render::tests::legacy_display_white_requires_an_exact_record_and_adaptation,regular,regular
+heif_avif,unittests src/lib.rs,hdr::icc::target::tests::p214_sampled_display_black_white_and_interior_plateaus,regular,regular
+heif_avif,unittests src/lib.rs,hdr::icc::target::tests::p214_target_inverts_gamma_and_all_parametric_kinds,regular,regular
+heif_avif,unittests src/lib.rs,hdr::icc::tests::parametric_functions_and_invalid_knots,regular,regular
+heif_avif,unittests src/lib.rs,hdr::libavif::tests::gain_weight_and_offsets_follow_the_display,regular,regular
+heif_avif,unittests src/lib.rs,hdr::libavif::tests::headroom_comparison_uses_native_float_precision,regular,regular
+heif_avif,unittests src/lib.rs,hdr::libavif::tests::old_alpha_range_is_expanded_at_native_depth_first,regular,regular
+heif_avif,unittests src/lib.rs,hdr::libavif::tests::pq_black_and_peak_clip_at_sdr_white_with_opaque_alpha,regular,regular
+heif_avif,unittests src/lib.rs,hdr::libavif::tests::pq_unassociation_uses_the_mask_precision_before_table_lookup,regular,regular
+heif_avif,unittests src/lib.rs,hdr::neon::tests::fractional_factors_keep_pixel_centres_and_lut_endpoints,,regular
+heif_avif,unittests src/lib.rs,hdr::neon::tests::matrix_stages,,neon
+heif_avif,unittests src/lib.rs,hdr::neon::tests::matrix_strips_match_scalar_with_clipping_flips_and_unaligned_edges,,regular
+heif_avif,unittests src/lib.rs,hdr::neon::tests::rgb16_rounds_then_saturates_and_stores_exactly_four_pixels,,regular
+heif_avif,unittests src/lib.rs,hdr::output::sdr::tests::white_point_curve_and_gamut,regular,regular
+heif_avif,unittests src/lib.rs,hdr::rgb::rows::full_size_bands_release_only_after_the_last_span,regular,regular
+heif_avif,unittests src/lib.rs,hdr::rgb::rows::small_fractional_maps_allow_concurrent_readers_at_both_edges,regular,regular
+heif_avif,unittests src/lib.rs,hdr::rgb::vector::tests::rgb_matrix_matches_scalar_for_every_scale_phase_and_direction,regular,regular
+heif_avif,unittests src/lib.rs,hdr::tests::curves_must_cover_all_three_channels,regular,regular
+heif_avif,unittests src/lib.rs,hdr::tests::full_scale_and_odd_slices_match_pair_kernel,regular,regular
+heif_avif,unittests src/lib.rs,hdr::tests::missing_tmap_precedes_nested_color_and_alpha_decode,regular,regular
+heif_avif,unittests src/lib.rs,hdr::tests::unaligned_strips_match_scalar_across_tile_edges,regular,regular
+heif_avif,unittests src/lib.rs,hdr::transformed::chroma_phase_when_only_rotating_the_canvas,regular,regular
+heif_avif,unittests src/lib.rs,hdr::transformed::independent_gain_crop_between_rotation_and_mirror,regular,regular
+heif_avif,unittests src/lib.rs,hdr::transformed::iso_base_and_gain_have_independent_display_spaces,regular,regular
+heif_avif,unittests src/lib.rs,native::owned::tests::each_surface_fits_with_alignment_and_tail_padding,regular,regular
+heif_avif,unittests src/lib.rs,native::owned::tests::grid_worker_reuses_padded_planes_and_falls_back_for_unaligned_widths,regular,regular
+heif_avif,unittests src/lib.rs,native::owned::tests::nonmatching_sizes_and_layouts_use_the_default_allocator,regular,regular
+heif_avif,unittests src/lib.rs,native::sequence::codec::work::tests::bounded_repeated_submissions_and_delayed_output,regular,regular
+heif_avif,unittests src/lib.rs,native::sequence::codec::work::tests::extra_output_does_not_grant_credit,regular,regular
+heif_avif,unittests src/lib.rs,native::sequence::codec::work::tests::one_non_displayed_packet_per_picture,regular,regular
+heif_avif,unittests src/lib.rs,native::sequence::codec::work::tests::persistent_non_output_exhausts_work,regular,regular
+heif_avif,unittests src/lib.rs,player::tests::lossless_cut_rejects_even_trailing_empty_time,regular,regular
+heif_avif,unittests src/lib.rs,player::tests::lossless_cut_removes_hidden_input_and_retains_native_alpha,regular,regular
+heif_avif,unittests src/lib.rs,player::tests::resized_player_output_keeps_native_premultiplied_alpha,regular,regular
+heif_avif,unittests src/lib.rs,rgba::tests::coverage_uses_only_the_alpha_child,regular,regular
+heif_avif,unittests src/lib.rs,rgba::tests::depth_preserves_non_monochrome_samples,regular,regular
+heif_avif,unittests src/lib.rs,rgba::tests::mixed_alpha_preserves_native_planes_and_respects_output_capacity,regular,regular
+heif_avif,unittests src/lib.rs,rgba::tests::transformed_depth_preserves_precision_and_does_not_supply_alpha,regular,regular
+heif_avif,unittests src/lib.rs,rgba::tests::typed_420_alpha_keeps_only_luma,regular,regular
+heif_avif,unittests src/lib.rs,stages::tests::failed_measurements_are_thread_local_and_leave_no_active_counters,regular,regular
+heif_avif,unittests src/lib.rs,tests::invalid_arguments,regular,regular
+heif_avif,unittests src/lib.rs,transform::encoding_tests::exif_preserves_packets_and_rotates_each_odd_sized_input,regular,regular
+heif_avif,unittests src/lib.rs,transform::encoding_tests::planar_borrowed_reused_and_rgba_follow_the_same_crop_after_rotation,regular,regular
+heif_avif,unittests src/lib.rs,transform::rotate_every_sample_at_tile_and_block_edges,regular,regular
+heif_avif,unittests src/lib.rs,transform::tests::limited_range_crop_converts_before_container_override,regular,regular
+heif_avif,unittests src/lib.rs,unc_encode::tests::matching_and_mixed_yuv_depths,regular,regular
+heif_avif,unittests src/lib.rs,unc_encode::tests::upstream_unc_mixed_chroma_depth_encode,fixtures,fixtures
+heif_core,doc-tests,crates/heif-core/src/lib.rs - (line 6),regular,regular
+heif_core,tests/audio.rs,authored_audio_clocks_description_runs_and_edits_survive_a_copy,regular,regular
+heif_core,tests/audio.rs,foreign_audio_entries_cannot_import_nonlocal_or_encrypted_data,regular,regular
+heif_core,tests/audio.rs,invalid_audio_never_consumes_an_id_or_appends_media,regular,regular
+heif_core,tests/audio.rs,opus_channel_mapping_and_known_configurations_must_agree,regular,regular
+heif_core,tests/audio.rs,private_descriptions_and_wide_media_duration_do_not_lose_sync_flags,regular,regular
+heif_core,tests/audio.rs,reversed_chunk_offsets_keep_decode_order_when_copying_audio,regular,regular
+heif_core,tests/avc.rs,avc_has_an_independent_pending_packet_limit,regular,regular
+heif_core,tests/avc.rs,avcc_parameter_sets_and_record_preservation,regular,regular
+heif_core,tests/avc.rs,count_slices_and_reject_incomplete_or_embedded_prefixes,regular,regular
+heif_core,tests/avc.rs,initial_idr_leading_pictures_are_local_to_the_description,regular,regular
+heif_core,tests/avc.rs,interlace_capable_entry_accepts_frames_but_not_individual_fields,regular,regular
+heif_core,tests/avc.rs,invalid_chroma_format,regular,regular
+heif_core,tests/avc.rs,invalid_scaling_list_code,regular,regular
+heif_core,tests/avc.rs,length_prefix_still_item_and_annex_b,regular,regular
+heif_core,tests/avc.rs,reject_bad_ordinary_or_subset_sps_after_valid_sps,regular,regular
+heif_core,tests/avc.rs,reordered_track_vfr_and_sync_fallback,regular,regular
+heif_core,tests/avc.rs,sps_crop_units,regular,regular
+heif_core,tests/avc.rs,switch_prefix_width_between_idr_samples,regular,regular
+heif_core,tests/avc.rs,top_left_odd_aperture_requires_explicit_crop,regular,regular
+heif_core,tests/capture_display.rs,bayer_phase_even_for_a_one_pixel_crop,regular,regular
+heif_core,tests/capture_display.rs,chroma_cells_follow_rotated_and_cropped_canvas,regular,regular
+heif_core,tests/capture_display.rs,crop_orientation_association_order_and_pixel_centres,regular,regular
+heif_core,tests/capture_display.rs,exact_calibration_retains_uuid_and_pose_or_explicitly_refuses,regular,regular
+heif_core,tests/capture_display.rs,incremental_bayer_and_custom_component_snapshots,regular,regular
+heif_core,tests/capture_display.rs,odd_storage_tile_requires_local_bayer_phase,regular,regular
+heif_core,tests/capture_display.rs,p235_reorient_camera_without_discarding_skew_or_changing_the_world_frame,regular,regular
+heif_core,tests/component_descriptions.rs,cpat_handle_and_decoded_image_agree_on_component_ids,regular,regular
+heif_core,tests/component_descriptions.rs,mini_native_components_and_payload_bounds,regular,regular
+heif_core,tests/component_descriptions.rs,upstream_unc_cpat_rggb,fixtures,fixtures
+heif_core,tests/depth.rs,camera_projection_keeps_skew_and_inverts_crop_in_association_order,regular,regular
+heif_core,tests/depth.rs,cmex_roundtrip_optional_zero_signed_positions_and_world_transform,regular,regular
+heif_core,tests/depth.rs,endpoints_and_stereo_units_are_explicit,regular,regular
+heif_core,tests/depth.rs,intrinsics_use_original_dimensions_and_do_not_assume_square_pixels,regular,regular
+heif_core,tests/depth.rs,libheif_intrinsics_after_fractional_aperture_rotation_and_mirror,regular,regular
+heif_core,tests/depth.rs,nonlinear_disparity_matches_whole_lut_for_four_depths,regular,regular
+heif_core,tests/depth.rs,nonlinear_itu_g10_breakpoints_rounding_and_standard_z,regular,regular
+heif_core,tests/depth.rs,optional_fields_signed_values_and_nonuniform_model,regular,regular
+heif_core,tests/depth.rs,retain_signed_cmin_and_both_fractional_bit_counts,regular,regular
+heif_core,tests/depth.rs,singular_camera_metadata_roundtrips_but_cannot_back_project,regular,regular
+heif_core,tests/depth.rs,upstream_auxc_example_without_nal_trailing_bit,regular,regular
+heif_core,tests/file_type.rs,compatible_brands_preserve_order_and_unknown_bytes,regular,regular
+heif_core,tests/file_type.rs,distinguishes_truncated_and_wrong_type,regular,regular
+heif_core,tests/file_type.rs,limits_brands_before_allocating_or_narrowing_sizes,regular,regular
+heif_core,tests/file_type.rs,parses_extended_and_eof_sizes_and_writes_short_size,regular,regular
+heif_core,tests/file_type.rs,preserves_empty_and_maximum_brand_lists,regular,regular
+heif_core,tests/file_type.rs,propagates_output_failure,regular,regular
+heif_core,tests/file_type.rs,reads_exactly_one_box,regular,regular
+heif_core,tests/file_type.rs,rejects_short_and_unaligned_sizes,regular,regular
+heif_core,tests/fragment_edits.rs,bad_header_origin_repeat_and_ambiguous_open_edits_are_rejected,regular,regular
+heif_core,tests/fragment_edits.rs,bounded_edit_and_finite_repeat_do_not_extend_to_the_last_fragment,regular,regular
+heif_core,tests/fragment_edits.rs,explicit_v1_reverse_edit_can_start_at_the_end_of_the_final_run,regular,regular
+heif_core,tests/fragment_edits.rs,initial_composition_end_can_exceed_complete_normalized_duration,regular,regular
+heif_core,tests/fragment_edits.rs,open_audio_skips_priming_once_and_keeps_fractional_movie_ticks,regular,regular
+heif_core,tests/fragment_edits.rs,open_edit_resolves_once_after_gap_across_composition_reordering,regular,regular
+heif_core,tests/fragment_edits.rs,rounded_delay_allows_at_most_one_extra_movie_tick_in_the_prefix_header,regular,regular
+heif_core,tests/fragment_metadata.rs,combined_roll_and_prol_keep_separate_namespaces_and_require_the_longer_preroll,regular,regular
+heif_core,tests/fragment_metadata.rs,flatten_global_and_local_recovery_runs_without_losing_zero_or_absent_values,regular,regular
+heif_core,tests/fragment_metadata.rs,fragment_relocates_all_auxiliary_streams_and_retains_absences,regular,regular
+heif_core,tests/fragment_metadata.rs,hybrid_auxiliary_offsets_cannot_escape_their_address_space,regular,regular
+heif_core,tests/fragment_metadata.rs,joint_fragmentation_merges_visual_cuts_requiring_audio_preroll,regular,regular
+heif_core,tests/fragment_metadata.rs,reject_invalid_pairs_offsets_overlaps_and_charge_side_index,regular,regular
+heif_core,tests/fragment_metadata.rs,wide_offsets_follow_each_trun_in_interleaved_fragment_media,regular,regular
+heif_core,tests/fragment_read.rs,absolute_base_signed_offset_and_tfhd_defaults,regular,regular
+heif_core,tests/fragment_read.rs,default_fields_implicit_continuation_sync_and_cursor,regular,regular
+heif_core,tests/fragment_read.rs,final_open_edit_starts_at_composition_origin_after_gap,regular,regular
+heif_core,tests/fragment_read.rs,invalid_runs_and_resource_limits_are_rejected_before_output,regular,regular
+heif_core,tests/fragment_read.rs,only_the_empty_pcm_timing_placeholder_is_ignored,regular,regular
+heif_core,tests/fragment_read.rs,overlapping_runs_and_duplicate_composition_times_fail_closed,regular,regular
+heif_core,tests/fragment_read.rs,populated_moov_and_signed_offsets_have_one_presentation_order,regular,regular
+heif_core,tests/fragment_read.rs,zero_composition_offsets_preserve_declared_timing_mode,regular,regular
+heif_core,tests/fragment_stream.rs,bytes_in_a_nonmedia_box_cannot_satisfy_an_extent,regular,regular
+heif_core,tests/fragment_stream.rs,bytewise_input_extended_header_and_final_open_ended_media,regular,regular
+heif_core,tests/fragment_stream.rs,complete_initial_movie_may_end_before_the_first_moof,regular,regular
+heif_core,tests/fragment_stream.rs,complete_invalid_boxes_and_limit_failures_are_terminal,regular,regular
+heif_core,tests/fragment_stream.rs,packets_wait_for_all_media_boxes_in_a_fragment,regular,regular
+heif_core,tests/fragment_stream.rs,reordered_and_hidden_packets_retain_signed_physical_clocks,regular,regular
+heif_core,tests/fragment_stream.rs,retry_between_fragments_with_only_movie_track_or_edit_timing,regular,regular
+heif_core,tests/fragment_stream.rs,retry_every_short_prefix_without_replaying_a_packet,regular,regular
+heif_core,tests/fragment_sync.rs,a_dependent_first_packet_or_description_switch_fails_before_output,regular,regular
+heif_core,tests/fragment_sync.rs,a_movie_without_visual_samples_has_no_common_random_access_points,regular,regular
+heif_core,tests/fragment_sync.rs,av1_tiled_continuation_stays_with_its_header,regular,regular
+heif_core,tests/fragment_sync.rs,common_cuts_use_exact_media_clocks_until_each_visual_track_ends,regular,regular
+heif_core,tests/fragment_sync.rs,cra_without_leading_pictures_is_a_restart_but_even_late_rasl_and_radl_veto_it,regular,regular
+heif_core,tests/fragment_sync.rs,exceeding_the_fragment_budget_never_forces_a_dependent_cut,regular,regular
+heif_core,tests/fragment_sync.rs,idr_cuts_exclude_leading_and_pending_pictures_on_both_composition_clocks,regular,regular
+heif_core,tests/fragment_sync.rs,leading_nals_and_decode_only_samples_do_not_create_spurious_cuts,regular,regular
+heif_core,tests/fragment_sync.rs,sdtp_preserves_dependency_bits_and_vetoes_unsafe_starts,regular,regular
+heif_core,tests/fragment_sync.rs,unsigned_player_export_preserves_reordered_edits_and_physical_payload,regular,regular
+heif_core,tests/fragment_sync.rs,vfr_cut_preserves_last_display_duration_across_hidden_packets_and_switches,regular,regular
+heif_core,tests/fragment_sync.rs,wait_for_a_key_with_configuration_and_measure_from_the_last_cut,regular,regular
+heif_core,tests/fragment_sync.rs,window_and_writer_share_cra_restart_and_dependency_checks,regular,regular
+heif_core,tests/fragment_window.rs,absolute_offsets_after_compaction_and_split_extended_header,regular,regular
+heif_core,tests/fragment_window.rs,checkpoint_retries_bad_suffix_and_preserves_global_budgets,regular,regular
+heif_core,tests/fragment_window.rs,combined_queue_budget_and_paused_suffix,regular,regular
+heif_core,tests/fragment_window.rs,display_geometry_does_not_change_decoded_dimensions,regular,regular
+heif_core,tests/fragment_window.rs,exact_fit_backpressure_and_constant_storage,regular,regular
+heif_core,tests/fragment_window.rs,group_waits_for_media_across_complete_intervening_boxes,regular,regular
+heif_core,tests/fragment_window.rs,hybrid_initial_samples_and_signed_offsets,regular,regular
+heif_core,tests/fragment_window.rs,open_ended_media_waits_for_eof_and_can_grow,regular,regular
+heif_core,tests/fragment_window.rs,oversized_headers_are_rejected_before_payload,regular,regular
+heif_core,tests/fragment_window.rs,padding_is_only_skipped_at_closed_boundaries,regular,regular
+heif_core,tests/fragment_window.rs,preroll_alone_does_not_complete_an_undeclared_track,regular,regular
+heif_core,tests/fragment_window.rs,reopen_packet_halfway_through_second_fragment,regular,regular
+heif_core,tests/fragment_write.rs,cover_alpha_metadata_and_audio_share_decode_windows_and_real_ids,regular,regular
+heif_core,tests/fragment_write.rs,description_changes_within_one_fragment_keep_the_original_indices,regular,regular
+heif_core,tests/fragment_write.rs,explicit_identity_composition_is_distinct_from_no_timing_map,regular,regular
+heif_core,tests/fragment_write.rs,hevc_hidden_samples_advance_tfdt_without_extending_the_presentation,regular,regular
+heif_core,tests/fragment_write.rs,invalid_targets_and_stream_errors_are_distinct,regular,regular
+heif_core,tests/fragment_write.rs,long_clocks_skip_empty_windows_and_keep_wide_tfdt,regular,regular
+heif_core,tests/fragment_write.rs,multi_extent_cover_gathers_only_referenced_bytes_across_media_boxes,regular,regular
+heif_core,tests/fragment_write.rs,one_large_window_splits_at_the_record_budget,regular,regular
+heif_core,tests/fragment_write.rs,reordered_hevc_keeps_both_versions_of_composition_time_across_fragments,regular,regular
+heif_core,tests/fragment_write.rs,skewed_track_lengths_keep_priming_edits_and_omit_finished_tracks,regular,regular
+heif_core,tests/fragment_write.rs,split_audio_recovery_runs_exactly_at_fragment_boundaries,regular,regular
+heif_core,tests/hevc_brands.rs,grid_brands_follow_tiles,regular,regular
+heif_core,tests/hevc_brands.rs,keep_structural_brand_across_image_transforms,regular,regular
+heif_core,tests/hevc_brands.rs,sequence_brands_follow_hvcc,regular,regular
+heif_core,tests/hevc_brands.rs,still_brands_follow_hvcc,regular,regular
+heif_core,tests/items.rs,av1_pyramid_reference_requires_a_matching_group_and_coded_base,regular,regular
+heif_core,tests/items.rs,concatenate_only_disjoint_ranges_and_detect_auxiliary,regular,regular
+heif_core,tests/items.rs,derived::bounds_depth_transforms_and_pixels_on_every_path,regular,regular
+heif_core,tests/items.rs,derived::checks_longer_paths_to_already_resolved_subtrees,regular,regular
+heif_core,tests/items.rs,derived::counts_expanded_visits_and_bytes_even_when_packets_are_shared,regular,regular
+heif_core,tests/items.rs,derived::postorder_keeps_shared_nodes_and_applies_each_transform_once,regular,regular
+heif_core,tests/items.rs,derived::rejects_bad_roles_references_and_dimensions,regular,regular
+heif_core,tests/items.rs,embedded::invalid_gains_or_jpeg_cannot_fall_back_to_another_image,regular,regular
+heif_core,tests/items.rs,embedded::local_jpeg_selection_is_independent_of_source_and_watermark,regular,regular
+heif_core,tests/items.rs,embedded::reject_invalid_index_ranges_exif_and_mislabelled_blocks,regular,regular
+heif_core,tests/items.rs,embedded::unspecified_orientation_only_for_matching_app1_and_grid_dimensions,regular,regular
+heif_core,tests/items.rs,file_offsets_must_point_inside_media_data,regular,regular
+heif_core,tests/items.rs,gain::apple_grid_with_identity_resolves_only_its_own_auxiliary_graph,regular,regular
+heif_core,tests/items.rs,gain::checks_roles_dependencies_and_unrelated_xmp,regular,regular
+heif_core,tests/items.rs,gain::old_apple_gain_rejects_short_ambiguous_and_unbounded_makernotes,regular,regular
+heif_core,tests/items.rs,gain::old_apple_gain_uses_only_the_primary_exif_and_the_explicit_legacy_version,regular,regular
+heif_core,tests/items.rs,gain::resolves_camera_grid_and_independent_gain_without_loading_base,regular,regular
+heif_core,tests/items.rs,gain::xmp_uses_apple_namespace_and_unambiguous_bounded_numbers,regular,regular
+heif_core,tests/items.rs,grid::clap_crop_for_a_valid_image_size,regular,regular
+heif_core,tests/items.rs,grid::clap_crop_with_oversized_image_size,regular,regular
+heif_core,tests/items.rs,grid::clap_crop_with_zero_image_size,regular,regular
+heif_core,tests/items.rs,grid::classifies_alpha_and_declines_dependent_tiles,regular,regular
+heif_core,tests/items.rs,grid::fractional_apertures_round_origins_before_clipping,regular,regular
+heif_core,tests/items.rs,grid::gain_grid_exceptions_do_not_allow_invalid_dependencies,regular,regular
+heif_core,tests/items.rs,grid::gain_grid_has_its_own_essential_icc_and_can_coexist_with_shared_alpha,regular,regular
+heif_core,tests/items.rs,grid::grid_and_children_apply_crop_at_their_own_association_position,regular,regular
+heif_core,tests/items.rs,grid::hevc_per_tile_masks_require_a_single_codec_and_uniform_association,regular,regular
+heif_core,tests/items.rs,grid::independent_primary_keeps_its_own_path,regular,regular
+heif_core,tests/items.rs,grid::preserves_hidden_reused_tiles_and_association_order,regular,regular
+heif_core,tests/items.rs,grid::refuses_mismatched_transformed_tiles_and_duplicate_operations,regular,regular
+heif_core,tests/items.rs,grid::rejects_invalid_tile_metadata_and_locations,regular,regular
+heif_core,tests/items.rs,grid::validates_descriptor_references_and_coverage,regular,regular
+heif_core,tests/items.rs,hdr::mastering_display_decodes_unknown_fields_independently_like_libheif,regular,regular
+heif_core,tests/items.rs,hdr::pixel_decode_tolerates_only_well_formed_optional_display_repetitions,regular,regular
+heif_core,tests/items.rs,hdr::static_hdr_is_scoped_to_the_requested_item,regular,regular
+heif_core,tests/items.rs,hdr::static_hdr_rejects_bad_lengths_duplicate_or_invalid_associations,regular,regular
+heif_core,tests/items.rs,hdr::static_hdr_wide_ids_and_essential_associations,regular,regular
+heif_core,tests/items.rs,index::association_limit_applies_across_boxes,regular,regular
+heif_core,tests/items.rs,index::change_only_the_primary_id_in_a_copy,regular,regular
+heif_core,tests/items.rs,index::evaluate_item_data_and_dependencies_only_when_selected,regular,regular
+heif_core,tests/items.rs,index::identify_roles_and_resolve_individual_images,regular,regular
+heif_core,tests/items.rs,index::one_child_can_be_shared_by_multiple_masters,regular,regular
+heif_core,tests/items.rs,index::preserve_extended_headers_and_rewrite_a_four_byte_pitm_field,regular,regular
+heif_core,tests/items.rs,index::reject_inconsistent_tables_without_changing_primary_only_parsing,regular,regular
+heif_core,tests/items.rs,index::typed_auxiliaries_follow_links_and_skip_coded_extents,regular,regular
+heif_core,tests/items.rs,index::typed_queries_reject_incomplete_or_ambiguous_links,regular,regular
+heif_core,tests/items.rs,index::wide_ids_and_disjoint_extents,regular,regular
+heif_core,tests/items.rs,iso::avif_direct_base_moves_its_ordered_transforms_and_icc_to_the_canvas,regular,regular
+heif_core,tests/items.rs,iso::checks_tmap_role_geometry_and_extent_budget,regular,regular
+heif_core,tests/items.rs,iso::diagnostics_distinguish_suffix_mime_zero_fractions_and_vivid_framing,regular,regular
+heif_core,tests/items.rs,iso::diagnostics_never_search_for_a_tmap_in_unrelated_bytes,regular,regular
+heif_core,tests/items.rs,iso::newer_writers_may_append_after_the_complete_supported_metadata,regular,regular
+heif_core,tests/items.rs,iso::one_or_three_parameter_sets_with_independent_signed_fields,regular,regular
+heif_core,tests/items.rs,iso::rejects_ambiguous_or_malformed_pairs_and_skips_unrelated_tmap,regular,regular
+heif_core,tests/items.rs,iso::static_display_properties_are_distinct_even_with_an_invalid_curve,regular,regular
+heif_core,tests/items.rs,iso::tmap_resolves_independent_and_tiled_gain_without_apple_metadata,regular,regular
+heif_core,tests/items.rs,iso::versions_reserved_flags_and_exact_rational_range,regular,regular
+heif_core,tests/items.rs,iso::vivid_layout_requires_one_link_and_a_whole_consistent_record,regular,regular
+heif_core,tests/items.rs,overlay::nested_overlays_charge_every_reuse_before_cropping,regular,regular
+heif_core,tests/items.rs,overlay::nested_visibility_and_path_limits,regular,regular
+heif_core,tests/items.rs,overlay::overlay_resolves_an_opaque_hidden_subtree_once_for_multiple_placements,regular,regular
+heif_core,tests/items.rs,overlay::rejects_invalid_descriptors_references_and_roles,regular,regular
+heif_core,tests/items.rs,overlay::repeated_inputs_consume_the_full_work_budget,regular,regular
+heif_core,tests/items.rs,overlay::shared_alpha_is_matched_by_role_and_display_size,regular,regular
+heif_core,tests/items.rs,overlay::signed_offsets_in_dimg_order_and_independent_transforms,regular,regular
+heif_core,tests/items.rs,pixel_spacing_follows_pixi_and_precedes_crop_in_the_association_list,regular,regular
+heif_core,tests/items.rs,pixel_spacing_keeps_raw_unsigned_fields_and_does_not_transform_pixels,regular,regular
+heif_core,tests/items.rs,pixel_spacing_requires_a_valid_associated_property,regular,regular
+heif_core,tests/items.rs,planar_pixi_tracks_depth_and_channel_count,regular,regular
+heif_core,tests/items.rs,reject_bad_indices_unknown_essential_properties_and_excess_extents,regular,regular
+heif_core,tests/items.rs,resolve_associated_properties_and_borrow_adjacent_extents,regular,regular
+heif_core,tests/items.rs,short_extended_and_terminal_boxes,regular,regular
+heif_core,tests/items.rs,square_pixel_spacing_is_implicit_but_explicit_input_is_preserved,regular,regular
+heif_core,tests/jpeg2000.rs,component_and_layer_boxes,regular,regular
+heif_core,tests/jpeg2000.rs,palette_more_than_255_and_allocation_budget,regular,regular
+heif_core,tests/jpeg2000.rs,palette_precision_minus_one_and_mixed_columns,regular,regular
+heif_core,tests/jpeg2000.rs,reject_invalid_palette_columns_and_counts,regular,regular
+heif_core,tests/jpeg2000.rs,typed_tables_range_check_padding_and_the_combined_allocation_budget,regular,regular
+heif_core,tests/jpeg2000_upstream.rs,bad_csiz,regular,regular
+heif_core,tests/jpeg2000_upstream.rs,cap_ht,regular,regular
+heif_core,tests/jpeg2000_upstream.rs,cap_multiple,regular,regular
+heif_core,tests/jpeg2000_upstream.rs,cap_other,regular,regular
+heif_core,tests/jpeg2000_upstream.rs,cdef,regular,regular
+heif_core,tests/jpeg2000_upstream.rs,cmap,regular,regular
+heif_core,tests/jpeg2000_upstream.rs,first_plane_subsampled,regular,regular
+heif_core,tests/jpeg2000_upstream.rs,j2kl,regular,regular
+heif_core,tests/jpeg2000_upstream.rs,large_csiz,regular,regular
+heif_core,tests/jpeg2000_upstream.rs,large_lcap,regular,regular
+heif_core,tests/jpeg2000_upstream.rs,large_lsiz,regular,regular
+heif_core,tests/jpeg2000_upstream.rs,mismatched_horizontal,regular,regular
+heif_core,tests/jpeg2000_upstream.rs,mismatched_vertical,regular,regular
+heif_core,tests/jpeg2000_upstream.rs,missing_segments,regular,regular
+heif_core,tests/jpeg2000_upstream.rs,missing_soc,regular,regular
+heif_core,tests/jpeg2000_upstream.rs,mixed_precision_444,regular,regular
+heif_core,tests/jpeg2000_upstream.rs,mono,regular,regular
+heif_core,tests/jpeg2000_upstream.rs,palette_budget,regular,regular
+heif_core,tests/jpeg2000_upstream.rs,pclr_12_bit,regular,regular
+heif_core,tests/jpeg2000_upstream.rs,pclr_8_bit,regular,regular
+heif_core,tests/jpeg2000_upstream.rs,pclr_empty,regular,regular
+heif_core,tests/jpeg2000_upstream.rs,short_siz,regular,regular
+heif_core,tests/jpeg2000_upstream.rs,short_soc,regular,regular
+heif_core,tests/jpeg2000_upstream.rs,small_csiz,regular,regular
+heif_core,tests/jpeg2000_upstream.rs,small_lcap,regular,regular
+heif_core,tests/jpeg2000_upstream.rs,small_lsiz,regular,regular
+heif_core,tests/jpeg2000_upstream.rs,truncated_cap,regular,regular
+heif_core,tests/jpeg2000_upstream.rs,unsupported_sampling,regular,regular
+heif_core,tests/jpeg2000_upstream.rs,upstream_p1110_nested_j2kh,fixtures,fixtures
+heif_core,tests/jpeg2000_upstream.rs,wrong_siz,regular,regular
+heif_core,tests/jpeg2000_upstream.rs,yuv_420,regular,regular
+heif_core,tests/jpeg2000_upstream.rs,yuv_422,regular,regular
+heif_core,tests/local_corpus.rs,local_file_types,fixtures,fixtures
+heif_core,tests/mask_grid.rs,mask_grid_rejects_cycles_wrong_identity_and_incomplete_coverage,regular,regular
+heif_core,tests/mask_grid.rs,rotated_clipped_mask_grid_keeps_child_transforms_and_wide_samples,regular,regular
+heif_core,tests/pair.rs,allow_independent_alpha_depth_but_reject_non_mono_and_inconsistent_config,regular,regular
+heif_core,tests/pair.rs,alpha_pair_preserves_payloads_profiles_and_shared_geometry,regular,regular
+heif_core,tests/pair.rs,annotations::camera_preserves_alias_bytes_and_rejects_ambiguous_models,regular,regular
+heif_core,tests/pair.rs,annotations::camera_transfer_updates_just_the_selected_item_across_codecs,regular,regular
+heif_core,tests/pair.rs,annotations::essential_projection_requires_a_known_format,regular,regular
+heif_core,tests/pair.rs,annotations::invalid_annotation_does_not_consume_id,regular,regular
+heif_core,tests/pair.rs,annotations::shared_annotations_survive_repacking_without_duplicate_properties,regular,regular
+heif_core,tests/pair.rs,annotations::shared_caption_replacement_keeps_id_targets_and_bounded_expansion,regular,regular
+heif_core,tests/pair.rs,collection::mix_planar_depth_sampling_and_rgb_profiles,regular,regular
+heif_core,tests/pair.rs,collection::output_limit_includes_the_collection_headers,regular,regular
+heif_core,tests/pair.rs,collection::planar_images_keep_their_native_layout_and_primary_brands,regular,regular
+heif_core,tests/pair.rs,collection::property_limit_counts_distinct_records_not_associations,regular,regular
+heif_core,tests/pair.rs,collection::reject_invalid_primary_mixed_codecs_and_noncanonical_properties,regular,regular
+heif_core,tests/pair.rs,collection::shared_properties_allow_a_thousand_items_with_full_width_ids,regular,regular
+heif_core,tests/pair.rs,collection::single_pair_and_collection_preserve_input_order_sampling_and_primary_brand,regular,regular
+heif_core,tests/pair.rs,collection_keeps_both_images_and_uses_selected_primary_brands,regular,regular
+heif_core,tests/pair.rs,derived::derived_alpha_counts_against_expanded_visits_and_pixels,regular,regular
+heif_core,tests/pair.rs,derived::identity_retains_coded_clean_aperture_and_never_exposes_padding,regular,regular
+heif_core,tests/pair.rs,derived::independent_alpha_rejects_misdirected_edges_and_inconsistent_geometry,regular,regular
+heif_core,tests/pair.rs,derived::independent_alpha_uses_root_display_coordinates_and_preserves_item_ids,regular,regular
+heif_core,tests/pair.rs,derived::nested_graph_places_displayed_inputs_and_stores_shared_packets_once,regular,regular
+heif_core,tests/pair.rs,derived::writer_accounts_for_expanded_work_and_longest_paths,regular,regular
+heif_core,tests/pair.rs,derived::writer_rejects_inconsistent_sources_roles_and_geometry,regular,regular
+heif_core,tests/pair.rs,gain::alpha_counts_towards_the_tmap_item_limit,regular,regular
+heif_core,tests/pair.rs,gain::avif_explicit_grids_keep_row_order_and_clip_edges,regular,regular
+heif_core,tests/pair.rs,gain::avif_hdr10_requires_matching_config_and_transfer,regular,regular
+heif_core,tests/pair.rs,gain::avif_rejects_mixed_or_invalid_tone_map_inputs,regular,regular
+heif_core,tests/pair.rs,gain::avif_reverse_hdr_preserves_main10_cicp_for_direct_and_tiled_bases,regular,regular
+heif_core,tests/pair.rs,gain::avif_single_preserves_coded_inputs_and_orders_renditions,regular,regular
+heif_core,tests/pair.rs,gain::colour_gain_can_use_noninteger_scale_across_tile_boundaries,regular,regular
+heif_core,tests/pair.rs,gain::direct_and_derived_rgb10_gain_require_a_data_profile,regular,regular
+heif_core,tests/pair.rs,gain::gain_dimensions_have_independent_bounds_for_av1_colour_only,regular,regular
+heif_core,tests/pair.rs,gain::nested_gain_and_alpha_follow_the_root_display_in_both_graph_orders,regular,regular
+heif_core,tests/pair.rs,gain::nested_gain_validates_the_base_leaf_and_ordered_tone_map_inputs,regular,regular
+heif_core,tests/pair.rs,gain::nested_reverse_mapping_requires_a_signalled_hdr_base,regular,regular
+heif_core,tests/pair.rs,gain::one_tile_round_trip_preserves_both_hevc_payloads_and_clips_padding,regular,regular
+heif_core,tests/pair.rs,gain::preserve_millionths_and_dyadic_gain_extrema,regular,regular
+heif_core,tests/pair.rs,gain::rejects_fields_that_would_be_lost_or_unrepresentable,regular,regular
+heif_core,tests/pair.rs,gain::rejects_incompatible_images_and_impossible_coverage,regular,regular
+heif_core,tests/pair.rs,gain::repeated_configuration_fits_large_grid_and_unique_properties_are_bounded,regular,regular
+heif_core,tests/pair.rs,gain::reverse_hdr_preserves_both_transfer_functions,regular,regular
+heif_core,tests/pair.rs,gain::serialize_matches_iso_v0_fields_and_signed_numerators,regular,regular
+heif_core,tests/pair.rs,gain::single_as_grid_keeps_auxiliary_roles_and_moves_crop_to_canvas,regular,regular
+heif_core,tests/pair.rs,gain::tmap_alpha_is_hidden_and_independent_of_gain_depth_and_padding,regular,regular
+heif_core,tests/pair.rs,gain::tmap_rejects_mixed_codecs_wrong_alpha_size_and_nested_inputs,regular,regular
+heif_core,tests/pair.rs,gain::transformed_iso_view_checks_gain_scale_and_alpha_against_final_dimensions,regular,regular
+heif_core,tests/pair.rs,graphs::all_renditions_share_expanded_work_limits,regular,regular
+heif_core,tests/pair.rs,graphs::auxiliary_graphs_reject_cycles_wrong_roles_and_shared_descendants,regular,regular
+heif_core,tests/pair.rs,graphs::reader_charges_shared_descendants_for_every_gain_grid_position,regular,regular
+heif_core,tests/pair.rs,graphs::separate_display_graphs_preserve_ids_payloads_and_ordered_transforms,regular,regular
+heif_core,tests/pair.rs,grid::alpha_grids_use_one_reverse_association_and_independent_depth,regular,regular
+heif_core,tests/pair.rs,grid::avif_canvas_matches_chroma_axes_even_at_partial_edges,regular,regular
+heif_core,tests/pair.rs,grid::clean_apertures_can_only_be_removed_where_cropped_by_canvas,regular,regular
+heif_core,tests/pair.rs,grid::counts_grid_items_and_limits_each_axis,regular,regular
+heif_core,tests/pair.rs,grid::opaque_grids_preserve_packet_order_and_format,regular,regular
+heif_core,tests/pair.rs,grid::ordered_views_reject_invalid_apertures_and_mixed_sampling,regular,regular
+heif_core,tests/pair.rs,grid::reject_inconsistent_sampling_coverage_and_dependent_tiles,regular,regular
+heif_core,tests/pair.rs,grid::repeated_transform_properties_are_interned_across_both_planes,regular,regular
+heif_core,tests/pair.rs,grid::strict_avif_grid_checks_the_stored_format_and_coverage,regular,regular
+heif_core,tests/pair.rs,grid::strict_avif_grid_preflight_preserves_the_native_reader,regular,regular
+heif_core,tests/pair.rs,grid::transformed_positions_require_uncropped_packets_and_original_grid_coverage,regular,regular
+heif_core,tests/pair.rs,layers::av1_cumulative_boundaries_require_exact_spatial_frames,regular,regular
+heif_core,tests/pair.rs,layers::av1_index_lengths_round_trip_and_match_the_packet,regular,regular
+heif_core,tests/pair.rs,layers::disjoint_pyramids_and_failed_edits_keep_existing_groups,regular,regular
+heif_core,tests/pair.rs,layers::experimental_offsets_sizes_and_edge_tiles,regular,regular
+heif_core,tests/pair.rs,layers::independently_select_layers_in_disjoint_pyramids,regular,regular
+heif_core,tests/pair.rs,layers::legacy_tiled_configuration_is_an_item_property,regular,regular
+heif_core,tests/pair.rs,layers::pyramid_cover_checks_members_and_relocates_all_id_fields,regular,regular
+heif_core,tests/pair.rs,layers::pyramid_groups_preserve_input_ids_sort_by_size_and_choose_resolution,regular,regular
+heif_core,tests/pair.rs,layers::tiled_layout_does_not_read_unrequested_siblings,regular,regular
+heif_core,tests/pair.rs,layers::transparent_tiled_coordinates_and_matching_packets,regular,regular
+heif_core,tests/pair.rs,layers::volume_order_and_bounds_are_independent_of_the_reader,regular,regular
+heif_core,tests/pair.rs,match_libheif_property_and_reference_order,regular,regular
+heif_core,tests/pair.rs,overlay::derived_layers_charge_their_full_paths_on_every_placement,regular,regular
+heif_core,tests/pair.rs,overlay::derived_layers_validate_local_topology_codec_depth_and_colour,regular,regular
+heif_core,tests/pair.rs,overlay::graph_rejects_cycles_depth_overflow_unused_and_incompatible_inputs,regular,regular
+heif_core,tests/pair.rs,overlay::layers_preserve_order_apertures_alpha_and_compressed_samples,regular,regular
+heif_core,tests/pair.rs,overlay::nested_graph_can_place_the_same_child_and_leaf_at_multiple_levels,regular,regular
+heif_core,tests/pair.rs,overlay::repeated_and_invisible_layers_still_count_towards_pixel_limits,regular,regular
+heif_core,tests/pair.rs,overlay::shared_opaque_graphs_remap_local_ids_and_keep_source_profiles,regular,regular
+heif_core,tests/pair.rs,overlay::signed_offsets_use_the_shortest_shared_field_width,regular,regular
+heif_core,tests/pair.rs,overlay::writer_rejects_unsupported_sources_and_geometry,regular,regular
+heif_core,tests/pair.rs,planar_alpha_preserves_depth_profile_and_primary_brand,regular,regular
+heif_core,tests/pair.rs,regions::detach_only_the_requested_owner_and_keep_other_packets,regular,regular
+heif_core,tests/pair.rs,regions::directory_edits_keep_stereo_and_wide_group_properties,regular,regular
+heif_core,tests/pair.rs,regions::directory_edits_reserve_opaque_group_members_without_rebinding_them,regular,regular
+heif_core,tests/pair.rs,regions::directory_write_retries_short_writes_without_consuming_edits,regular,regular
+heif_core,tests/pair.rs,regions::imported_mask_graph_remaps_shared_nodes_across_codecs,regular,regular
+heif_core,tests/pair.rs,regions::inline_msb_no_row_padding_and_invalid_inputs,regular,regular
+heif_core,tests/pair.rs,regions::metadata_blocks_keep_loaded_pictures_and_text_references,regular,regular
+heif_core,tests/pair.rs,regions::ordered_masks_shared_annotations_and_reopen,regular,regular
+heif_core,tests/pair.rs,regions::preserve_local_data_information_but_do_not_follow_external_references,regular,regular
+heif_core,tests/pair.rs,regions::raw_mask_applies_only_its_own_rotation,regular,regular
+heif_core,tests/pair.rs,regions::repeated_metadata_edits_stop_growing_and_retain_vendor_padding,regular,regular
+heif_core,tests/pair.rs,regions::replace_inline_and_referenced_masks_in_order,regular,regular
+heif_core,tests/pair.rs,regions::transformed_points_follow_pixels_in_property_order,regular,regular
+heif_core,tests/pair.rs,regions::upstream_geometry_and_empty_file,regular,regular
+heif_core,tests/pair.rs,regions::upstream_inline_data_image_and_following_regions,regular,regular
+heif_core,tests/pair.rs,regions::upstream_invalid_lengths_do_not_advance_ids,regular,regular
+heif_core,tests/pair.rs,regions::upstream_referenced_mask,regular,regular
+heif_core,tests/pair.rs,reject_mismatched_or_noncanonical_single_images,regular,regular
+heif_core,tests/pair.rs,reject_unsupported_layouts_and_invalid_primary_or_thumbnail,regular,regular
+heif_core,tests/pair.rs,relationships::a_thousand_images_and_references_round_trip_without_id_truncation,regular,regular
+heif_core,tests/pair.rs,relationships::attaching_and_replacing_mixed_depth_alpha_preserves_both_configs,regular,regular
+heif_core,tests/pair.rs,relationships::author_mixed_thumbnail_then_edit_existing_item_without_reencoding,regular,regular
+heif_core,tests/pair.rs,relationships::detach_one_master_preserves_other_edges_and_media,regular,regular
+heif_core,tests/pair.rs,relationships::movie_collection_preserves_calibrations_and_relationships,regular,regular
+heif_core,tests/pair.rs,relationships::normalize_pitm_only_heic_switches_but_reject_unrelated_brands,regular,regular
+heif_core,tests/pair.rs,relationships::reject_incomplete_or_unrepresentable_collections,regular,regular
+heif_core,tests/pair.rs,relationships::reject_invalid_edits_atomically_and_recompute_brands_after_replacement,regular,regular
+heif_core,tests/pair.rs,relationships::reopen_detach_and_rebind_without_reencoding,regular,regular
+heif_core,tests/pair.rs,relationships::reopen_pairs_and_preserve_nonessential_extensions_across_edits,regular,regular
+heif_core,tests/pair.rs,relationships::retain_raw_pixel_spacing_including_zero,regular,regular
+heif_core,tests/pair.rs,relationships::retain_uuid_user_type_and_payload_after_primary_switch,regular,regular
+heif_core,tests/pair.rs,relationships::stereo_camera_uuid_properties_roundtrip_and_replace,regular,regular
+heif_core,tests/pair.rs,still_images_have_no_sequence_track,regular,regular
+heif_core,tests/pair.rs,thumbnail_reuses_properties_and_points_from_child_to_master,regular,regular
+heif_core,tests/pair.rs,tile_edits::nested_paths_follow_storage_order_preserve_gain_and_coverage,regular,regular
+heif_core,tests/pair.rs,tile_edits::no_implicit_replacement_of_other_placements,regular,regular
+heif_core,tests/pair.rs,tile_edits::preserve_group_payloads_and_refuse_unresolved_entities,regular,regular
+heif_core,tests/pair.rs,tile_edits::variable_size_colour_and_alpha_preserve_all_directory_layouts,regular,regular
+heif_core,tests/pair.rs,transforms::exif_orientations_reuse_coded_images_with_independent_alpha,regular,regular
+heif_core,tests/pair.rs,transforms::explicit_aperture_cannot_exceed_the_visible_image,regular,regular
+heif_core,tests/pair.rs,transforms::fractional_apertures_keep_their_pixel_rectangle_and_raw_fields_when_unpadded,regular,regular
+heif_core,tests/pair.rs,transforms::merge_encoder_padding_into_the_requested_crop_in_display_coordinates,regular,regular
+heif_core,tests/pair.rs,transforms::reject_invalid_layouts_and_transform_chains,regular,regular
+heif_core,tests/pair.rs,transforms::retain_hdr10_profile_and_packet,regular,regular
+heif_core,tests/pixel_data_types.rs,bayer_shared_component_id,regular,regular
+heif_core,tests/pixel_data_types.rs,complex64_t,regular,regular
+heif_core,tests/pixel_data_types.rs,image_datatype_through_public_api,regular,regular
+heif_core,tests/pixel_data_types.rs,interleaved_rgb_component_descriptions,regular,regular
+heif_core,tests/pixel_data_types.rs,interleaved_rgba_component_descriptions,regular,regular
+heif_core,tests/pixel_data_types.rs,uint32_t,regular,regular
+heif_core,tests/reader_packets.rs,bind_each_auxiliary_lane_independently,regular,regular
+heif_core,tests/reader_packets.rs,refuse_out_of_bounds_packets_and_over_budget_tables_before_fetch,regular,regular
+heif_core,tests/reader_packets.rs,split_tiles_and_new_descriptions_read_only_the_expected_packets,regular,regular
+heif_core,tests/sample_cursor.rs,compact_and_wide_order_preserve_interval_edges_and_packet_order,regular,regular
+heif_core,tests/sample_cursor.rs,malformed_late_sample_never_exposes_first_packet,regular,regular
+heif_core,tests/sample_cursor.rs,physical_iteration_checks_reordered_timing_before_emitting,regular,regular
+heif_core,tests/sample_cursor.rs,reversed_chunk_layout_preserves_decode_order_but_overlap_fails,regular,regular
+heif_core,tests/sample_cursor.rs,validated_iterators_outlive_directory_and_exhaust_exactly,regular,regular
+heif_core,tests/sequence.rs,a_sync_flag_does_not_make_a_continuation_standalone,regular,regular
+heif_core,tests/sequence.rs,ambiguous_and_dangling_auxiliaries_never_become_opaque,regular,regular
+heif_core,tests/sequence.rs,auxiliary_edit_alignment_checks_media_origin_and_gaps_across_clocks,regular,regular
+heif_core,tests/sequence.rs,auxiliary_tracks_bind_by_id_with_rationally_equal_timelines,regular,regular
+heif_core,tests/sequence.rs,config_cannot_supply_a_display_picture,regular,regular
+heif_core,tests/sequence.rs,edit_projection_clips_reorders_and_repeats_without_touching_media,regular,regular
+heif_core,tests/sequence.rs,inconsistent_tables_are_rejected_before_releasing_any_packet,regular,regular
+heif_core,tests/sequence.rs,media_ticks_and_borrowed_extents_do_not_depend_on_a_primary_item,regular,regular
+heif_core,tests/sequence.rs,no_fallback_for_fragmented_edited_or_ambiguous_tracks,regular,regular
+heif_core,tests/sequence.rs,reject_invalid_edits_and_project_fractional_ticks,regular,regular
+heif_core,tests/sequence.rs,repeat_edits_are_bounded_and_do_not_expand_the_index,regular,regular
+heif_core,tests/sequence.rs,time_lookup_uses_half_open_media_intervals_and_common_sync_points,regular,regular
+heif_core,tests/sequence.rs,upstream::metadata_uri_repeated_references_and_sample_bound,regular,regular
+heif_core,tests/sequence.rs,upstream::no_track_in_empty_context_or_still,regular,regular
+heif_core,tests/sequence.rs,upstream::nonvisual_entry_only_rejected_when_referenced,regular,regular
+heif_core,tests/sequence.rs,upstream::one_run_per_chunk,regular,regular
+heif_core,tests/sequence.rs,upstream::replace_reference_lists_by_real_id_atomically,regular,regular
+heif_core,tests/sequence.rs,upstream::sdtp_limit_and_physical_index_budget,regular,regular
+heif_core,tests/sequence.rs,upstream::stsc_runs_ties_and_decreasing_first_chunk,regular,regular
+heif_core,tests/sequence.rs,upstream::zero_sized_moov_extends_to_eof,regular,regular
+heif_core,tests/sequence_legacy.rs,compatibility_is_explicit_and_preserves_the_original_handler,regular,regular
+heif_core,tests/sequence_legacy.rs,contradictory_or_incomplete_evidence_fails_closed,regular,regular
+heif_core,tests/sequence_legacy.rs,explicit_depth_is_never_inferred_as_coverage,regular,regular
+heif_core,tests/sequence_legacy.rs,identical_packets_elsewhere_do_not_bind_an_unrelated_poster,regular,regular
+heif_core,tests/sequence_writer.rs,annotations::auxiliary_layouts_follow_physical_order_and_rebase_other_tracks,regular,regular
+heif_core,tests/sequence_writer.rs,annotations::reject_unpaired_out_of_bounds_and_malformed_sample_metadata,regular,regular
+heif_core,tests/sequence_writer.rs,annotations::required_fields_and_invalid_packets_fail_before_replacing_metadata,regular,regular
+heif_core,tests/sequence_writer.rs,annotations::rewrite_preserves_reorder_descriptions_alpha_and_custom_auxiliary_streams,regular,regular
+heif_core,tests/sequence_writer.rs,annotations::short_fixed_table_and_64_bit_offsets,regular,regular
+heif_core,tests/sequence_writer.rs,auxiliary_track_references_preserve_roles_and_reject_wrong_targets,regular,regular
+heif_core,tests/sequence_writer.rs,cover_locations_are_local_and_cannot_extend_into_movie_packets,regular,regular
+heif_core,tests/sequence_writer.rs,depth_metadata_is_bound_to_its_own_auxiliary_and_movie_clock,regular,regular
+heif_core,tests/sequence_writer.rs,duration_sentinels_and_long_edits_do_not_truncate,regular,regular
+heif_core,tests/sequence_writer.rs,export::a_cut_must_keep_future_references_in_all_tracks,regular,regular
+heif_core,tests/sequence_writer.rs,export::a_single_prefix_edit_still_hides_the_final_reference,regular,regular
+heif_core,tests/sequence_writer.rs,export::absence_of_track_color_does_not_override_codec_range,regular,regular
+heif_core,tests/sequence_writer.rs,export::audio_clip_offsets_include_encoder_priming_only_once,regular,regular
+heif_core,tests/sequence_writer.rs,export::audio_description_switch_survives_rechunking,regular,regular
+heif_core,tests/sequence_writer.rs,export::audio_edit_validation_is_atomic,regular,regular
+heif_core,tests/sequence_writer.rs,export::bound_repeats_and_charge_alpha_and_preroll_to_the_limit,regular,regular
+heif_core,tests/sequence_writer.rs,export::clips_cross_gaps_and_keep_clock_units_distinct,regular,regular
+heif_core,tests/sequence_writer.rs,export::explicit_gap_materialization_includes_leading_trailing_and_clipped_gap,regular,regular
+heif_core,tests/sequence_writer.rs,export::finite_expansion_clips_tail_and_preserves_association,regular,regular
+heif_core,tests/sequence_writer.rs,export::fixed_size_description_switches_survive_every_pass,regular,regular
+heif_core,tests/sequence_writer.rs,export::gaps_have_no_pixels_and_do_not_trigger_a_freeze,regular,regular
+heif_core,tests/sequence_writer.rs,export::hevc_idr_is_independent_but_cra_and_truncated_nals_are_not,regular,regular
+heif_core,tests/sequence_writer.rs,export::independent_audio_stays_on_its_own_clock_and_is_not_looped,regular,regular
+heif_core,tests/sequence_writer.rs,export::independently_decodable_av1_uses_display_order_even_on_a_partial_cut,regular,regular
+heif_core,tests/sequence_writer.rs,export::independently_reordered_depth_alpha_and_color_keep_display_times,regular,regular
+heif_core,tests/sequence_writer.rs,export::joint_restart_skips_false_and_unshared_sync_points,regular,regular
+heif_core,tests/sequence_writer.rs,export::nearest_edit_and_ceiled_header_require_a_matching_media_end,regular,regular
+heif_core,tests/sequence_writer.rs,export::non_output_requires_a_visible_hevc_v1_program,regular,regular
+heif_core,tests/sequence_writer.rs,export::non_output_slots_survive_permutations_auxiliaries_and_repeats,regular,regular
+heif_core,tests/sequence_writer.rs,export::reject_ambiguous_tiles_and_continuations_across_descriptions,regular,regular
+heif_core,tests/sequence_writer.rs,export::reject_unsafe_restarts_and_unrepresentable_inputs,regular,regular
+heif_core,tests/sequence_writer.rs,export::resize_reorder_compacts_a_clipped_repeat_in_all_three_tracks,regular,regular
+heif_core,tests/sequence_writer.rs,export::reverse_checks_only_selected_idrs_and_all_auxiliaries,regular,regular
+heif_core,tests/sequence_writer.rs,export::reverse_uses_each_tracks_display_rank_and_clips_the_second_pass,regular,regular
+heif_core,tests/sequence_writer.rs,export::split_tiles_are_reframed_once_and_billed_at_the_new_boundary,regular,regular
+heif_core,tests/sequence_writer.rs,export::timed_calibration_lookup_and_capped_export_use_edited_frame_clock,regular,regular
+heif_core,tests/sequence_writer.rs,export::unsupported_audio_is_not_silently_removed,regular,regular
+heif_core,tests/sequence_writer.rs,hevc_sequence_brand_follows_compatible_profile,regular,regular
+heif_core,tests/sequence_writer.rs,incomplete_or_inconsistent_tracks_cannot_be_published,regular,regular
+heif_core,tests/sequence_writer.rs,interleaved_chunks_preserve_raw_sample_data_and_per_track_sync,regular,regular
+heif_core,tests/sequence_writer.rs,invalid_rates_and_unrepresentable_clocks_are_rejected,regular,regular
+heif_core,tests/sequence_writer.rs,missing_mismatched_or_untyped_auxiliary_tracks_fail,regular,regular
+heif_core,tests/sequence_writer.rs,mixed_descriptions_are_isolated_by_codec_size_and_output_boundary,regular,regular
+heif_core,tests/sequence_writer.rs,multi::capacity_and_64_bit_movie_length,regular,regular
+heif_core,tests/sequence_writer.rs,multi::disabled_tracks_stay_listed_and_external_payloads_are_never_read,regular,regular
+heif_core,tests/sequence_writer.rs,multi::independent_clocks_and_rebased_auxiliary_ids,regular,regular
+heif_core,tests/sequence_writer.rs,multi::invalid_additions_do_not_consume_track_ids_or_change_data,regular,regular
+heif_core,tests/sequence_writer.rs,multi::reserve_auxiliary_semantics_and_bind_thumbnails,regular,regular
+heif_core,tests/sequence_writer.rs,negative_edits_project_the_exclusive_end_and_short_last_pass,regular,regular
+heif_core,tests/sequence_writer.rs,only_explicit_av1_alpha_can_carry_coverage_in_yuv420,regular,regular
+heif_core,tests/sequence_writer.rs,reordered_tracks_require_a_bijection_and_representable_offsets,regular,regular
+heif_core,tests/sequence_writer.rs,sample_description_indices_are_one_based_and_switch_at_sync_only,regular,regular
+heif_core,tests/sequence_writer.rs,standalone_cover_is_a_separate_item_and_never_counts_as_a_sample,regular,regular
+heif_core,tests/sequence_writer.rs,unsigned_offsets_compensate_each_track_without_changing_playback,regular,regular
+heif_core,tests/sequence_writer.rs,unsigned_timing_uses_wide_media_start_and_checks_the_shifted_range,regular,regular
+heif_core,tests/sequence_writer.rs,variable_durations_follow_display_indices_across_two_permutations,regular,regular
+heif_core,tests/sequence_writer.rs,variable_speed_dwell_gaps_and_partial_pass_use_exact_boundaries,regular,regular
+heif_core,tests/unci_parameters.rs,canvas_prototype_keeps_subsampled_tile_offsets_and_rejects_bad_layouts,regular,regular
+heif_core,tests/unci_parameters.rs,direct_geometry_overrides_the_nested_options,regular,regular
+heif_core,tests/unci_parameters.rs,listed_parameter_is_not_a_layout_override,regular,regular
+heif_core,tests/unci_parameters.rs,nested_compression_preserves_the_rgb_profile_and_tile_boundaries,regular,regular
+heif_core,tests/unci_parameters.rs,parameter_and_options_versions_are_independent,regular,regular
+heif_core,tests/unci_parameters.rs,whole_item_uses_source_geometry_and_derives_the_profile,regular,regular
+heif_core,tests/uncompressed.rs,components_and_blocks_have_independent_endianness,regular,regular
+heif_core,tests/uncompressed.rs,compressed_units_respect_exact_sizes_and_feature,regular,regular
+heif_core,tests/uncompressed.rs,dense_padded_and_tiled_rows_keep_every_low_bit,regular,regular
+heif_core,tests/uncompressed.rs,exact_odd_chroma_contract,regular,regular
+heif_core,tests/uncompressed.rs,filter_array_sites_reference_descriptions_without_storage,regular,regular
+heif_core,tests/uncompressed.rs,reject_mismatched_packets_and_frame_layouts,regular,regular
+heif_core,tests/uncompressed.rs,repeated_components_private_types_signed_and_complex_preserve_bits,regular,regular
+heif_core,tests/uncompressed.rs,short_form_does_not_discard_padding_or_channels,regular,regular
+heif_core,tests/uncompressed.rs,tiles_use_distinct_bytes_in_each_interleave,regular,regular
+heif_core,tests/uncompressed.rs,unrelated_compressed_tiles_are_never_inflated,regular,regular
+heif_core,tests/uncompressed.rs,validate_short_profiles_definitions_and_overflows,regular,regular
+heif_core,tests/uncompressed_box.rs,cloc,regular,regular
+heif_core,tests/uncompressed_box.rs,cloc_bad_version,regular,regular
+heif_core,tests/uncompressed_box.rs,cloc_out_of_range,regular,regular
+heif_core,tests/uncompressed_box.rs,cmp_c_brot,regular,regular
+heif_core,tests/uncompressed_box.rs,cmp_c_defl,regular,regular
+heif_core,tests/uncompressed_box.rs,cmp_c_zlib,regular,regular
+heif_core,tests/uncompressed_box.rs,cmpd,regular,regular
+heif_core,tests/uncompressed_box.rs,cmpd_custom,regular,regular
+heif_core,tests/uncompressed_box.rs,cmpd_multi,regular,regular
+heif_core,tests/uncompressed_box.rs,icef_0_16_bit,regular,regular
+heif_core,tests/uncompressed_box.rs,icef_24_8_bit,regular,regular
+heif_core,tests/uncompressed_box.rs,icef_32bit,regular,regular
+heif_core,tests/uncompressed_box.rs,icef_bad_version,regular,regular
+heif_core,tests/uncompressed_box.rs,icef_uint64,regular,regular
+heif_core,tests/uncompressed_box.rs,sbpm_arrays_and_truncated_counts,regular,regular
+heif_core,tests/uncompressed_box.rs,snuc,regular,regular
+heif_core,tests/uncompressed_box.rs,snuc_bad_version,regular,regular
+heif_core,tests/uncompressed_box.rs,splz,regular,regular
+heif_core,tests/uncompressed_box.rs,splz_bad_version,regular,regular
+heif_core,tests/uncompressed_box.rs,unc_c,regular,regular
+heif_core,tests/uncompressed_box.rs,unc_c_parse,regular,regular
+heif_core,tests/uncompressed_box.rs,unc_c_parse_excess_tile_cols,regular,regular
+heif_core,tests/uncompressed_box.rs,unc_c_parse_excess_tile_rows,regular,regular
+heif_core,tests/uncompressed_box.rs,unc_c_parse_no_overflow,regular,regular
+heif_core,tests/uncompressed_box.rs,unci_sensor_associations_survive_tile_updates,regular,regular
+heif_core,tests/uncompressed_packed.rs,blocks_restart_at_row_and_tile_boundaries,regular,regular
+heif_core,tests/uncompressed_packed.rs,compact_and_explicit_profiles_match_packed_words,regular,regular
+heif_core,tests/uncompressed_packed.rs,final_partial_group_preserves_only_visible_samples,regular,regular
+heif_core,tests/uncompressed_packed.rs,packed_yuv_tiles_sequences_and_compressed_units,regular,regular
+heif_core,tests/uncompressed_packed.rs,reject_incomplete_or_ambiguous_descriptors_before_allocation,regular,regular
+heif_core,tests/uncompressed_packed.rs,repeated_luma_descriptors_must_agree,regular,regular
+heif_core,tests/uncompressed_packed.rs,shared_blocks_cross_pixels_with_unequal_depths,regular,regular
+heif_core,tests/uncompressed_pair.rs,both_tile_directories_resolve_independently_before_full_read,regular,regular
+heif_core,tests/uncompressed_pair.rs,one_uri_two_component_ids_across_clipped_grid_edges,regular,regular
+heif_core,tests/uncompressed_pair.rs,p235_pair_rectangle_matches_chroma_phase_and_retries_a_failed_read,regular,regular
+heif_core,tests/uncompressed_pair.rs,uncompressed_alpha_alignment_and_joint_budget,regular,regular
+heif_core,tests/uncompressed_pixels.rs,builtin_uncompressed_available,regular,regular
+heif_core,tests/uncompressed_pixels.rs,interleaved_word_depth_and_import,regular,regular
+heif_core,tests/uncompressed_pixels.rs,padded_stride_and_rgb_conversion,regular,regular
+heif_core,tests/uncompressed_pixels.rs,reject_oversized_alpha_before_encoding,regular,regular
+heif_core,tests/uncompressed_pixels.rs,tile_layout_must_match_before_writing_any_pixel,regular,regular
+heif_core,tests/uncompressed_pixels.rs,tiled_prototype_requires_storage,regular,regular
+heif_core,tests/uncompressed_upstream.rs,upstream_unc_alpha_composite_depth,fixtures,fixtures
+heif_core,tests/uncompressed_upstream.rs,upstream_unc_bayer_depth,fixtures,fixtures
+heif_core,tests/uncompressed_upstream.rs,upstream_unc_chroma_depth,fixtures,fixtures
+heif_core,tests/uncompressed_upstream.rs,upstream_unc_grid_contract,fixtures,fixtures
+heif_core,tests/uncompressed_upstream.rs,upstream_unc_grid_tile_order,fixtures,fixtures
+heif_core,tests/uncompressed_upstream.rs,upstream_unc_grid_wide_alpha,fixtures,fixtures
+heif_core,tests/uncompressed_upstream.rs,upstream_unc_mixed_rgb_depth,fixtures,fixtures
+heif_core,tests/uncompressed_upstream.rs,upstream_unc_mixed_samples,fixtures,fixtures
+heif_core,tests/uncompressed_upstream.rs,upstream_unc_mixed_yuv_conversion,fixtures,fixtures
+heif_core,tests/vvc.rs,coded_picture_count_distinguishes_slices_from_pictures,regular,regular
+heif_core,tests/vvc.rs,constraint_bytes_and_sublayer_levels_survive_repacking,regular,regular
+heif_core,tests/vvc.rs,crop_units_and_coded_pixel_budget,regular,regular
+heif_core,tests/vvc.rs,framed_access_units_and_annex_b,regular,regular
+heif_core,tests/vvc.rs,full_box_and_parameter_arrays,regular,regular
+heif_core,tests/vvc.rs,irap_with_leading_radl_restarts_only_at_description_boundary,regular,regular
+heif_core,tests/vvc.rs,reordered_track_vfr_and_sync_fallback,regular,regular
+heif_core,tests/vvc.rs,switch_prefix_width_between_idr_samples,regular,regular
+heif_core,tests/vvc.rs,vvc_sps_scan_every_parameter_set,regular,regular
+heif_core,tests/vvc.rs,vvc_work_debt_allows_decoder_lookahead,regular,regular
+heif_core,tests/vvc.rs,vvic_item_and_odd_clap,regular,regular
+heif_core,unittests src/lib.rs,av1::av1_coded_size::count_frames_in_both_regions,regular,regular
+heif_core,unittests src/lib.rs,av1::av1_coded_size::empty_delimiter,regular,regular
+heif_core,unittests src/lib.rs,av1::av1_coded_size::largest_header,regular,regular
+heif_core,unittests src/lib.rs,av1::av1_coded_size::malformed_sequence_header,regular,regular
+heif_core,unittests src/lib.rs,av1::av1_coded_size::malformed_size_prevents_normalization,regular,regular
+heif_core,unittests src/lib.rs,av1::av1_coded_size::multibyte_size,regular,regular
+heif_core,unittests src/lib.rs,av1::av1_coded_size::opaque_payload,regular,regular
+heif_core,unittests src/lib.rs,av1::av1_coded_size::oversized_obu,regular,regular
+heif_core,unittests src/lib.rs,av1::av1_coded_size::preserve_config_prefix,regular,regular
+heif_core,unittests src/lib.rs,av1::av1_coded_size::size_after_extension,regular,regular
+heif_core,unittests src/lib.rs,av1::av1_coded_size::size_terminal_obu,regular,regular
+heif_core,unittests src/lib.rs,av1::av1_coded_size::truncated_size,regular,regular
+heif_core,unittests src/lib.rs,av1::av1_coded_size::unsized_configuration,regular,regular
+heif_core,unittests src/lib.rs,av1::av1_coded_size::unsized_sequence_header,regular,regular
+heif_core,unittests src/lib.rs,av1::av1_coded_size::uvlc_21_and_31,regular,regular
+heif_core,unittests src/lib.rs,av1::av1_coded_size::uvlc_32_rejected,regular,regular
+heif_core,unittests src/lib.rs,av1::temporal::tests::both_header_positions_and_all_coded_frames_count,regular,regular
+heif_core,unittests src/lib.rs,av1::temporal::tests::joint_layers_have_independent_tiles_and_physical_budgets,regular,regular
+heif_core,unittests src/lib.rs,av1::tests::both_regions_count_and_dimensions_are_independent,regular,regular
+heif_core,unittests src/lib.rs,av1::tests::spatial_layer_size_does_not_override_the_sequence_cap,regular,regular
+heif_core,unittests src/lib.rs,av1::tests::terminal_payload_is_opaque_and_sized_once,regular,regular
+heif_core,unittests src/lib.rs,backend::tests::ispe_budget_never_relaxes_the_decoder_limit,regular,regular
+heif_core,unittests src/lib.rs,boxes::upstream_idat_zero_size_terminates,regular,regular
+heif_core,unittests src/lib.rs,compression::tests::distinguish_deflate_and_zlib_framing,regular,regular
+heif_core,unittests src/lib.rs,compression::tests::enforce_exact_stream_and_output_cap,regular,regular
+heif_core,unittests src/lib.rs,diagnostics::tests::full_and_legacy_hevc_headers_are_distinct,regular,regular
+heif_core,unittests src/lib.rs,diagnostics::tests::full_header_sizes_and_signed_run_fields,regular,regular
+heif_core,unittests src/lib.rs,hevc_sps::location::tests::separate_fields_are_not_merged,regular,regular
+heif_core,unittests src/lib.rs,item::annotations::upstream_omaf_cubemap,regular,regular
+heif_core,unittests src/lib.rs,item::grid::aperture::upstream_fraction::signed_fraction_range,regular,regular
+heif_core,unittests src/lib.rs,item::grid::aperture::upstream_fraction::unsigned_fraction_range,regular,regular
+heif_core,unittests src/lib.rs,item::overlay::tests::all_short_offsets,regular,regular
+heif_core,unittests src/lib.rs,item::overlay::tests::upstream_overlay_automatic_width,regular,regular
+heif_core,unittests src/lib.rs,item::overlay::tests::wide_offsets_at_boundaries_and_across_the_range,regular,regular
+heif_core,unittests src/lib.rs,item::regions::tests::bounded_region_payloads_and_missing_refs,regular,regular
+heif_core,unittests src/lib.rs,item::regions::tests::visible_mask_primary,regular,regular
+heif_core,unittests src/lib.rs,item::regions::write::exif::tests::reject_ambiguous_and_short_tiff_without_scanning_makernotes,regular,regular
+heif_core,unittests src/lib.rs,item::regions::write::preserve::compact_only_unaliased_parts_of_idat,regular,regular
+heif_core,unittests src/lib.rs,item::regions::write::preserve::tests::absolute_media_offsets_move_but_relative_offsets_do_not,regular,regular
+heif_core,unittests src/lib.rs,item::regions::write::preserve::tests::reject_invalid_absolute_offsets_and_counts,regular,regular
+heif_core,unittests src/lib.rs,jpeg2000::grid::tests::offset_tiles_and_phase,regular,regular
+heif_core,unittests src/lib.rs,mini::expand::tests::one_compression_flag_preserves_mime_framing_and_bounds_tiff,regular,regular
+heif_core,unittests src/lib.rs,mini::expand::tests::ordinary_directory_retains_untransformed_payloads,regular,regular
+heif_core,unittests src/lib.rs,mini::upstream::mini_alpha_icc,regular,regular
+heif_core,unittests src/lib.rs,mini::upstream::mini_exif_xmp,regular,regular
+heif_core,unittests src/lib.rs,mini::upstream::mini_file,regular,regular
+heif_core,unittests src/lib.rs,mini::upstream::mini_mirror_then_rotate,regular,regular
+heif_core,unittests src/lib.rs,mini::upstream::mini_rotate_then_mirror,regular,regular
+heif_core,unittests src/lib.rs,mini::upstream::mini_single_transform,regular,regular
+heif_core,unittests src/lib.rs,mini::upstream::mini_small_orientation,regular,regular
+heif_core,unittests src/lib.rs,mini::upstream::mini_unrelated_properties,regular,regular
+heif_core,unittests src/lib.rs,mini::upstream::mini_upstream_alpha,fixtures,fixtures
+heif_core,unittests src/lib.rs,mini::upstream::mini_upstream_heic,fixtures,fixtures
+heif_core,unittests src/lib.rs,mini::upstream::mini_upstream_metadata,fixtures,fixtures
+heif_core,unittests src/lib.rs,mini::upstream::mini_write,regular,regular
+heif_core,unittests src/lib.rs,nal::nal_split::empty_packet,regular,regular
+heif_core,unittests src/lib.rs,nal::nal_split::partial_prefix,regular,regular
+heif_core,unittests src/lib.rs,nal::nal_split::skip_empty_nal,regular,regular
+heif_core,unittests src/lib.rs,nal::nal_split::truncated_tail_keeps_complete_prefix,regular,regular
+heif_core,unittests src/lib.rs,nal::nal_split::two_nals,regular,regular
+heif_core,unittests src/lib.rs,pair::collection::upstream_properties::box_equals,regular,regular
+heif_core,unittests src/lib.rs,pair::collection::upstream_properties::box_intern_once,regular,regular
+heif_core,unittests src/lib.rs,parameters::tests::generic_conversion,regular,regular
+heif_core,unittests src/lib.rs,sequence::chunk_order_tests::compact_c_movie_keeps_verified_uncv_packet_ranges,regular,regular
+heif_core,unittests src/lib.rs,sequence::chunk_order_tests::legacy_metadata_aliases_must_be_exact_local_and_bounded,regular,regular
+heif_core,unittests src/lib.rs,sequence::chunk_order_tests::physical_order_is_independent_of_decode_order_but_ranges_must_be_disjoint,regular,regular
+heif_core,unittests src/lib.rs,sequence::movie::legacy::tests::empty_matrices_preserve_strict_parser_and_borrowed_media,regular,regular
+heif_core,unittests src/lib.rs,sequence::movie::legacy::tests::legacy_read_requires_an_unambiguous_local_single_track,regular,regular
+heif_core,unittests src/lib.rs,sequence::packets::tests::only_an_unambiguous_tile_continuation_moves_the_boundary,regular,regular
+heif_core,unittests src/lib.rs,sequence::work::tests::budgets_are_independent_across_description_changes,regular,regular
+heif_core,unittests src/lib.rs,sequence::work::tests::one_sample_without_output_then_stop,regular,regular
+heif_core,unittests src/lib.rs,uncompressed::compression::tests::reverse_physical_order_still_requires_exact_coverage,regular,regular
+heif_core,unittests src/lib.rs,uncompressed::convert::tests::bayer_edges_and_bit_replication,regular,regular
+heif_core,unittests src/lib.rs,uncompressed::convert::tests::neutral_chroma,regular,regular
+heif_core,unittests src/lib.rs,uncompressed::convert::tests::straight_alpha_and_mixed_precision,regular,regular
+heif_core,unittests src/lib.rs,uncompressed::file::tiles_tests::block_pixel_overpacked,regular,regular
+heif_core,unittests src/lib.rs,uncompressed::file::tiles_tests::compressed::compressed_pixel_and_tile_component_roundtrip,regular,regular
+heif_core,unittests src/lib.rs,uncompressed::file::tiles_tests::compressed::generic_compression_full_size,regular,regular
+heif_core,unittests src/lib.rs,uncompressed::file::tiles_tests::compressed::generic_compression_independent_tiles,regular,regular
+heif_core,unittests src/lib.rs,uncompressed::file::tiles_tests::compressed::generic_compression_spanning_tiles,regular,regular
+heif_core,unittests src/lib.rs,uncompressed::file::tiles_tests::compressed::generic_compression_tile_size,regular,regular
+heif_core,unittests src/lib.rs,uncompressed::file::tiles_tests::compressed::tile_data_fetch_exact_length,regular,regular
+heif_core,unittests src/lib.rs,uncompressed::file::tiles_tests::compressed::tile_data_fetch_once,regular,regular
+heif_core,unittests src/lib.rs,uncompressed::file::tiles_tests::idat_tiled,regular,regular
+heif_core,unittests src/lib.rs,uncompressed::file::tiles_tests::tile_data_fetch_budget,regular,regular
+heif_core,unittests src/lib.rs,uncompressed::file::tiles_tests::tile_range_overflow,regular,regular
+heif_core,unittests src/lib.rs,uncompressed::file::tiles_tests::upstream_unc_tiles,fixtures,fixtures
+heif_core,unittests src/lib.rs,uncompressed::input::tests::packed_alpha_after_pixels,regular,regular
+heif_core,unittests src/lib.rs,uncompressed::input::tests::packed_alpha_before_pixels,regular,regular
+heif_core,unittests src/lib.rs,uncompressed::input::tests::packed_encoder_rechecks_internal_state,regular,regular
+heif_core,unittests src/lib.rs,uncompressed::input::tests::planar_alpha,regular,regular
+heif_core,unittests src/lib.rs,uncompressed::input::tests::planar_input_depth_and_geometry,regular,regular
+heif_core,unittests src/lib.rs,uncompressed::pixels::precision_tests::expand_rgb565_planes,regular,regular
+heif_core,unittests src/lib.rs,uncompressed::pixels::precision_tests::hdr_precision_is_bounded_before_shift,regular,regular
+heif_core,unittests src/lib.rs,uncompressed::pixels::precision_tests::mixed_depth_sdr_converts_each_plane,regular,regular
+heif_core,unittests src/lib.rs,uncompressed::pixels::precision_tests::refuse_components_wider_than_words,regular,regular
+heif_core,unittests src/lib.rs,uncompressed::pixels::precision_tests::uniform_and_maximum_channel_depths,regular,regular
+heif_core,unittests src/lib.rs,uncompressed::storage::tests::tiled_uncv_visits_each_sample_byte_once,regular,regular
+heif_core,unittests src/lib.rs,writer::bitstream_tests::align_complete,regular,regular
+heif_core,unittests src/lib.rs,writer::bitstream_tests::align_partial,regular,regular
+heif_core,unittests src/lib.rs,writer::bitstream_tests::current_byte_index,regular,regular
+heif_core,unittests src/lib.rs,writer::bitstream_tests::mixed_fields_roundtrip,regular,regular
+heif_core,unittests src/lib.rs,writer::bitstream_tests::read_bits,regular,regular
+heif_core,unittests src/lib.rs,writer::bitstream_tests::read_float32,regular,regular
+heif_core,unittests src/lib.rs,writer::bitstream_tests::read_uint32,regular,regular
+heif_core,unittests src/lib.rs,writer::bitstream_tests::read_uint8,regular,regular
+heif_core,unittests src/lib.rs,writer::bitstream_tests::write_bytes,regular,regular
+heif_core,unittests src/lib.rs,writer::bitstream_tests::write_cross_byte,regular,regular
+heif_core,unittests src/lib.rs,writer::bitstream_tests::write_flags,regular,regular
+heif_core,unittests src/lib.rs,writer::bitstream_tests::write_multiple_fields,regular,regular
+heif_core,unittests src/lib.rs,writer::bitstream_tests::write_uint16,regular,regular
+heif_core,unittests src/lib.rs,writer::bitstream_tests::write_uint32,regular,regular
+heif_core,unittests src/lib.rs,writer::bitstream_tests::write_zero_bits,regular,regular
+heif_heic,doc-tests,crates/heif-heic/src/lib.rs - with_decoded_planes (line 383) - compile fail,regular,regular
+heif_heic,doc-tests,crates/heif-heic/src/sequence.rs - sequence::SequenceDecoder (line 38) - compile,regular,regular
+heif_heic,doc-tests,crates/heif-heic/src/sequence/seek.rs - sequence::seek::SequenceCursor (line 9) - compile,regular,regular
+heif_heic,tests/alpha.rs,high_depth_owned_planes_match_native_rows_after_decoder_release,regular,regular
+heif_heic,tests/alpha.rs,mixed_collection_matches_libheif,pinned,pinned
+heif_heic,tests/alpha.rs,planar_alpha_matches_libheif,pinned,pinned
+heif_heic,tests/alpha.rs,planar_collection_matches_libheif,pinned,pinned
+heif_heic,tests/alpha.rs,reused_alpha_outputs_are_checked_together,regular,regular
+heif_heic,tests/component_descriptions.rs,upstream_unc_heic_alpha,fixtures,fixtures
+heif_heic,tests/component_descriptions.rs,upstream_unc_lightning_hevc_420,fixtures,fixtures
+heif_heic,tests/component_descriptions.rs,upstream_unc_rainbow_heic_clap,fixtures,fixtures
+heif_heic,tests/decode.rs,borrowed_callback_runs_only_on_success_and_may_unwind,regular,regular
+heif_heic,tests/decode.rs,borrowed_rows_match_visible_packed_planes,regular,regular
+heif_heic,tests/decode.rs,compact_pixi_preserves_the_verified_420_layout,regular,regular
+heif_heic,tests/decode.rs,crop_alignment_follows_chroma_sampling,regular,regular
+heif_heic,tests/decode.rs,explicit_selection_never_falls_back_to_primary,regular,regular
+heif_heic,tests/decode.rs,explicit_thread_budgets_preserve_native_and_wide_pixels,regular,regular
+heif_heic,tests/decode.rs,full_chroma_yuv_matches_libheif,regular,regular
+heif_heic,tests/decode.rs,horizontal_subsampling_matches_libheif,regular,regular
+heif_heic,tests/decode.rs,item_planes::compact_rgb8_preserves_strict_signals_and_uses_display_coordinates,regular,regular
+heif_heic,tests/decode.rs,item_planes::explicit_zero_turn_does_not_hide_a_mirror_or_invalid_rotation,regular,regular
+heif_heic,tests/decode.rs,item_planes::original_signal_is_seen_before_autocorrection_and_container_override,regular,regular
+heif_heic,tests/decode.rs,item_planes::strict_direct_grid_matches_plane_visitor_and_defers_chroma_phase_changes,regular,regular
+heif_heic,tests/decode.rs,item_planes::strict_opaque_planes_match_all_depths_and_crops,regular,regular
+heif_heic,tests/decode.rs,legal_prefix_lengths_decode_the_same_bytes,regular,regular
+heif_heic,tests/decode.rs,main10_conformance_window_before_container_crop,regular,regular
+heif_heic,tests/decode.rs,monochrome_matches_libheif,regular,regular
+heif_heic,tests/decode.rs,odd_crop_and_borrowed_plane_lifetime,regular,regular
+heif_heic,tests/decode.rs,reject_bad_extents_depth_and_thread_count,regular,regular
+heif_heic,tests/decode.rs,reject_conflicting_twelve_bit_signalling,regular,regular
+heif_heic,tests/decode.rs,reject_inconsistent_chroma_and_plane_count,regular,regular
+heif_heic,tests/decode.rs,reject_inconsistent_nal_data_and_multiple_pictures,regular,regular
+heif_heic,tests/decode.rs,reject_inconsistent_ten_bit_signalling,regular,regular
+heif_heic,tests/decode.rs,reject_separately_coded_color_planes,regular,regular
+heif_heic,tests/decode.rs,reusable_output_matches_owned_planes_and_preserves_unused_bytes,regular,regular
+heif_heic,tests/decode.rs,reused_output_checks_threads_and_times_native_calls,regular,regular
+heif_heic,tests/decode.rs,ten_bit_crop_offsets_are_samples_not_bytes,regular,regular
+heif_heic,tests/decode.rs,ten_bit_visible_planes_and_rgb_match_libheif,regular,regular
+heif_heic,tests/decode.rs,twelve_bit_crops_use_whole_samples_on_each_plane,regular,regular
+heif_heic,tests/decode.rs,twelve_bit_planes_and_rgb_match_reference,regular,regular
+heif_heic,tests/encode.rs,eight_bit_only_backend,eight-heic,eight-heic
+heif_heic,tests/encode.rs,hevc_ispe_odd_size_and_visible_aperture,regular,regular
+heif_heic,tests/encode.rs,in_place_checks_threads_before_moving_samples,regular,regular
+heif_heic,tests/encode.rs,in_place_reuses_one_allocation_and_matches_read_only_encoding,regular,regular
+heif_heic,tests/encode.rs,in_place_validation_preserves_the_visible_planes,regular,regular
+heif_heic,tests/encode.rs,invalid_thread_counts_and_quality_leave_the_input_intact,regular,regular
+heif_heic,tests/encode.rs,lossless_rgb_uses_identity_gbr_without_subsampling,regular,regular
+heif_heic,tests/encode.rs,misaligned_ten_bit_input_matches_aligned_odd_size,regular,regular
+heif_heic,tests/encode.rs,mixed_sizes_are_stable_across_concurrent_encoders,regular,regular
+heif_heic,tests/encode.rs,planar_lossless_preserves_all_samples_and_metadata,regular,regular
+heif_heic,tests/encode.rs,planar_lossy_quality_preserves_source_format,regular,regular
+heif_heic,tests/encode.rs,quality_and_thread_budget,regular,regular
+heif_heic,tests/encode.rs,reject_invalid_inputs_before_codec,regular,regular
+heif_heic,tests/encode.rs,reject_mismatched_planar_layouts_profiles_and_samples,regular,regular
+heif_heic,tests/encode.rs,reject_out_of_range_twelve_bit_samples_before_consuming_input,regular,regular
+heif_heic,tests/encode.rs,thread_budgets_apply_to_lossless_rgb_and_both_planar_inputs,regular,regular
+heif_heic,tests/encode.rs,upstream_odd_ispe_normal_orientation,regular,regular
+heif_heic,tests/encode_gain.rs,black_constant_colour_and_negative_gain_round_trip,regular,regular
+heif_heic,tests/encode_gain.rs,derived_gains_follow_linear_block_means_and_independent_channels,regular,regular
+heif_heic,tests/encode_gain.rs,invalid_rendition_pairs_and_gain_inputs_fail,regular,regular
+heif_heic,tests/encode_gain.rs,lossy_odd_dimensions_and_separate_base_gain_modes,regular,regular
+heif_heic,tests/encode_gain.rs,lossy_uses_whole_budget_for_a_single_tile_and_gain,regular,regular
+heif_heic,tests/encode_gain.rs,multiple_tiles_and_fractional_rgb_gain_preserve_raster_order,regular,regular
+heif_heic,tests/encode_gain.rs,pq_and_hlg_reverse_gain_at_both_headrooms,regular,regular
+heif_heic,tests/encode_gain.rs,rejects_invalid_worker_budgets_and_parallel_hdr_tiles,regular,regular
+heif_heic,tests/encode_gain.rs,strided_lossy_tiles_match_separately_packed_rgb,regular,regular
+heif_heic,tests/encode_gain.rs,tile_concurrency_keeps_raster_order_and_default_bitstream,regular,regular
+heif_heic,tests/encode_hdr.rs,hdr10_lossless_round_trip_matches_bt2020_samples_and_vui,regular,regular
+heif_heic,tests/encode_hdr.rs,hdr10_lossy_preserves_neutral_ramp_and_odd_geometry,regular,regular
+heif_heic,tests/encode_hdr.rs,hdr10_rejects_invalid_input_and_options,regular,regular
+heif_heic,tests/grid.rs,grid_applies_transforms_to_the_visible_canvas_in_association_order,regular,regular
+heif_heic,tests/grid.rs,grid_crops_partial_edges_in_reference_order,regular,regular
+heif_heic,tests/grid.rs,grid_preserves_ten_bit_conversion_and_rejects_mixed_sampling,regular,regular
+heif_heic,tests/grid.rs,grid_rejects_a_broken_last_tile_even_with_parallel_workers,regular,regular
+heif_heic,tests/grid.rs,wide_grid_preserves_words_across_orientation_and_clipped_edges,regular,regular
+heif_heic,tests/hdr.rs,alpha::apple_rejects_misplaced_coverage_colour_masks_and_invalid_association,regular,regular
+heif_heic,tests/hdr.rs,alpha::apple_rotates_12bit_coverage_independently_and_unassociates_before_gain,regular,regular
+heif_heic,tests/hdr.rs,alpha::export_apple_fixtures,parameters,parameters
+heif_heic,tests/hdr.rs,alpha::iso_crops_a_coded_alpha_plane_before_or_after_its_own_rotation,regular,regular
+heif_heic,tests/hdr.rs,coded_gain_rotation_then_mirror_and_composition,regular,regular
+heif_heic,tests/hdr.rs,display::bad_target_or_ambiguous_primaries_never_imply_srgb,regular,regular
+heif_heic,tests/hdr.rs,display::cancellation_of_large_equal_offsets_preserves_the_base,regular,regular
+heif_heic,tests/hdr.rs,display::d65_outputs_match_xyz_for_each_input_and_target,regular,regular
+heif_heic,tests/hdr.rs,display::distinct_matrix_curves_drive_primary_and_iso_gain_in_display_order,regular,regular
+heif_heic,tests/hdr.rs,display::grid_lut_is_applied_before_clipping_and_never_used_as_iso_primaries,regular,regular
+heif_heic,tests/hdr.rs,display::icc_matrix_requires_complete_colourants_and_unambiguous_nclx,regular,regular
+heif_heic,tests/hdr.rs,display::steep_curves_preserve_per_channel_gamma_and_interpolation,regular,regular
+heif_heic,tests/hdr.rs,display::target_budget_and_d65_conversion_precede_output_clipping,regular,regular
+heif_heic,tests/hdr.rs,fractional_colour_grid_samples_encoded_pixel_centres,regular,regular
+heif_heic,tests/hdr.rs,independently_oriented_grids_compose_across_tile_edges,regular,regular
+heif_heic,tests/hdr.rs,iso_never_uses_apple_xmp_and_rejects_unsupported_parameters,regular,regular
+heif_heic,tests/hdr.rs,iso_only_rotated_coded_and_tiled_maps_at_both_scales,regular,regular
+heif_heic,tests/hdr.rs,iso_three_curves_on_rotated_colour_maps,regular,regular
+heif_heic,tests/hdr.rs,paired_half_scale_preserves_colour_and_saturation,regular,regular
+heif_heic,tests/hdr.rs,rejects_missing_headroom_invalid_scale_color_and_threads,regular,regular
+heif_heic,tests/hdr.rs,reverse_pq_fractional_unit_gamma_matches_direct_formula,regular,regular
+heif_heic,tests/hdr.rs,reverse_pq_in_alternate_primaries_preserves_signed_intermediates,regular,regular
+heif_heic,tests/hdr.rs,reverse_ten_bit_applies_one_curve_to_all_base_channels,regular,regular
+heif_heic,tests/hdr.rs,reverse_ten_bit_hlg_uses_scene_luminance_before_gain,regular,regular
+heif_heic,tests/hdr.rs,reverse_ten_bit_pq_preserves_precision_and_rotation,regular,regular
+heif_heic,tests/hdr.rs,reverse_ten_bit_rejects_unsupported_transfers_and_hlg_primaries,regular,regular
+heif_heic,tests/hdr.rs,samsung_i420_grid_uses_only_y_at_quarter_size_and_even_aligned_height,regular,regular
+heif_heic,tests/huawei.rs,other_damaged_profiles_never_enter_recovery,regular,regular
+heif_heic,tests/huawei.rs,recovers_only_the_inputs_until_a_curve_is_supplied,regular,regular
+heif_heic,tests/huawei.rs,rejects_invalid_curves_worker_counts_and_non_neutral_chroma,regular,regular
+heif_heic,tests/huawei.rs,valid_vivid_takes_the_iso_path_and_checks_chroma,regular,regular
+heif_heic,tests/huawei.rs,vivid_profile_retains_raw_luma_through_independent_tile_and_grid_transforms,regular,regular
+heif_heic,tests/inband_size.rs,upstream_p1110_heic_inband_size,fixtures,fixtures
+heif_heic,tests/kvazaar.rs,native::invalid_layout_and_busy_encoder_leave_the_next_open_usable,regular,regular
+heif_heic,tests/kvazaar.rs,native::odd_stills_and_independent_alpha_encoders,regular,regular
+heif_heic,tests/kvazaar.rs,native::variable_durations_sync_points_drain_and_loop_seeks,regular,regular
+heif_heic,tests/multi_image.rs,assign_detach_and_rebind_thumbnails_match_libheif,pinned,pinned
+heif_heic,tests/multi_image.rs,libheif_reopens_a_thousand_images_with_primary_999,pinned,pinned
+heif_heic,tests/multi_image.rs,linked::alpha_depth_and_thumbnail_links_match_libheif,pinned,pinned
+heif_heic,tests/multi_image.rs,lossless_thumbnail_and_pair_preserve_source_pixels,regular,regular
+heif_heic,tests/multi_image.rs,rgba_and_premultiplication_match_libheif,pinned,pinned
+heif_heic,tests/multi_image.rs,rgba_encoding_matches_libheif,pinned,pinned
+heif_heic,tests/multi_image.rs,static_image_ids_primary_and_thumbnail_match_libheif,pinned,pinned
+heif_heic,tests/multi_image.rs,write_collection_and_thumbnail_match_libheif,pinned,pinned
+heif_heic,tests/multi_image.rs,write_multiple_images_matches_libheif,pinned,pinned
+heif_heic,tests/oppo.rs,local_jpeg_applies_each_channel_without_an_iso_tmap,regular,regular
+heif_heic,tests/oppo.rs,parallel_grid_releases_only_completed_gain_rows,regular,regular
+heif_heic,tests/sequence.rs,complete_hev1_sets_short_lengths_and_delimiters_round_trip,regular,regular
+heif_heic,tests/sequence.rs,edits_preroll_from_idr_clip_at_both_ends_and_restart_per_pass,regular,regular
+heif_heic,tests/sequence.rs,hev1_idr_without_repeated_sets_needs_the_previous_fragment,regular,regular
+heif_heic,tests/sequence.rs,hev1_switch_requires_linked_sets_sync_idr_and_a_matching_format,regular,regular
+heif_heic,tests/sequence.rs,hev1_video_rejects_partial_parameter_replacement,regular,regular
+heif_heic,tests/sequence.rs,malformed_or_ambiguous_sample_entries_are_rejected,regular,regular
+heif_heic,tests/sequence.rs,never_exposes_a_stale_picture_after_a_bad_access_unit,regular,regular
+heif_heic,tests/sequence.rs,predictive_pictures_vfr_prefix_widths_and_terminal_drain,regular,regular
+heif_heic,tests/sequence.rs,preserves_ten_bit_words_and_synchronized_monochrome_auxiliaries,regular,regular
+heif_heic,tests/sequence.rs,raw_samples_are_borrowed_and_separate_from_the_cover,regular,regular
+heif_heic,tests/sequence.rs,refuse_to_export_unlinked_hvc1_as_an_independent_update,regular,regular
+heif_heic,tests/sequence.rs,reorder::clipped_b_frame_discards_future_reference_then_restarts,regular,regular
+heif_heic,tests/sequence.rs,reorder::decode_and_display_clocks_survive_permutation_and_flush,regular,regular
+heif_heic,tests/sequence.rs,reorder::early_cut_never_submits_unneeded_trailing_packets,regular,regular
+heif_heic,tests/sequence.rs,reorder::intermediate_reference_is_consumed_but_not_presented,regular,regular
+heif_heic,tests/sequence.rs,reorder::leading_non_output_sample_is_decoded_but_never_sought,regular,regular
+heif_heic,tests/sequence.rs,reorder::malformed_composition_tables_and_false_output_order_are_rejected,regular,regular
+heif_heic,tests/sequence.rs,reorder::unsigned_high_bit_is_a_real_offset_and_cslg_shift_is_not_an_edit,regular,regular
+heif_heic,tests/sequence.rs,seek::bad_input_is_not_masked_and_a_later_idr_recovers_after_an_error,regular,regular
+heif_heic,tests/sequence.rs,seek::common_sync_checks_both_auxiliary_roles_and_their_payloads,regular,regular
+heif_heic,tests/sequence.rs,seek::conversion_preserves_position_and_infinite_loops_respect_the_cap,regular,regular
+heif_heic,tests/sequence.rs,seek::inter_picture_falls_back_to_latest_valid_anchor_instead_of_zero,regular,regular
+heif_heic,tests/sequence.rs,seek::reference_metadata_alone_cannot_authorize_a_restart,regular,regular
+heif_heic,tests/sequence.rs,seek::seek_uses_edited_times_and_physical_anchors_across_passes,regular,regular
+heif_heic,tests/sequence.rs,seek::thumbnail_is_indexed_but_does_not_constrain_full_size_seeks,regular,regular
+heif_heic,tests/transfer.rs,full_rgb16_ramp_and_saturated_colours_match_independent_bt2100,regular,regular
+heif_heic,tests/transfer.rs,output_rejects_bad_dimensions_lengths_headroom_and_thread_counts,regular,regular
+heif_heic,tests/transfer.rs,p3_and_srgb_transform_precedes_signal_encoding,regular,regular
+heif_heic,unittests src/lib.rs,aperture::tests::odd_visible_dimensions_and_bounds,regular,regular
+heif_heic,unittests src/lib.rs,backend::tests::explicit_backend_selection_never_falls_back,regular,regular
+heif_heic,unittests src/lib.rs,encode_rgba::tests::explicit_rgba_budgets_keep_color_and_alpha_lossless,regular,regular
+heif_heic,unittests src/lib.rs,encode_rgba::tests::independent_alpha_is_identical_in_owned_and_borrowed_output,regular,regular
+heif_heic,unittests src/lib.rs,encode_rgba::tests::malformed_mask_and_invalid_modes_are_rejected,regular,regular
+heif_heic,unittests src/lib.rs,encode_rgba::tests::opaque_and_transparent_lossless_round_trip,regular,regular
+heif_heic,unittests src/lib.rs,encode_rgba::tests::rejects_bad_rgba_before_encoding,regular,regular
+heif_heic,unittests src/lib.rs,encoder::gain::tests::coverage_is_validated_before_compression,regular,regular
+heif_heic,unittests src/lib.rs,encoder::gain::tests::layers::independent_coverage_validates_depth_padding_and_retries,regular,regular
+heif_heic,unittests src/lib.rs,encoder::gain::tests::layers::inline_mask_and_three_channel_texture_reuse_their_packets,regular,regular
+heif_heic,unittests src/lib.rs,encoder::gain::tests::layers::masks_may_have_different_stored_coordinates,regular,regular
+heif_heic,unittests src/lib.rs,encoder::gain::tests::layers::p218::p218_fractional_clap_and_cross_gamut_coverage,regular,regular
+heif_heic,unittests src/lib.rs,encoder::gain::tests::layers::p223::p223_forward_independent_coverage_and_packet_writer,regular,regular
+heif_heic,unittests src/lib.rs,encoder::gain::tests::layers::separate_grids_match_whole_canvas_and_allow_independent_selection,regular,regular
+heif_heic,unittests src/lib.rs,encoder::gain::tests::lossy_colour_does_not_quantize_the_mask,regular,regular
+heif_heic,unittests src/lib.rs,encoder::gain::tests::p182_independent_crop_and_rotation_match_flat_coverage,regular,regular
+heif_heic,unittests src/lib.rs,encoder::gain::tests::p182_pq_and_hlg_partial_tiles_match_flat,regular,regular
+heif_heic,unittests src/lib.rs,encoder::gain::tests::p192_nested_alpha_and_three_channel_gain_have_separate_coordinates,regular,regular
+heif_heic,unittests src/lib.rs,encoder::gain::tests::pq_and_hlg_premultiply_nonlinear_rgb_before_subsampling,regular,regular
+heif_heic,unittests src/lib.rs,encoder::gain::tests::presentation::choice_handles_plain_stills_and_does_not_mask_alternate_errors,regular,regular
+heif_heic,unittests src/lib.rs,encoder::gain::tests::presentation::display_card::independent_display_controls,regular,regular
+heif_heic,unittests src/lib.rs,encoder::gain::tests::presentation::display_choice_does_not_change_any_packets_or_coverage,regular,regular
+heif_heic,unittests src/lib.rs,encoder::gain::tests::presentation::duplicate_profiles_reuse_one_box_and_bad_preferences_are_not_guessed,regular,regular
+heif_heic,unittests src/lib.rs,encoder::gain::tests::presentation::p214_distinct_matrix_and_lut_profiles_on_both_renditions,regular,regular
+heif_heic,unittests src/lib.rs,encoder::gain::tests::presentation::p219_separate_light_and_mastering_metadata_by_rendition,regular,regular
+heif_heic,unittests src/lib.rs,encoder::gain::tests::presentation::reverse_maps_put_the_profile_on_the_alternate,regular,regular
+heif_heic,unittests src/lib.rs,encoder::gain::tests::sdr_association_matches_original_coverage_across_tiles_and_padding,regular,regular
+heif_heic,unittests src/lib.rs,encoder::gain::tests::tiled_base_and_gain_match_flat_hdr_and_sdr,regular,regular
+heif_heic,unittests src/lib.rs,encoder::gain::tests::tiled_gain_checks_both_layouts_before_compression,regular,regular
+heif_heic,unittests src/lib.rs,encoder::gain::tests::wide::identity_over_rgb10_grid_decodes_in_the_gain_coordinate_space,regular,regular
+heif_heic,unittests src/lib.rs,encoder::gain::tests::wide::no_implicit_downconversion_or_invalid_words,regular,regular
+heif_heic,unittests src/lib.rs,encoder::gain::tests::wide::p223::p223_reverse_with_transformed_independent_coverage,regular,regular
+heif_heic,unittests src/lib.rs,encoder::gain::tests::wide::pq_and_hlg_reverse_use_the_actual_gain_depth,regular,regular
+heif_heic,unittests src/lib.rs,encoder::gain::tests::wide::ten_bit_gain_rgb_is_lossless_and_independent_of_tiling,regular,regular
+heif_heic,unittests src/lib.rs,encoder::gain::tests::wide::ten_bit_layers_check_words_and_keep_rotated_low_bits,regular,regular
+heif_heic,unittests src/lib.rs,encoder::grid::tests::grid_roundtrip_preserves_every_pixel_and_tile_order,regular,regular
+heif_heic,unittests src/lib.rs,encoder::grid::tests::incremental_planar_alpha_honours_independent_quality_on_an_odd_edge,regular,regular
+heif_heic,unittests src/lib.rs,encoder::grid::tests::incremental_planar_alpha_rejects_invalid_pairs_without_consuming_a_slot,regular,regular
+heif_heic,unittests src/lib.rs,encoder::grid::tests::incremental_planar_locks_profile_and_retries_visible_edges,regular,regular
+heif_heic,unittests src/lib.rs,encoder::grid::tests::lossy_grid_handles_interior_stride_and_partial_edges,regular,regular
+heif_heic,unittests src/lib.rs,encoder::grid::tests::lossy_native_grid_does_not_fall_back_to_8bit_420,regular,regular
+heif_heic,unittests src/lib.rs,encoder::grid::tests::p192_premultiplication_preserves_plane_codes_at_both_scopes,regular,regular
+heif_heic,unittests src/lib.rs,encoder::grid::tests::pad_repeats_last_visible_row_and_column,regular,regular
+heif_heic,unittests src/lib.rs,encoder::grid::tests::planar_grid_keeps_native_alpha_depth_and_association,regular,regular
+heif_heic,unittests src/lib.rs,encoder::grid::tests::planar_grid_rejects_invalid_samples_profile_and_avif_subsampling,regular,regular
+heif_heic,unittests src/lib.rs,encoder::grid::tests::planar_tiles_preserve_native_samples_and_repeat_each_plane_edge,regular,regular
+heif_heic,unittests src/lib.rs,encoder::grid::tests::validates_raster_and_limits_before_starting_any_worker,regular,regular
+heif_heic,unittests src/lib.rs,encoder::in_place::tests::grouped_validation_restores_bad_samples_and_replicates_edges,regular,regular
+heif_heic,unittests src/lib.rs,encoder::mux::tests::configuration_uses_unescaped_profile_and_original_parameter_sets,regular,regular
+heif_heic,unittests src/lib.rs,encoder::mux::tests::rejects_incomplete_or_mismatched_access_units,regular,regular
+heif_heic,unittests src/lib.rs,encoder::rgb_encode::tests::still_filters_preserve_defaults_and_odd_edges,regular,regular
+heif_heic,unittests src/lib.rs,encoder::sequence_encode::tests::alternative_decoder_flushes_across_runs_and_plays,regular,regular
+heif_heic,unittests src/lib.rs,encoder::sequence_encode::tests::alternative_encoders_reject_mixed_sizes_without_advancing,regular,regular
+heif_heic,unittests src/lib.rs,encoder::sequence_encode::tests::alternative_single_packet_drain,regular,regular
+heif_heic,unittests src/lib.rs,encoder::sequence_encode::tests::alternative_still_decoders_preserve_planes,regular,regular
+heif_heic,unittests src/lib.rs,encoder::sequence_encode::tests::clipped_last_pass_with_auxiliaries_and_reordered_references,regular,regular
+heif_heic,unittests src/lib.rs,encoder::sequence_encode::tests::defaults_keep_alpha_and_drain_a_single_frame,regular,regular
+heif_heic,unittests src/lib.rs,encoder::sequence_encode::tests::gop_options_reject_inconsistent_modes_and_preserve_the_low_delay_default,regular,regular
+heif_heic,unittests src/lib.rs,encoder::sequence_encode::tests::hevc_b_pictures_roundtrip_variable_time_alpha_restarts_and_short_tail,regular,regular
+heif_heic,unittests src/lib.rs,encoder::sequence_encode::tests::hevc_requires_whole_chroma_groups_and_minimum_coding_units,regular,regular
+heif_heic,unittests src/lib.rs,encoder::sequence_encode::tests::high_depth_intra_default_is_scoped_to_libheif_profiles,regular,regular
+heif_heic,unittests src/lib.rs,encoder::sequence_encode::tests::high_depth_lossless_b_frames_preserve_alpha_after_a_keyframe,regular,regular
+heif_heic,unittests src/lib.rs,encoder::sequence_encode::tests::ignore_edit_list_and_preserve_per_frame_color,regular,regular
+heif_heic,unittests src/lib.rs,encoder::sequence_encode::tests::independent_cover_survives_layout_retries_and_is_not_a_video_frame,regular,regular
+heif_heic,unittests src/lib.rs,encoder::sequence_encode::tests::independent_depth_prem_and_grid_cover_survive_seeks_and_layout_retries,regular,regular
+heif_heic,unittests src/lib.rs,encoder::sequence_encode::tests::independent_frames_with_unequal_depth_alpha_loop,regular,regular
+heif_heic,unittests src/lib.rs,encoder::sequence_encode::tests::invalid_settings_and_empty_movie_are_rejected,regular,regular
+heif_heic,unittests src/lib.rs,encoder::sequence_encode::tests::layout_rejection_does_not_advance_either_encoder,regular,regular
+heif_heic,unittests src/lib.rs,encoder::sequence_encode::tests::lossless_b_frames_preserve_edges_and_drain_the_final_mini_gop,regular,regular
+heif_heic,unittests src/lib.rs,encoder::sequence_encode::tests::lossless_low_delay_single_ctu_preserves_premultiplied_luma,regular,regular
+heif_heic,unittests src/lib.rs,encoder::sequence_encode::tests::mixed_frame_dimensions_are_recoverable,regular,regular
+heif_heic,unittests src/lib.rs,encoder::sequence_encode::tests::native_planes_roundtrip_intra_and_inter,regular,regular
+heif_heic,unittests src/lib.rs,encoder::sequence_encode::tests::open_gop_restarts_skip_rasl_and_keep_reference_b_pictures,regular,regular
+heif_heic,unittests src/lib.rs,encoder::sequence_encode::tests::per_track_gops_drain_even_when_two_consecutive_inputs_return_no_output,regular,regular
+heif_heic,unittests src/lib.rs,encoder::sequence_encode::tests::playback_limit_counts_only_the_visible_part_of_the_final_pass,regular,regular
+heif_heic,unittests src/lib.rs,encoder::sequence_encode::tests::premultiplied_cover_is_independent_of_a_depth_only_animation,regular,regular
+heif_heic,unittests src/lib.rs,encoder::sequence_encode::tests::profile_mixed_depth_and_frame_dimensions,regular,regular
+heif_heic,unittests src/lib.rs,encoder::sequence_encode::tests::profile_null_alpha_defaults_match_explicit_on,regular,regular
+heif_heic,unittests src/lib.rs,encoder::sequence_encode::tests::profile_version_bounds_gop_and_video_handler,regular,regular
+heif_heic,unittests src/lib.rs,encoder::sequence_encode::tests::reverse_b_frames_replay_the_required_physical_prefix,regular,regular
+heif_heic,unittests src/lib.rs,encoder::sequence_encode::tests::switching_descriptions_reconfigures_each_stream_independently,regular,regular
+heif_heic,unittests src/lib.rs,encoder::sequence_encode::tests::track_selection_preserves_each_groups_own_auxiliaries_and_clock,regular,regular
+heif_heic,unittests src/lib.rs,grid::access::tests::a_bad_bitstream_is_local_to_its_tile_for_both_planes,regular,regular
+heif_heic,unittests src/lib.rs,grid::access::tests::asymmetric_grid_all_eight_orientations_clip_before_reversing_axes,regular,regular
+heif_heic,unittests src/lib.rs,grid::access::tests::differently_tiled_coverage_exposes_the_whole_image_once,regular,regular
+heif_heic,unittests src/lib.rs,grid::access::tests::grid_native_views_and_reused_buffers_keep_depth_and_tail,regular,regular
+heif_heic,unittests src/lib.rs,grid::access::tests::high_depth_chroma_filter_uses_samples_on_both_sides_of_a_seam,regular,regular
+heif_heic,unittests src/lib.rs,grid::access::tests::matched_child_apertures_leave_alpha_tiles_independently_seekable,regular,regular
+heif_heic,unittests src/lib.rs,grid::access::tests::neighbors::p201_interpolated_tiles_match_canvas_across_apertures_and_orientations,regular,regular
+heif_heic,unittests src/lib.rs,grid::access::tests::neighbors::p201_mask_depth_and_association_survive_neighbor_interpolation,regular,regular
+heif_heic,unittests src/lib.rs,grid::access::tests::odd_mirrored_canvas_requires_cross_tile_chroma_in_compatibility_mode,regular,regular
+heif_heic,unittests src/lib.rs,grid::access::tests::parent_clap_can_hide_whole_tiles_without_losing_their_ids,regular,regular
+heif_heic,unittests src/lib.rs,grid::access::tests::transparent_high_depth_rgba8_agrees_across_item_grid_and_clipped_tile,regular,regular
+heif_heic,unittests src/lib.rs,grid::access::tests::wide_transparent_tiles_keep_mask_precision_and_word_order,regular,regular
+heif_heic,unittests src/lib.rs,grid::derived::tests::deepest_supported_grid_chain_decodes_as_one_visible_picture,regular,regular
+heif_heic,unittests src/lib.rs,grid::derived::tests::identity_exposes_one_tile_and_preserves_precision,regular,regular
+heif_heic,unittests src/lib.rs,grid::derived::tests::p192_odd_aperture_interpolates_422_across_child_boundaries,regular,regular
+heif_heic,unittests src/lib.rs,grid::derived::tests::reading_one_branch_does_not_submit_a_broken_sibling,regular,regular
+heif_heic,unittests src/lib.rs,grid::derived::tests::root_and_nested_transforms_are_local,regular,regular
+heif_heic,unittests src/lib.rs,grid::overlay::linear_tests::canvas_icc_is_independent_of_the_first_layers_nclx,regular,regular
+heif_heic,unittests src/lib.rs,grid::overlay::linear_tests::identity_over_grid_inherits_colour_through_nested_backgrounds,regular,regular
+heif_heic,unittests src/lib.rs,grid::overlay::linear_tests::invalid_options_and_unsupported_signals_fail_before_blending,regular,regular
+heif_heic,unittests src/lib.rs,grid::overlay::linear_tests::limited_monochrome_and_identity_rgb_share_black_and_white,regular,regular
+heif_heic,unittests src/lib.rs,grid::overlay::linear_tests::profiles::p202_icc_target_and_directory_validation,regular,regular
+heif_heic,unittests src/lib.rs,grid::overlay::linear_tests::profiles::p202_nested_icc_lut_and_unassociated_codes,regular,regular
+heif_heic,unittests src/lib.rs,grid::overlay::linear_tests::profiles::p202_nested_icc_masks_round_trip_and_compose,regular,regular
+heif_heic,unittests src/lib.rs,grid::overlay::linear_tests::signed_light_survives_three_transformed_transparent_canvases,regular,regular
+heif_heic,unittests src/lib.rs,grid::overlay::tests::nested_coverage_is_straight_and_transformed_before_reuse,regular,regular
+heif_heic,unittests src/lib.rs,grid::overlay::tests::offsets_and_repeated_ids_in_both_field_sizes,regular,regular
+heif_heic,unittests src/lib.rs,grid::overlay::tests::p192_derived_mask_applies_once_per_placement,regular,regular
+heif_heic,unittests src/lib.rs,grid::overlay::tests::shallow_overlay_with_one_input_per_canvas,regular,regular
+heif_heic,unittests src/lib.rs,grid::overlay::tests::transparent_background_and_premultiplication_are_explicit,regular,regular
+heif_heic,unittests src/lib.rs,grid::overlay::tests::wide_alpha_byte_order_and_opaque_defaults,regular,regular
+heif_heic,unittests src/lib.rs,grid::progress::tests::cancel_drains_admitted_workers_including_last_tile,regular,regular
+heif_heic,unittests src/lib.rs,grid::progress::tests::nested_cancellation_skips_tile_only_in_non_strict_mode,regular,regular
+heif_heic,unittests src/lib.rs,grid::rotate::tests::luma_band_clips_padding_and_keeps_both_neighbors,regular,regular
+heif_heic,unittests src/lib.rs,grid::rotate::tests::padded_planes_match_coordinate_transform_in_both_directions,regular,regular
+heif_heic,unittests src/lib.rs,grid::rotate::tests::rotated_rgb_windows_preserve_reversed_edges_and_neighbouring_columns,regular,regular
+heif_heic,unittests src/lib.rs,grid::rotate::tests::transposed_rgb_strips_cover_both_flips_and_partial_edges,regular,regular
+heif_heic,unittests src/lib.rs,grid::stage::tests::clipped_tiles_and_last_pair_match_full_planar_conversion,regular,regular
+heif_heic,unittests src/lib.rs,grid::still::tests::quarter_turns_cover_the_last_partial_strip_and_large_strides,regular,regular
+heif_heic,unittests src/lib.rs,grid::still::tests::staged_prefix_preserves_odd_tails_and_padded_rows,regular,regular
+heif_heic,unittests src/lib.rs,grid::strict::tests::reject_mixed_children_even_if_a_canvas_profile_would_hide_them,regular,regular
+heif_heic,unittests src/lib.rs,grid::strict::tests::strict_opaque_validation_rejects_each_unknown_vui_field,regular,regular
+heif_heic,unittests src/lib.rs,grid::tests::short_grid_decoder_budget_respects_tile_size_and_wave_limit,regular,regular
+heif_heic,unittests src/lib.rs,grid_builder::tests::incomplete_duplicate_and_bad_submissions_are_recoverable,regular,regular
+heif_heic,unittests src/lib.rs,grid_builder::tests::p182_tiled_and_grid_share_partial_independent_masks,regular,regular
+heif_heic,unittests src/lib.rs,grid_builder::tests::rgba_grid_accepts_padded_input_and_preserves_the_prem_flag,regular,regular
+heif_heic,unittests src/lib.rs,grid_builder::tests::upstream_gradient_roundtrip_checks_right_bottom_and_corner_tiles,regular,regular
+heif_heic,unittests src/lib.rs,hdr::apple_graphs::layered_apple_hdr_matches_flat_renditions,regular,regular
+heif_heic,unittests src/lib.rs,hdr::applied::tests::hlg_reference_white_and_fifth_root,regular,regular
+heif_heic,unittests src/lib.rs,hdr::avx2::tests::matrix_stages,avx2,
+heif_heic,unittests src/lib.rs,hdr::avx2::tests::matrix_strips_match_scalar_with_clipping_flips_and_unaligned_edges,regular,
+heif_heic,unittests src/lib.rs,hdr::huawei::tests::exact_factors_match_fractional_scalar_at_every_phase,regular,regular
+heif_heic,unittests src/lib.rs,hdr::huawei::tests::fractional_strips_restart_at_the_absolute_pixel_centre,regular,regular
+heif_heic,unittests src/lib.rs,hdr::icc::lut::tests::both_pcs_precisions_and_bradford_white,regular,regular
+heif_heic,unittests src/lib.rs,hdr::icc::lut::tests::independent_input_and_output_curves,regular,regular
+heif_heic,unittests src/lib.rs,hdr::icc::lut::tests::lab8_neutral_axis_and_chromatic_sample,regular,regular
+heif_heic,unittests src/lib.rs,hdr::icc::lut::tests::p214_v4_reference_black_depends_on_intent_not_lut_layout,regular,regular
+heif_heic,unittests src/lib.rs,hdr::icc::lut::tests::rejects_invalid_directory_dimensions_and_unsupported_tags,regular,regular
+heif_heic,unittests src/lib.rs,hdr::icc::lut::tests::tetrahedra_and_shared_faces,regular,regular
+heif_heic,unittests src/lib.rs,hdr::icc::mpe::tests::p235_shared_float_elements_run_in_order_only_as_an_explicit_link,regular,regular
+heif_heic,unittests src/lib.rs,hdr::icc::p214::rendering_intent_and_both_lut_directions,regular,regular
+heif_heic,unittests src/lib.rs,hdr::icc::p214::target_peak_and_tone_mapping_boundaries,regular,regular
+heif_heic,unittests src/lib.rs,hdr::icc::p214::truncated_overlapping_or_missing_stages_and_intents,regular,regular
+heif_heic,unittests src/lib.rs,hdr::icc::p218::p218_absolute_display_white_is_bidirectional_and_versioned,regular,regular
+heif_heic,unittests src/lib.rs,hdr::icc::p218::p218_classic_output_matrix_precedes_shapers,regular,regular
+heif_heic,unittests src/lib.rs,hdr::icc::p218::p218_device_curves_accept_only_zero_alignment,regular,regular
+heif_heic,unittests src/lib.rs,hdr::icc::p218::p218_nonzero_black_is_not_a_colorimetric_offset,regular,regular
+heif_heic,unittests src/lib.rs,hdr::icc::p218::p218_reject_ambiguous_transforms_without_silently_changing_pcs,regular,regular
+heif_heic,unittests src/lib.rs,hdr::icc::p218::p233_only_the_fixed_point_d50_code_has_exact_unit_scale,regular,regular
+heif_heic,unittests src/lib.rs,hdr::icc::render::tests::legacy_display_white_requires_an_exact_record_and_adaptation,regular,regular
+heif_heic,unittests src/lib.rs,hdr::icc::target::tests::p214_sampled_display_black_white_and_interior_plateaus,regular,regular
+heif_heic,unittests src/lib.rs,hdr::icc::target::tests::p214_target_inverts_gamma_and_all_parametric_kinds,regular,regular
+heif_heic,unittests src/lib.rs,hdr::icc::tests::parametric_functions_and_invalid_knots,regular,regular
+heif_heic,unittests src/lib.rs,hdr::neon::tests::fractional_factors_keep_pixel_centres_and_lut_endpoints,,regular
+heif_heic,unittests src/lib.rs,hdr::neon::tests::matrix_stages,,neon
+heif_heic,unittests src/lib.rs,hdr::neon::tests::matrix_strips_match_scalar_with_clipping_flips_and_unaligned_edges,,regular
+heif_heic,unittests src/lib.rs,hdr::neon::tests::rgb16_rounds_then_saturates_and_stores_exactly_four_pixels,,regular
+heif_heic,unittests src/lib.rs,hdr::oppo::tests::rejects_bad_payloads_before_composition,regular,regular
+heif_heic,unittests src/lib.rs,hdr::output::sdr::tests::white_point_curve_and_gamut,regular,regular
+heif_heic,unittests src/lib.rs,hdr::rgb::vector::tests::rgb_matrix_matches_scalar_for_every_scale_phase_and_direction,regular,regular
+heif_heic,unittests src/lib.rs,hdr::tests::curves_must_cover_all_three_channels,regular,regular
+heif_heic,unittests src/lib.rs,hdr::tests::full_scale_and_odd_slices_match_pair_kernel,regular,regular
+heif_heic,unittests src/lib.rs,hdr::tests::missing_tmap_precedes_nested_color_and_alpha_decode,regular,regular
+heif_heic,unittests src/lib.rs,hdr::tests::unaligned_strips_match_scalar_across_tile_edges,regular,regular
+heif_heic,unittests src/lib.rs,hdr::transformed::chroma_phase_when_only_rotating_the_canvas,regular,regular
+heif_heic,unittests src/lib.rs,hdr::transformed::independent_gain_crop_between_rotation_and_mirror,regular,regular
+heif_heic,unittests src/lib.rs,hdr::transformed::iso_base_and_gain_have_independent_display_spaces,regular,regular
+heif_heic,unittests src/lib.rs,hdr::transformed::scalar_grid_checks_chroma_only_where_visible_before_filtering,regular,regular
+heif_heic,unittests src/lib.rs,hevc::hevc_sps::conformance_window,regular,regular
+heif_heic,unittests src/lib.rs,hevc::hevc_sps::constraint_flags_roundtrip,regular,regular
+heif_heic,unittests src/lib.rs,hevc::hevc_sps::later_invalid_sps,regular,regular
+heif_heic,unittests src/lib.rs,hevc::hevc_sps::reject_chroma_format_idc_four,regular,regular
+heif_heic,unittests src/lib.rs,hevc::hevc_sps::sublayer_profile_88_bits,regular,regular
+heif_heic,unittests src/lib.rs,hevc::tests::conformance_padding_uses_a_bounded_area_before_cropping,regular,regular
+heif_heic,unittests src/lib.rs,hevc::tests::sps_window_units_follow_subsampling_on_each_axis,regular,regular
+heif_heic,unittests src/lib.rs,kvazaar::independent_fields,regular,regular
+heif_heic,unittests src/lib.rs,native::owned::tests::aligned_strides_guards_and_mono_planes,regular,regular
+heif_heic,unittests src/lib.rs,native::owned::tests::compact_overlapping_rows_preserves_allocation_and_excludes_padding,regular,regular
+heif_heic,unittests src/lib.rs,player::tests::lossless_cut_rejects_even_trailing_empty_time,regular,regular
+heif_heic,unittests src/lib.rs,player::tests::lossless_cut_removes_hidden_input_and_retains_native_alpha,regular,regular
+heif_heic,unittests src/lib.rs,player::tests::resized_player_output_keeps_native_premultiplied_alpha,regular,regular
+heif_heic,unittests src/lib.rs,rgba::tests::coverage_uses_only_the_alpha_child,regular,regular
+heif_heic,unittests src/lib.rs,rgba::tests::depth_preserves_non_monochrome_samples,regular,regular
+heif_heic,unittests src/lib.rs,rgba::tests::mixed_alpha_preserves_native_planes_and_respects_output_capacity,regular,regular
+heif_heic,unittests src/lib.rs,rgba::tests::transformed_depth_preserves_precision_and_does_not_supply_alpha,regular,regular
+heif_heic,unittests src/lib.rs,sequence::work::tests::bounded_repeated_submissions_and_delayed_output,regular,regular
+heif_heic,unittests src/lib.rs,sequence::work::tests::extra_output_does_not_grant_credit,regular,regular
+heif_heic,unittests src/lib.rs,sequence::work::tests::one_non_displayed_packet_per_picture,regular,regular
+heif_heic,unittests src/lib.rs,sequence::work::tests::persistent_non_output_exhausts_work,regular,regular
+heif_heic,unittests src/lib.rs,transform::encoding_tests::exif_preserves_packets_and_rotates_each_odd_sized_input,regular,regular
+heif_heic,unittests src/lib.rs,transform::encoding_tests::planar_borrowed_reused_and_rgba_follow_the_same_crop_after_rotation,regular,regular
+heif_heic,unittests src/lib.rs,transform::rotate_every_sample_at_tile_and_block_edges,regular,regular
+heif_heic,unittests src/lib.rs,transform::tests::limited_range_crop_converts_before_container_override,regular,regular
+heif_heic,unittests src/lib.rs,unc_encode::tests::matching_and_mixed_yuv_depths,regular,regular
+heif_heic,unittests src/lib.rs,unc_encode::tests::upstream_unc_mixed_chroma_depth_encode,fixtures,fixtures
+heif_j2k,tests/codec.rs,explicit_unavailable_backend_never_changes_selection,regular,regular
+heif_j2k,tests/codec.rs,high_throughput_lossless,regular,regular
+heif_j2k,tests/codec.rs,ht_coding_options,regular,regular
+heif_j2k,tests/codec.rs,never_return_incorrect_reversible_ht_pixels,regular,regular
+heif_j2k,tests/codec.rs,part_one_lossless,regular,regular
+heif_j2k,tests/codec.rs,reject_invalid_layout_mapping_and_markers,regular,regular
+heif_j2k,tests/codec.rs,sample_local_configuration,regular,regular
+heif_j2k,tests/codec.rs,siz_sampling_limits_and_capability_lengths,regular,regular
+heif_j2k,tests/concurrent.rs,concurrent_first_ht_encodes_match_serial,regular,regular
+heif_j2k,tests/grid.rs,empty_packets_and_nonstandard_code_blocks,regular,regular
+heif_j2k,tests/grid.rs,even_dimensions_cannot_hide_a_nonzero_chroma_phase,regular,regular
+heif_j2k,tests/grid.rs,offset_partial_tiles_at_each_resolution,regular,regular
+heif_j2k,tests/grid.rs,quality_prefix_and_resolution_are_independent,regular,regular
+heif_j2k,tests/grid.rs,short_final_tile_reaches_each_resolution_boundary,regular,regular
+heif_j2k,tests/grid.rs,validate_phased_input_before_encoding,regular,regular
+heif_j2k,tests/indexed.rs,independently_signed_columns_follow_cmap_cdef_and_pixi,regular,regular
+heif_j2k,tests/indexed.rs,indexed_alpha_requires_one_whole_image_association_and_a_valid_index,regular,regular
+heif_j2k,tests/indexed.rs,indexed_opacity_preserves_precision_order_and_association,regular,regular
+heif_j2k,tests/indexed.rs,indexed_rgb_uses_cmap_then_channel_association,regular,regular
+heif_j2k,tests/indexed.rs,invalid_index_or_channel_cannot_be_interpreted_as_luma,regular,regular
+heif_j2k,tests/indexed.rs,signed_source_clamps_only_on_request_and_cannot_be_exposed_as_luma,regular,regular
+heif_j2k,tests/parameters.rs,openjpeg_uses_dedicated_quality_and_lossless,regular,regular
+heif_j2k,tests/parameters.rs,openjph_coding_controls_reach_the_native_stream,regular,regular
+heif_j2k,tests/parameters.rs,openjph_descriptor_and_bounds,regular,regular
+heif_j2k,tests/parameters.rs,requested_chroma_is_applied_before_encoding,regular,regular
+heif_j2k,tests/parameters.rs,upstream_p1111_j2k_encode,parameters,parameters
+heif_j2k,tests/tile_parts.rs,upstream_p1111_openjph_tile_parts,parameters,parameters
+heif_j2k,tests/upstream.rs,native_layout_and_limits,regular,regular
+heif_j2k,tests/upstream.rs,native_precision_round_trips,regular,regular
+heif_j2k,tests/upstream.rs,rgb_chart_lossy_and_lossless,regular,regular
+heif_j2k,tests/upstream.rs,upstream_p1110_encode_chart,fixtures,fixtures
+heif_j2k,tests/upstream.rs,upstream_p1110_grid,fixtures,fixtures
+heif_j2k,tests/upstream.rs,upstream_p1110_precision,fixtures,fixtures
+heif_j2k,tests/upstream.rs,upstream_p1110_signed,fixtures,fixtures
+heif_jpeg,tests/cmyk.rs,cmyk_with_and_without_adobe_is_opaque_and_never_yuv,regular,regular
+heif_jpeg,tests/cmyk.rs,conflicting_or_unknown_four_channel_signals_are_not_accepted,regular,regular
+heif_jpeg,tests/cmyk.rs,device_plates_need_explicit_polarity_without_app14,regular,regular
+heif_jpeg,tests/cmyk.rs,fixed_length_cmyk_record_requires_true_eoi_and_space_padding_only,regular,regular
+heif_jpeg,tests/cmyk.rs,inks_use_four_axes_and_no_implicit_intent_fallback,regular,regular
+heif_jpeg,tests/cmyk.rs,reorder_app2_across_jpgc_and_reject_incomplete_numbering,regular,regular
+heif_jpeg,tests/cmyk.rs,v2_ink_black_modes_change_rendering_only,regular,regular
+heif_jpeg,tests/codec.rs,abbreviated_image_uses_only_its_own_tables,regular,regular
+heif_jpeg,tests/codec.rs,budget_applies_to_each_sof_before_dispatch,regular,regular
+heif_jpeg,tests/codec.rs,coded_size_each_sample,regular,regular
+heif_jpeg,tests/codec.rs,malformed_and_mismatched_samples,regular,regular
+heif_jpeg,tests/codec.rs,odd_color_gray_and_split_header,regular,regular
+heif_jpeg,tests/codec.rs,rgb_and_limits,regular,regular
+heif_jpeg,tests/codec.rs,timed_samples_are_independent,regular,regular
+heif_jpeg,tests/codec.rs,upstream_p1110_jpeg_coded_size,fixtures,fixtures
+heif_pixels,tests/color_exact.rs,all_matrices_and_depths_agree_with_an_independent_normalized_model,regular,regular
+heif_pixels,tests/color_exact.rs,halves_and_partial_blocks,regular,regular
+heif_pixels,tests/color_exact.rs,matrix_contraction_is_an_explicit_choice,regular,regular
+heif_pixels,tests/color_exact.rs,rejects_inconsistent_layouts_before_conversion,regular,regular
+heif_pixels,tests/color_state.rs,all_conversions,regular,regular
+heif_pixels,tests/color_state.rs,edges::average_422_includes_the_last_sample_in_every_row,regular,regular
+heif_pixels,tests/color_state.rs,edges::bilinear_matrix_transition_rounds_before_depth_expansion,regular,regular
+heif_pixels,tests/color_state.rs,edges::compare_reference,modern,modern
+heif_pixels,tests/color_state.rs,malformed_layout_and_unsupported_state_rejection,regular,regular
+heif_pixels,tests/color_state.rs,odd_chroma_filters_and_strict_fallbacks,regular,regular
+heif_pixels,tests/color_state.rs,one_pixel_axes_keep_subsampled_gbr_edges_and_unscaled_coverage,regular,regular
+heif_pixels,tests/color_state.rs,primaries_use_the_requested_matrix_even_under_transparent_pixels,regular,regular
+heif_pixels,tests/color_state.rs,rounding::compare_order,modern,modern
+heif_pixels,tests/color_state.rs,unassociated_rgba10_to_planar12_preserves_hidden_rgb_and_alpha,regular,regular
+heif_pixels,tests/region.rs,crop_and_extract_have_distinct_chroma_origins,regular,regular
+heif_pixels,tests/region.rs,extract_visible_samples_and_zero_pad,regular,regular
+heif_pixels,tests/region.rs,padded_words_round_trip_without_accessing_guards,regular,regular
+heif_pixels,tests/sampling.rs,averages_round_once_and_keep_partial_edges,regular,regular
+heif_pixels,tests/sampling.rs,compare_chroma_sampling_with_libheif,pinned,pinned
+heif_pixels,tests/sampling.rs,encoder_chroma_policy_does_not_change_unrelated_layouts,regular,regular
+heif_pixels,tests/sampling.rs,encoder_rgb_route_matches_libheif_odd_edges_and_sample_precision,regular,regular
+heif_pixels,tests/sampling.rs,encoder_unspecified_matrix_uses_distinct_input_and_output_coefficients,regular,regular
+heif_pixels,tests/sampling.rs,reject_invalid_layout_depth_and_matrix_without_fallback,regular,regular
+heif_pixels,tests/sampling.rs,upstream_all_small_sizes_and_additional_filters,regular,regular
+heif_pixels,tests/sampling.rs,upstream_bilinear,regular,regular
+heif_pixels,tests/sampling.rs,upstream_bilinear_12bit,regular,regular
+heif_pixels,tests/sampling.rs,upstream_bilinear_odd,regular,regular
+heif_pixels,tests/scale.rs,compare_libheif_scale_image,pinned,pinned
+heif_pixels,tests/scale.rs,odd_chroma_uses_luma_ratios_and_keeps_low_bits,regular,regular
+heif_pixels,tests/scale.rs,rejects_invalid_geometry_and_storage_before_scaling,regular,regular
+heif_pixels,tests/scale.rs,rgb8_keeps_triplets_and_large_coordinate_products,regular,regular
+heif_pixels,tests/scale.rs,thumbnail_bound_and_even_rounding,regular,regular
+heif_pixels,tests/scale.rs,upstream_mismatched_luma_size,regular,regular
+heif_pixels,tests/scale.rs,upstream_well_formed_420,regular,regular
+heif_pixels,tests/sequence.rs,copy_preserves_destination_tail_and_resolves_auto_last,regular,regular
+heif_pixels,tests/sequence.rs,gbr_red_to_ycbcr_and_range_endpoints,regular,regular
+heif_pixels,tests/sequence.rs,odd_extent_strict_and_fallback,regular,regular
+heif_pixels,tests/sharp.rs,borrowed_padded_rgb_and_fallback_planes_agree_for_all_depths,regular,regular
+heif_pixels,tests/sharp.rs,libheif_mode_alone_reproduces_wide_sharp_alpha_shift,regular,regular
+heif_pixels,tests/sharp.rs,rejects_short_rows_overflow_and_invalid_visible_samples,regular,regular
+heif_pixels,unittests src/lib.rs,alpha::background::native::tests::native_reference_keeps_the_original_packed_rgb8_bypass,regular,regular
+heif_pixels,unittests src/lib.rs,alpha::background::native::tests::reject_ambiguous_or_malformed_native_inputs,regular,regular
+heif_pixels,unittests src/lib.rs,alpha::background::native::tests::wide_odd_chroma_edges_repeat_last_visible_sample,regular,regular
+heif_pixels,unittests src/lib.rs,alpha::background::tests::all_8bit_pairs_reuse_storage_and_respect_alpha_association,regular,regular
+heif_pixels,unittests src/lib.rs,alpha::background::tests::bad_layouts_and_invalid_wide_codes_are_rejected,regular,regular
+heif_pixels,unittests src/lib.rs,alpha::background::tests::checkerboard_starts_with_secondary_and_clips_both_edges,regular,regular
+heif_pixels,unittests src/lib.rs,alpha::background::tests::libheif_reapplies_coverage_and_truncates_even_at_full_opacity,regular,regular
+heif_pixels,unittests src/lib.rs,alpha::background::tests::non_aligned_tiles_use_the_display_origin_without_checker_seams,regular,regular
+heif_pixels,unittests src/lib.rs,alpha::background::tests::wide_preserves_word_order_and_handles_overshoot_at_zero_coverage,regular,regular
+heif_pixels,unittests src/lib.rs,alpha::tests::all_8_bit_pairs_clamp_round_and_preserve_hidden_colours_on_noop,regular,regular
+heif_pixels,unittests src/lib.rs,alpha::tests::linear_word_endpoints_and_invalid_tail,regular,regular
+heif_pixels,unittests src/lib.rs,alpha::tests::wide_invalid_samples_are_rejected_before_the_first_write,regular,regular
+heif_pixels,unittests src/lib.rs,color::neon::tests::full_range_601_all_byte_values_match_float,,regular
+heif_pixels,unittests src/lib.rs,color::neon::tests::neon_grid_pair_matches_scalar_with_unaligned_tails,,regular
+heif_pixels,unittests src/lib.rs,color::neon::tests::neon_matches_scalar_for_rgb8_rows,,regular
+heif_pixels,unittests src/lib.rs,color::rgba::tests::default_wide_coverage_round_trips_every_original_code,regular,regular
+heif_pixels,unittests src/lib.rs,color::rgba::tests::high_depth_coverage_is_reduced_before_interleaving,regular,regular
+heif_pixels,unittests src/lib.rs,color::rgba::tests::mixed_coverage_repeats_high_bits_and_truncates_low_bits,regular,regular
+heif_pixels,unittests src/lib.rs,color::rgba::tests::rejects_short_alpha_rows_before_vector_reads,regular,regular
+heif_pixels,unittests src/lib.rs,color::rgba::tests::rgba_interleaves_rows_and_scalar_tails_without_changing_rgb_or_alpha,regular,regular
+heif_pixels,unittests src/lib.rs,color::tests::avif_rgb8_reuses_capacity_and_clears_partial_frames,regular,regular
+heif_pixels,unittests src/lib.rs,color::tests::avx2_matches_scalar_for_all_formats_and_tails,regular,
+heif_pixels,unittests src/lib.rs,color::tests::deferred_rgb8_reuses_the_buffer_after_planes_drop,regular,
+heif_pixels,unittests src/lib.rs,color::tests::identity_matrix_uses_gbr_plane_order,regular,regular
+heif_pixels,unittests src/lib.rs,color::tests::large_rgb_buffer_includes_every_row_and_tail,regular,regular
+heif_pixels,unittests src/lib.rs,color::tests::limited_420_rgb8_matches_scalar_across_row_pairs_and_tails,regular,regular
+heif_pixels,unittests src/lib.rs,color::tests::limited_black_and_white,regular,regular
+heif_pixels,unittests src/lib.rs,color::tests::monochrome_uses_only_y_at_both_ranges,regular,regular
+heif_pixels,unittests src/lib.rs,color::tests::rgb8_tile_matches_packed_output_and_preserves_other_columns,regular,regular
+heif_pixels,unittests src/lib.rs,color::wide::tests::avif_matrix_compatibility_preserves_signaled_profile,regular,regular
+heif_pixels,unittests src/lib.rs,color::wide::tests::eight_bit_gray_uses_distinct_reference_routes,regular,regular
+heif_pixels,unittests src/lib.rs,color::wide::tests::explicit_rgba_depth_matches_the_requested_range_and_byte_order,regular,regular
+heif_pixels,unittests src/lib.rs,color::wide::tests::full_444_vector_and_scalar_match_for_gbr_and_both_float_roundings,regular,regular
+heif_pixels,unittests src/lib.rs,color::wide::tests::identity_orders_channels_and_fills_alpha_at_source_depth,regular,regular
+heif_pixels,unittests src/lib.rs,color::wide::tests::neon_limited_bt2020_rgb10_matches_scalar_with_unaligned_tail,,regular
+heif_pixels,unittests src/lib.rs,color::wide::tests::strided_wide_tiles_only_write_visible_words,regular,regular
+heif_pixels,unittests src/lib.rs,color::wide::tests::unspecified_matrix_resolves_after_yuv_expansion_only,regular,regular
+heif_pixels,unittests src/lib.rs,color::wide::tests::wide_full_range_444_matches_native_green_rounding,regular,regular
+heif_pixels,unittests src/lib.rs,color::wide::tests::wide_matches_scalar_at_block_boundaries,regular,regular
+heif_pixels,unittests src/lib.rs,encode::tests::borrow_exact_planes_and_realign_words,regular,regular
+heif_pixels,unittests src/lib.rs,encode::tests::extend_odd_420_by_whole_samples,regular,regular
+heif_pixels,unittests src/lib.rs,encode::tests::gbr_order_and_padding,regular,regular
+heif_pixels,unittests src/lib.rs,encode::tests::reject_invalid_geometry_and_layout,regular,regular
+heif_pixels,unittests src/lib.rs,encode::tests::tight_odd_planes_and_luma_edges,regular,regular
+heif_pixels,unittests src/lib.rs,encode::tests::twelve_bit_boundaries_and_odd_chroma,regular,regular
+heif_pixels,unittests src/lib.rs,encode::tests::visible_planar_shapes_and_edge_samples,regular,regular
+heif_pixels,unittests src/lib.rs,i420::tests::i444_primary_colors_and_coverage,regular,regular
+heif_pixels,unittests src/lib.rs,i420::tests::match_scalar_across_row_and_vector_boundaries,regular,regular
+heif_pixels,unittests src/lib.rs,i420::tests::padded_planes_repeat_only_visible_edges,regular,regular
+heif_pixels,unittests src/lib.rs,i420::tests::primary_colors_and_edge_replication,regular,regular
+heif_pixels,unittests src/lib.rs,i420::tests::rgba_matches_packed_rgb_with_odd_rows_padding_and_unaligned_tails,regular,regular
+heif_pixels,unittests src/lib.rs,i420::tests::rgba_requires_exact_length_and_bounded_storage,regular,regular
+heif_pixels,unittests src/lib.rs,i420::tests::strided_rgb_rejects_bad_dimensions_and_pitch,regular,regular
+heif_pixels,unittests src/lib.rs,i420::tests::strided_rgb_tiles_match_packed_pixels,regular,regular
+heif_pixels,unittests src/lib.rs,overlay::tests::inside_partial_and_invisible_placements,regular,regular
+heif_pixels,unittests src/lib.rs,overlay::tests::mixed_depth_alpha_passes_through_source_depth_only_in_compatibility_mode,regular,regular
+heif_pixels,unittests src/lib.rs,overlay::tests::reject_mismatched_or_invalid_planes_before_writing,regular,regular
+heif_pixels,unittests src/lib.rs,overlay::tests::source_over_keeps_native_mask_precision_and_normalizes_straight_codes,regular,regular
+heif_pixels,unittests src/lib.rs,sampling::location::tests::odd_extent_pulse_and_clamped_edges,regular,regular
+heif_pixels,unittests src/lib.rs,stream::tests::unaligned_streaming_rows_keep_guards_and_publish_on_error,regular,
+heif_pixels,unittests src/lib.rs,tests::malformed_rows_fail_in_both_packed_paths,regular,regular
+heif_pixels,unittests src/lib.rs,tests::packed_lengths_use_visible_dimensions_and_round_chroma_up,regular,regular
+heif_pixels,unittests src/lib.rs,tests::page_advice_excludes_partial_pages,regular,regular
+heif_pixels,unittests src/lib.rs,tests::short_output_is_rejected_before_reading_any_row,regular,regular
+heif_pixels,unittests src/lib.rs,uncompressed::tests::conversion_preserves_rgb_and_refuses_alpha,regular,regular
+heif_pixels,unittests src/lib.rs,uncompressed::tests::conversion_validates_each_component_before_packing,regular,regular
+heif_sequence,tests/jpeg.rs,hevc_jpeg_hevc_switch_resets_decoder_and_seeks,regular,regular
+heif_sequence,tests/jpeg.rs,independent_jpeg_tables_repeated_in_both_handlers,regular,regular
+heif_sequence,tests/jpeg.rs,missing_jpeg_output_does_not_advance_or_poison_an_explicit_restart,regular,regular
+heif_sequence,tests/jpeg.rs,only_hevc_slots_can_be_decode_only,regular,regular
+heif_sequence,tests/switch.rs,jpeg2000_switches_between_hevc_runs,regular,regular
+heif_sequence,tests/switch.rs,reverse_switches_codec_size_and_precision_with_both_auxiliaries,regular,regular
+heif_sequence,tests/uncompressed.rs,compressed_to_raw_and_back_across_two_passes,regular,regular
+heif_sequence,tests/uncompressed.rs,native_access_keeps_extra_channels_and_precision,regular,regular
+heif_sequence,tests/window.rs,dependent_fragments_join_only_within_the_budget,regular,regular
+heif_sequence,tests/window.rs,restore_entire_gop_then_enter_in_the_middle,regular,regular
+heif_sequence,tests/window.rs,window_restart_and_auxiliary_output,regular,regular
+heif_sequence,unittests src/lib.rs,playback::tests::association_is_removed_once_and_depth_is_never_alpha,regular,regular
+heif_sequence,unittests src/lib.rs,playback::tests::limited_range_and_invalid_layout,regular,regular
+heif_sequence,unittests src/lib.rs,recovery::retry_is_explicit_and_preserves_the_pass_even_after_a_second_failure,regular,regular
+heif_vvc,tests/codec.rs,decoder_selection_is_explicit,regular,regular
+heif_vvc,tests/codec.rs,fixed_size_rejections_preserve_the_original_stream,regular,regular
+heif_vvc,tests/codec.rs,native_colour_without_colr_and_explicit_override,regular,regular
+heif_vvc,tests/codec.rs,reject_unavailable_encoder_and_invalid_options,regular,regular
+heif_vvc,tests/codec.rs,short_prefix_sequence_switch_decodes_real_slices,regular,regular
+heif_vvc,tests/codec.rs,uvg266_low_delay_timing_loops_and_seeks,regular,regular
+heif_vvc,tests/codec.rs,uvg266_reentry_is_rejected_until_release,regular,regular
+heif_vvc,tests/codec.rs,uvg266_still_odd_size_and_prefixes,regular,regular
+heif_vvc,tests/codec.rs,vvdec_32_threads_48_frames_and_eof,regular,regular
+heif_vvc,tests/codec.rs,vvenc_description_switch_restarts_reordered_runs,regular,regular
+heif_vvc,tests/codec.rs,vvenc_low_delay_nonstandard_clock,regular,regular
+heif_vvc,tests/codec.rs,vvenc_reordered_timing_loops_and_seeks,regular,regular
+heif_vvc,tests/codec.rs,vvenc_still_chroma_depth_and_prefixes,regular,regular
+heif_vvc,tests/parameters.rs,native::unverified_lossless_output_requires_opt_in_for_stills_and_tracks,regular,regular
+heif_vvc,tests/parameters.rs,native::upstream_p1111_vvc_parameters,parameters,parameters
+heif_vvc,tests/parameters.rs,parameter_conversions_and_independent_lossless_state,regular,regular
+heif_vvc,unittests src/lib.rs,encode::tests::only_unfinished_empty_flushes_are_repeated,regular,regular
+heif_webcodecs,unittests src/lib.rs,color::lut::mpet::tests::bad_offsets_non_finite_coefficients_and_incomplete_stages_are_rejected,regular,regular
+heif_webcodecs,unittests src/lib.rs,color::lut::mpet::tests::float_pcs_uses_unscaled_xyz_and_preserves_alpha,regular,regular
+heif_webcodecs,unittests src/lib.rs,color::lut::mpet::tests::shared_curves_are_legal_but_partial_overlaps_are_not,regular,regular
+heif_webcodecs,unittests src/lib.rs,color::lut::tests::grid_interpolates_all_axis_orders_and_endpoints,regular,regular
+heif_webcodecs,unittests src/lib.rs,color::lut::tests::mab_requires_complete_paired_stages_and_bounded_offsets,regular,regular
+heif_webcodecs,unittests src/lib.rs,color::lut::tests::reject_incomplete_or_oversized_grid_before_conversion,regular,regular
+heif_webcodecs,unittests src/lib.rs,color::tests::icc_table_interpolates_and_gamma_tags_use_the_correct_fixed_point_format,regular,regular
+heif_webcodecs,unittests src/lib.rs,color::tests::icc_v2_v4_parametric_thresholds_preserve_linear_values,regular,regular
+heif_webcodecs,unittests src/lib.rs,color::tests::only_one_icc_property_per_image,regular,regular
+heif_webcodecs,unittests src/lib.rs,color::tests::only_sdr_primaries_and_curves_can_be_presented_as_srgb,regular,regular
+heif_webcodecs,unittests src/lib.rs,edits::tests::held_reverse_and_clipped_b_frames_include_dependencies,regular,regular
+heif_webcodecs,unittests src/lib.rs,plan::tests::codec_string_uses_profile_space_and_preserves_interior_zeroes,regular,regular
+heif_webcodecs,unittests src/lib.rs,plan::tests::description_switch_requires_real_random_access_even_if_stss_claims_sync,regular,regular
+heif_webcodecs,unittests src/lib.rs,plan::tests::do_not_discard_auxiliary_or_decode_only_samples,regular,regular
+heif_webcodecs,unittests src/lib.rs,plan::tests::one_complete_single_layer_picture_per_sample,regular,regular
+heif_webcodecs,unittests src/lib.rs,plan::tests::one_pass_keeps_b_pictures_in_decode_order_with_vfr_display_times,regular,regular
+heif_webcodecs,unittests src/lib.rs,plan::tests::prepared_hev1_updates_borrow_slices_and_reconstruct_their_record,regular,regular
+heif_webcodecs,unittests src/lib.rs,plan::tests::primary_borrows_the_configuration_and_access_unit,regular,regular
+heif_webcodecs,unittests src/lib.rs,plan::tests::refuse_non_square_pixels_shifted_and_fractional_crops,regular,regular
+heif_webcodecs,unittests src/lib.rs,plan::tests::require_a_still_brand_even_when_the_payload_looks_like_hevc,regular,regular
+heif_webcodecs,unittests src/lib.rs,plan::tests::unsupported_timelines_do_not_silently_become_plain_playback,regular,regular
+heif_webcodecs,unittests src/lib.rs,plan::tests::wasm_bridge,parameters,parameters

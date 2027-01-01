@@ -1,0 +1,5 @@
+host,experiment,trials,match,different-time,different-size,different-duration,different-pixels,no-output,no-preroll,no-sample,timeout,shutdown_timeout
+x86_64,tail,608,527,32,32,0,0,1,0,0,16,16
+aarch64,tail,608,528,32,32,0,0,0,0,0,16,16
+x86_64,negotiation,92,64,4,12,8,0,4,0,0,0,4
+aarch64,negotiation,92,64,4,12,8,0,4,0,0,0,4

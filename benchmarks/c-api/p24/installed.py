@@ -129,12 +129,15 @@ def exercise(root, original, kit, enabled, static, decoder):
             sha256(decoder.read_bytes()).hexdigest())
 
 
-def public_panel(root, args, decoder):
+def public_panel(root, args, decoder, *, edit=False):
     # Use one original-header client throughout. Keep the original reader's HEVC
     # dependency fixed even when switching both Rust builds to libde265-rs.
     prefix = args.original.resolve()
-    clients = [root / "read", root / "write"]
-    for app, source in zip(clients, (HERE.parent / "client.c", HERE / "write.c"), strict=True):
+    operation = "edit" if edit else "write"
+    sources = HERE.parent / "p25" if edit else HERE
+    script = sources / f"public_{operation}.py"
+    clients = [root / "read", root / operation]
+    for app, source in zip(clients, (HERE.parent / "client.c", sources / f"{operation}.c"), strict=True):
         subprocess.run(["cc", "-std=c11", "-O2", "-fPIC", "-Wno-deprecated-declarations",
                         "-I", prefix / "include", source, "-L", prefix / "lib",
                         "-lheif", "-ldl", "-lcrypto", "-o", app], check=True)
@@ -150,15 +153,20 @@ def public_panel(root, args, decoder):
             decoder_link(client, environment(folder), codec, False)
         libraries.extend(["--" + name, library])
     report = root / "public.csv"
-    subprocess.run([sys.executable, HERE / "public_write.py", "--read-client", clients[0],
-                    "--write-client", clients[1], *libraries, "--output", report], check=True)
-    expected = HERE.parents[2] / "docs/p24/p24-public-write.csv"
-    require(report.read_bytes() == expected.read_bytes(), "changed public write results")
+    subprocess.run([sys.executable, script, "--read-client", clients[0],
+                    "--client" if edit else "--write-client", clients[1], *libraries, "--output", report], check=True)
+    phase = sources.name
+    expected = HERE.parents[2] / "docs" / phase / f"{phase}-public-{operation}.csv"
+    require(report.read_bytes() == expected.read_bytes(), f"changed public {operation} results")
     with report.open(newline="") as stream:
         files = list(csv.DictReader(stream))
-    return (sha256(args.public_reference_decoder.read_bytes()).hexdigest(), sha256(decoder.read_bytes()).hexdigest(),
-            len(files), sum(r["copy"] == SUCCESS for r in files), sum(r["brand"] == SUCCESS for r in files),
-            sha256(report.read_bytes()).hexdigest())
+    identity = (sha256(args.public_reference_decoder.read_bytes()).hexdigest(),
+                sha256(decoder.read_bytes()).hexdigest(), len(files))
+    if edit:
+        counts = tuple(sum(r["action"] == mode for r in files) for mode in ("switch", "reselect", "read-error"))
+    else:
+        counts = tuple(sum(r[key] == SUCCESS for r in files) for key in ("copy", "brand"))
+    return (*identity, *counts, sha256(report.read_bytes()).hexdigest())
 
 
 def main():
@@ -169,9 +177,13 @@ def main():
                         help="path to libde265.so.0 (repeat to compare releases)")
     parser.add_argument("--public-reference-decoder", type=Path,
                         help="also run the pinned corpus with this libde265.so.0 on the reference side")
+    parser.add_argument("--public-edits", action="store_true",
+                        help="also compare the two P25 primary and metadata edit cycles")
     args = parser.parse_args()
+    if args.public_edits and not args.public_reference_decoder:
+        parser.error("--public-edits requires --public-reference-decoder")
     require(not os.environ.get("LD_PRELOAD"), "unset LD_PRELOAD before verifying installed libraries")
-    rows, public = [], []
+    rows, public, edits = [], [], []
     paths = os.environ.get("LD_LIBRARY_PATH", "")
     for decoder in args.decoder:
         require(decoder.name == "libde265.so.0" and decoder.is_file(), f"invalid library: {decoder}")
@@ -184,18 +196,24 @@ def main():
         if args.public_reference_decoder:
             with TemporaryDirectory() as tmp:
                 public.append(public_panel(Path(tmp), args, decoder))
+        if args.public_edits:
+            with TemporaryDirectory() as tmp:
+                edits.append(public_panel(Path(tmp), args, decoder, edit=True))
     require(len({r[-1] for r in rows}) == len(args.decoder), "duplicate decoder libraries")
     require(len({r[5] for r in rows}) == 1, "decoded pixels changed across install options")
     with args.output.open("w", newline="") as f:
         out = csv.writer(f, lineterminator="\n")
         out.writerow("arch package options collections axis_symbols pixels_sha256 write_status indexed_tiles decoder_sha256".split())
         out.writerows(rows)
-    if public:
-        file = args.output.with_name(args.output.stem + "-public.csv")
+    for label, panel, fields in (("public", public, "copy brand public_write_sha256"),
+                                  ("edits", edits, "switch reselect read_errors public_edit_sha256")):
+        if not panel:
+            continue
+        file = args.output.with_name(args.output.stem + f"-{label}.csv")
         with file.open("w", newline="") as f:
             out = csv.writer(f, lineterminator="\n")
-            out.writerow("reference_decoder decoder_sha256 files copy brand public_write_sha256".split())
-            out.writerows(public)
+            out.writerow(("reference_decoder decoder_sha256 files " + fields).split())
+            out.writerows(panel)
 
 
 if __name__ == "__main__":

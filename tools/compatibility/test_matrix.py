@@ -99,7 +99,8 @@ class MatrixTests(unittest.TestCase):
                             ("api", "heif_color_conversion_options_set_defaults")):
             row, = [r for r in self.latest[table] if r.name == name]
             expected = {"独立图块": "P21", "ICC 配置": "P23", "AVIF ISO 增益图封装": "P22",
-                        "叠加图": "P23", "动态插件": "P24", "色度转换选项": "P24"}
+                        "叠加图": "P23", "动态插件": "P25", "色度转换选项": "P25",
+                        "BUILD_SHARED_LIBS": "P25", "WITH_LIBSHARPYUV": "P25"}
             self.assertEqual(row.phase, expected.get(name, "P20"))
             self.assertIn("docs/p20.zh-CN.md", row.evidence.split())
 
@@ -913,14 +914,13 @@ class MatrixTests(unittest.TestCase):
         self.assertEqual({r["name"] for r in excluded}, api.keys() - original.keys())
         self.assertEqual(set(rust), {k for k, row in api.items() if row.implementation != "未实现"})
         api16 = {r.name: r for r in self.latest["api"]}
-        # The gated tili writer has independent evidence. It must never be
-        # counted as a stable symbol just because its behavior was verified.
-        experimental = {r["name"] for r in excluded if r["kind"] == "experimental"}
-        tiled = {"heif_context_add_tiled_image"}
-        self.assertEqual(set(rust) | tiled, {k for k, row in api16.items() if row.implementation == "已实现"})
-        self.assertEqual({k for k, row in api16.items() if row.implementation == "部分实现"},
-                         experimental - tiled)
-        self.assertTrue(tiled <= experimental and not tiled & set(rust))
+        # Conditional declarations, including tili, have separate proofs.
+        # They never increase the denominator of the stable symbol audit.
+        optional = {r["name"] for r in excluded}
+        self.assertEqual(set(rust) | optional, {k for k, row in api16.items() if row.implementation == "已实现"})
+        self.assertEqual({r.name for r in api16.values() if r.kind in {"扩展声明", "实验函数"}}, optional)
+        self.assertFalse(optional & set(rust))
+        self.assertIn("heif_context_add_tiled_image", optional)
         self.assertEqual(Counter(api[k].implementation for k in rust), {"已实现": 466})
         for k, row in rust.items():
             self.assertEqual(row["reference_signature"], original[k]["signature"])

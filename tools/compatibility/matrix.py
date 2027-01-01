@@ -18,6 +18,7 @@ from feature_report import audit_report
 from report import report
 import feature_audit
 import p24_review
+import p25_review
 import review
 
 HERE = Path(__file__).resolve().parent
@@ -95,6 +96,7 @@ def apply_status(tables, path, *, direct=True, latest=True):
 def apply_current(tables):
     append_history(tables)
     p24_review.apply(tables)
+    p25_review.apply(tables)
     feature_audit.apply(tables["features"])
 
 
@@ -131,7 +133,7 @@ def validate(tables, data):
                 raise ValueError(f"Bad upstream location {r.origin}")
             if not all([r.kind, r.group, r.name, r.detail, r.gap]) or \
                     r.implementation not in IMPLEMENTATION or r.verification not in VERIFICATION or \
-                    not re.fullmatch(r"P(?:[1-9]|1[0-9]|2[01234])(?: → P12)?", r.phase):
+                    not re.fullmatch(r"P(?:[1-9]|1[0-9]|2[012345])(?: → P12)?", r.phase):
                 raise ValueError(f"Incomplete status in {key}: {r}")
             if r.verification in {"已验证", "局部验证", "仅源码核对", "差异复现"} or \
                     r.implementation not in {"未实现", "未移植"}:
@@ -150,6 +152,7 @@ def validate(tables, data):
 def outputs(tables):
     audit = feature_audit.current(tables["features"])
     result = {
+        p25_review.DIR / "config-review.csv": p25_review.export(tables["config"]),
         DEST.parent / "compatibility.zh-CN.md": report(tables, TABLES, audit),
         DEST.parent / "feature-audit.csv": feature_audit.export(audit),
         DEST.parent / "feature-audit.zh-CN.md": audit_report(audit),

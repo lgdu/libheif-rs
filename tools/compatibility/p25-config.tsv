@@ -1,0 +1,187 @@
+模块	条目	入口	实现状态	验证状态	验收范围	补充证据
+CMakeLists.txt	BUILD_FRAMEWORK	CMake 开关	已实现	已验证	限 Apple。macOS ARM64 安装后分别链接 Framework、动态库和归档，检查头文件与加载路径。移动包独立验收。	docs/p24/sdks.csv
+CMakeLists.txt	BUILD_SHARED_LIBS	CMake 开关	已实现	已验证	控制共享库的生成和安装。仅静态构建同时关闭工具和可加载模块，双产物由 BUILD_STATIC_LIBS 独立控制。	docs/p25/p25-headers.csv
+CMakeLists.txt	ENABLE_PLUGIN_LOADING	CMake 开关	已实现	差异复现	显式开启和关闭均核对自动发现、按路径装载与卸载。Rust 默认关闭，原版默认开启。	docs/p25/p25-ordered.csv
+CMakeLists.txt	PLUGIN_DIRECTORY	CMake 开关	已实现	已验证	在指定前缀下解析运行时目录，核对编译默认路径和已安装模块的查找。	-
+CMakeLists.txt	PLUGIN_INSTALL_DIRECTORY	CMake 开关	已实现	已验证	空值采用运行时目录。验证独立的相对安装路径、DESTDIR 和已安装模块发现。	-
+CMakeLists.txt	WITH_LIBDE265	CMake 开关	已实现	已验证	切换 C 接口的内建 HEVC 解码后端。逐项关闭时核对能力查询与描述符枚举。Rust 包的编译依赖仍由 Cargo 解析。	cmake/ProviderOptions.cmake
+CMakeLists.txt	WITH_LIBDE265_PLUGIN	模块开关	已实现	差异复现	Linux 开启加载器时，控制 LIBDE265 独立模块。核对配置、构建、安装及已加载描述符。缺少开发包时显式选择会报错。开启加载器时，原版默认 OFF，Rust 默认 ON。	cmake/Plugins.cmake
+CMakeLists.txt	WITH_X265	CMake 开关	已实现	已验证	切换 C 接口的内建 HEVC 编码后端。逐项关闭时核对能力查询与描述符枚举。Rust 包的编译依赖仍由 Cargo 解析。	cmake/ProviderOptions.cmake
+CMakeLists.txt	WITH_X265_PLUGIN	模块开关	已实现	差异复现	Linux 开启加载器时，控制 X265 独立模块。核对配置、构建、安装及已加载描述符。缺少开发包时显式选择会报错。开启加载器时，原版默认 OFF，Rust 默认 ON。	cmake/Plugins.cmake
+CMakeLists.txt	WITH_KVAZAAR	Cargo 或模块	部分实现	局部验证	heif-heic 的 kvazaar。CMake 可单选对应模块，单独设置此变量不能生成同名内建后端。显式选中依赖缺失时构建报错。	cmake/Plugins.cmake
+CMakeLists.txt	WITH_KVAZAAR_PLUGIN	模块开关	已实现	已验证	Linux 开启加载器时，控制 KVAZAAR 独立模块。核对配置、构建、安装及已加载描述符。缺少开发包时显式选择会报错。	cmake/Plugins.cmake
+CMakeLists.txt	WITH_UVG266	Cargo 或模块	部分实现	局部验证	heif-vvc 的 uvg266。CMake 可单选对应模块，单独设置此变量不能生成同名内建后端。显式选中依赖缺失时构建报错。	cmake/Plugins.cmake
+CMakeLists.txt	WITH_UVG266_PLUGIN	模块开关	已实现	已验证	Linux 开启加载器时，控制 UVG266 独立模块。核对配置、构建、安装及已加载描述符。缺少开发包时显式选择会报错。	cmake/Plugins.cmake
+CMakeLists.txt	WITH_VVDEC	Cargo 或模块	部分实现	局部验证	heif-vvc 的 vvdec。CMake 可单选对应模块，单独设置此变量不能生成同名内建后端。显式选中依赖缺失时构建报错。	cmake/Plugins.cmake
+CMakeLists.txt	WITH_VVDEC_PLUGIN	模块开关	已实现	已验证	Linux 开启加载器时，控制 VVDEC 独立模块。核对配置、构建、安装及已加载描述符。缺少开发包时显式选择会报错。	cmake/Plugins.cmake
+CMakeLists.txt	WITH_VVENC	Cargo 或模块	部分实现	局部验证	heif-vvc 的 vvenc。CMake 可单选对应模块，单独设置此变量不能生成同名内建后端。显式选中依赖缺失时构建报错。	cmake/Plugins.cmake
+CMakeLists.txt	WITH_VVENC_PLUGIN	模块开关	已实现	已验证	Linux 开启加载器时，控制 VVENC 独立模块。核对配置、构建、安装及已加载描述符。缺少开发包时显式选择会报错。	cmake/Plugins.cmake
+CMakeLists.txt	WITH_X264	Cargo 或模块	部分实现	局部验证	heif-avc 的 x264。CMake 可单选对应模块，单独设置此变量不能生成同名内建后端。显式选中依赖缺失时构建报错。	cmake/Plugins.cmake
+CMakeLists.txt	WITH_X264_PLUGIN	模块开关	已实现	已验证	Linux 开启加载器时，控制 X264 独立模块。核对配置、构建、安装及已加载描述符。缺少开发包时显式选择会报错。	cmake/Plugins.cmake
+CMakeLists.txt	WITH_OpenH264_DECODER	Cargo 或模块	部分实现	局部验证	heif-avc 的 openh264。CMake 可单选对应模块，单独设置此变量不能生成同名内建后端。显式选中依赖缺失时构建报错。	cmake/Plugins.cmake
+CMakeLists.txt	WITH_OpenH264_DECODER_PLUGIN	模块开关	已实现	已验证	Linux 开启加载器时，控制 OpenH264_DECODER 独立模块。核对配置、构建、安装及已加载描述符。缺少开发包时显式选择会报错。	cmake/Plugins.cmake
+CMakeLists.txt	WITH_DAV1D	CMake 开关	已实现	差异复现	切换 C 接口的内建 AV1 解码后端。逐项关闭时核对能力查询与描述符枚举。Rust 包的编译依赖仍由 Cargo 解析。开启加载器时，原版默认 OFF，Rust 默认 ON。	cmake/ProviderOptions.cmake
+CMakeLists.txt	WITH_DAV1D_PLUGIN	模块开关	已实现	已验证	Linux 开启加载器时，控制 DAV1D 独立模块。核对配置、构建、安装及已加载描述符。缺少开发包时显式选择会报错。	cmake/Plugins.cmake
+CMakeLists.txt	WITH_AOM_DECODER	Cargo 或模块	部分实现	局部验证	heif-avif 的 libaom-decoder。CMake 可单选对应模块，单独设置此变量不能生成同名内建后端。显式选中依赖缺失时构建报错。	cmake/Plugins.cmake
+CMakeLists.txt	WITH_AOM_DECODER_PLUGIN	模块开关	已实现	差异复现	Linux 开启加载器时，控制 AOM_DECODER 独立模块。核对配置、构建、安装及已加载描述符。缺少开发包时显式选择会报错。开启加载器时，原版默认 OFF，Rust 默认 ON。	cmake/Plugins.cmake
+CMakeLists.txt	WITH_AOM_ENCODER	CMake 开关	已实现	已验证	切换 C 接口的内建 AV1 编码后端。逐项关闭时核对能力查询与描述符枚举。Rust 包的编译依赖仍由 Cargo 解析。	cmake/ProviderOptions.cmake
+CMakeLists.txt	WITH_AOM_ENCODER_PLUGIN	模块开关	已实现	差异复现	Linux 开启加载器时，控制 AOM_ENCODER 独立模块。核对配置、构建、安装及已加载描述符。缺少开发包时显式选择会报错。开启加载器时，原版默认 OFF，Rust 默认 ON。	cmake/Plugins.cmake
+CMakeLists.txt	WITH_SvtEnc	Cargo 或模块	部分实现	局部验证	heif-avif 的 svt。CMake 可单选对应模块，单独设置此变量不能生成同名内建后端。显式选中依赖缺失时构建报错。	cmake/Plugins.cmake
+CMakeLists.txt	WITH_SvtEnc_PLUGIN	模块开关	已实现	差异复现	Linux 开启加载器时，控制 SvtEnc 独立模块。核对配置、构建、安装及已加载描述符。缺少开发包时显式选择会报错。开启加载器时，原版默认 ON，Rust 默认 OFF。	cmake/Plugins.cmake
+CMakeLists.txt	WITH_RAV1E	Cargo 或模块	部分实现	局部验证	heif-avif 的 rav1e。CMake 可单选对应模块，单独设置此变量不能生成同名内建后端。显式选中依赖缺失时构建报错。	cmake/Plugins.cmake
+CMakeLists.txt	WITH_RAV1E_PLUGIN	模块开关	已实现	差异复现	Linux 开启加载器时，控制 RAV1E 独立模块。核对配置、构建、安装及已加载描述符。缺少开发包时显式选择会报错。开启加载器时，原版默认 ON，Rust 默认 OFF。	cmake/Plugins.cmake
+CMakeLists.txt	WITH_JPEG_DECODER	Cargo 或模块	部分实现	局部验证	heif-sequence 的 jpeg，编解码共用。CMake 可单选对应模块，单独设置此变量不能生成同名内建后端。显式选中依赖缺失时构建报错。	cmake/Plugins.cmake
+CMakeLists.txt	WITH_JPEG_DECODER_PLUGIN	模块开关	已实现	已验证	Linux 开启加载器时，控制 JPEG_DECODER 独立模块。核对配置、构建、安装及已加载描述符。缺少开发包时显式选择会报错。	cmake/Plugins.cmake
+CMakeLists.txt	WITH_JPEG_ENCODER	Cargo 或模块	部分实现	局部验证	heif-sequence 的 jpeg，编解码共用。CMake 可单选对应模块，单独设置此变量不能生成同名内建后端。显式选中依赖缺失时构建报错。	cmake/Plugins.cmake
+CMakeLists.txt	WITH_JPEG_ENCODER_PLUGIN	模块开关	已实现	已验证	Linux 开启加载器时，控制 JPEG_ENCODER 独立模块。核对配置、构建、安装及已加载描述符。缺少开发包时显式选择会报错。	cmake/Plugins.cmake
+CMakeLists.txt	WITH_OpenJPEG_ENCODER	Cargo 或模块	部分实现	局部验证	heif-sequence 的 j2k，编解码共用。CMake 可单选对应模块，单独设置此变量不能生成同名内建后端。显式选中依赖缺失时构建报错。	cmake/Plugins.cmake
+CMakeLists.txt	WITH_OpenJPEG_ENCODER_PLUGIN	模块开关	已实现	差异复现	Linux 开启加载器时，控制 OpenJPEG_ENCODER 独立模块。核对配置、构建、安装及已加载描述符。缺少开发包时显式选择会报错。开启加载器时，原版默认 ON，Rust 默认 OFF。	cmake/Plugins.cmake
+CMakeLists.txt	WITH_OpenJPEG_DECODER	Cargo 或模块	部分实现	局部验证	heif-sequence 的 j2k，编解码共用。CMake 可单选对应模块，单独设置此变量不能生成同名内建后端。显式选中依赖缺失时构建报错。	cmake/Plugins.cmake
+CMakeLists.txt	WITH_OpenJPEG_DECODER_PLUGIN	模块开关	已实现	差异复现	Linux 开启加载器时，控制 OpenJPEG_DECODER 独立模块。核对配置、构建、安装及已加载描述符。缺少开发包时显式选择会报错。开启加载器时，原版默认 ON，Rust 默认 OFF。	cmake/Plugins.cmake
+CMakeLists.txt	WITH_FFMPEG_DECODER	Cargo 或模块	部分实现	局部验证	各解码 crate 的 ffmpeg。CMake 可单选对应模块，单独设置此变量不能生成同名内建后端。显式选中依赖缺失时构建报错。	cmake/Plugins.cmake
+CMakeLists.txt	WITH_FFMPEG_DECODER_PLUGIN	模块开关	已实现	已验证	Linux 开启加载器时，控制 FFMPEG_DECODER 独立模块。核对配置、构建、安装及已加载描述符。缺少开发包时显式选择会报错。	cmake/Plugins.cmake
+CMakeLists.txt	WITH_OPENJPH_ENCODER	Cargo 或模块	部分实现	局部验证	heif-j2k 的 openjph。CMake 可单选对应模块，单独设置此变量不能生成同名内建后端。显式选中依赖缺失时构建报错。	cmake/Plugins.cmake
+CMakeLists.txt	WITH_OPENJPH_ENCODER_PLUGIN	模块开关	已实现	差异复现	Linux 开启加载器时，控制 OPENJPH_ENCODER 独立模块。核对配置、构建、安装及已加载描述符。缺少开发包时显式选择会报错。开启加载器时，原版默认 ON，Rust 默认 OFF。	cmake/Plugins.cmake
+CMakeLists.txt	WITH_UNCOMPRESSED_CODEC	CMake 开关	部分实现	局部验证	只控制工具是否公开非压缩选项。Rust 核心保留非压缩能力，无法用此开关裁掉整个编解码器。	docs/p25/p25-defaults.csv
+CMakeLists.txt	WITH_WEBCODECS	Cargo 或模块	部分实现	局部验证	heif-webcodecs 独立构建。验证浏览器解码与回调，未提供同名 CMake 开关。	crates/heif-webcodecs/Cargo.toml
+CMakeLists.txt	WITH_LIBSHARPYUV	CMake 开关	已实现	已验证	关闭时移除采样路径，开启时默认使用 sharpyuv-rs。与 C 参考启用及禁用两组逐像素比较。	cmake/ProviderOptions.cmake docs/p25/p25-defaults.csv
+CMakeLists.txt	WITH_LIBSHARPYUV_INTERNAL	CMake 开关	部分实现	局部验证	显式选择已有 libsharpyuv.a 并检查路径。未自动构建原版的内嵌 libwebp 工程。	cmake/ProviderOptions.cmake
+CMakeLists.txt	WITH_EXAMPLES	CMake 开关	已实现	已验证	共享库模式下构建、安装 heifio 与上游命令行程序，复跑命令与插件输出。仅静态模式不构建这些工具。	docs/p24/p24-cli.csv
+CMakeLists.txt	WITH_EXAMPLE_HEIF_THUMB	CMake 开关	已实现	已验证	启用示例且具备 PNG 时构建 heif-thumbnailer，测试 HEIC、AVIF 缩略图。	-
+CMakeLists.txt	WITH_EXAMPLE_HEIF_VIEW	CMake 开关	已实现	已验证	启用示例且具备 SDL2 时构建 heif-view，核对动态链接和无窗口调用。交互显示另计。	-
+CMakeLists.txt	WITH_GDK_PIXBUF	CMake 开关	已实现	差异复现	共享库模式选装原版加载模块并实际读图。原版默认开启，Rust 默认关闭。开启加载器时，原版默认 ON，Rust 默认 OFF。	-
+CMakeLists.txt	BUILD_TESTING	CMake 开关	部分实现	局部验证	启用 CTest 运行 Rust C ABI 测试。原版 Catch 目标另行对照，不由此开关逐项生成。	-
+CMakeLists.txt	BUILD_DEVELOPMENT_TOOLS	CMake 开关	已实现	已验证	选择 heif-gen-bayer，核对 PNG 依赖和 RGGB 8 位、12 位输出。	-
+CMakeLists.txt	WITH_REDUCED_VISIBILITY	CMake 开关	已实现	已验证	开启时动态库隐藏插件数据与相机函数，关闭时按实验选项增补。静态归档保留可链接的头文件对象。	docs/p25/p25-headers.csv benchmarks/c-api/p25/headers.c
+CMakeLists.txt	WITH_HEADER_COMPRESSION	CMake 开关	已实现	已验证	显式控制 MIME 压缩能力，分别核对 Deflate、zlib、Brotli、类型与解压回读。原版 XMP 标记偏差另列。	docs/p25/p25-xmp.csv
+CMakeLists.txt	ENABLE_MULTITHREADING_SUPPORT	CMake 开关	已实现	已验证	关闭时限制 C 上下文工作线程和静图解码线程。外部模块自行创建的线程不在控制范围内。	cmake/ProviderOptions.cmake
+CMakeLists.txt	ENABLE_PARALLEL_TILE_DECODING	CMake 开关	已实现	已验证	关闭时禁用 C 接口跨图块并发。启用时检查调度上限、取消与收尾，独立 Rust API 另计。	cmake/ProviderOptions.cmake docs/p25/p25-ordered.csv
+CMakeLists.txt	BUILD_DOCUMENTATION	CMake 开关	已实现	差异复现	Doxygen 由公开头文件生成 HTML。原版默认生成，Rust 需显式开启。开启加载器时，原版默认 ON，Rust 默认 OFF。	-
+CMakeLists.txt	ENABLE_COVERAGE	CMake 开关	部分实现	局部验证	Rust 采用 LLVM 插桩，原生组件使用编译器覆盖率参数。报告格式和采集入口有别。	-
+CMakeLists.txt	WITH_FUZZERS	上游专用	未实现	差异复现	限上游 C++ 专用构建目标。本项目请求该目标时明确拒绝。	-
+CMakeLists.txt	FUZZING_C_COMPILER	上游专用	未实现	差异复现	限上游 C++ 专用构建目标。不为该目标提供工具链参数。	-
+CMakeLists.txt	FUZZING_CXX_COMPILER	上游专用	未实现	差异复现	限上游 C++ 专用构建目标。不为该目标提供工具链参数。	-
+CMakeLists.txt	FUZZING_COMPILE_OPTIONS	上游专用	未实现	差异复现	限上游 C++ 专用构建目标。不为该目标提供工具链参数。	-
+CMakeLists.txt	FUZZING_LINKER_OPTIONS	上游专用	未实现	差异复现	限上游 C++ 专用构建目标。不为该目标提供工具链参数。	-
+CMakePresets.json	develop	构建预设	部分实现	局部验证	调试共享库、开发工具、头压缩、CTest 与实验元数据。核对继承后的共有键和各自键数。上游专属目标或选项未全部复刻。	CMakePresets.json
+CMakePresets.json	release	构建预设	部分实现	局部验证	发布共享库、头文件、工具和可选模块。保留内建后端。核对继承后的共有键和各自键数。上游专属目标或选项未全部复刻。	CMakePresets.json
+CMakePresets.json	release-noplugins	构建预设	部分实现	局部验证	发布共享库与工具，关闭动态加载、头压缩和非压缩 CLI 选项。核对继承后的共有键和各自键数。上游专属目标或选项未全部复刻。	CMakePresets.json
+CMakePresets.json	testing	构建预设	部分实现	局部验证	调试库、CTest、普通工具和元数据选项。核对继承后的共有键和各自键数。上游专属目标或选项未全部复刻。	CMakePresets.json
+CMakePresets.json	fuzzing	构建预设	部分实现	局部验证	只提供调试静态库配置，不包含上游 C++ 专用目标。核对继承后的共有键和各自键数。上游专属目标或选项未全部复刻。	CMakePresets.json
+aom	realtime	编码器参数	已实现	已验证	核对 aom 的 realtime 描述符、类型化与字符串读写、边界及错误后回读。	docs/p25/p25-parameters.csv benchmarks/c-api/encoders.c
+aom	speed	编码器参数	已实现	已验证	核对 aom 的 speed 描述符、类型化与字符串读写、边界及错误后回读。	docs/p25/p25-parameters.csv benchmarks/c-api/encoders.c
+aom	threads	编码器参数	已实现	已验证	核对 aom 的 threads 描述符、类型化与字符串读写、边界及错误后回读。默认值随运行环境变化。本地 5，托管机 4，两种后端分别与同机原版一致。	docs/p25/p25-parameters.csv benchmarks/c-api/encoders.c
+aom	quality	编码器参数	已实现	已验证	核对 aom 的 quality 描述符、类型化与字符串读写、边界及错误后回读。	docs/p25/p25-parameters.csv benchmarks/c-api/encoders.c
+aom	lossless	编码器参数	已实现	已验证	核对 aom 的 lossless 描述符、类型化与字符串读写、边界及错误后回读。	docs/p25/p25-parameters.csv benchmarks/c-api/encoders.c
+aom	chroma	编码器参数	已实现	已验证	核对 aom 的 chroma 描述符、类型化与字符串读写、边界及错误后回读。	docs/p25/p25-parameters.csv benchmarks/c-api/encoders.c
+aom	tune	编码器参数	已实现	已验证	核对 aom 的 tune 描述符、类型化与字符串读写、边界及错误后回读。libaom 3.12.1 接受 iq，3.8.2 返回 5/2006 并保持 ssim。两种版本均与各自的原版对照一致。	docs/p25/p25-parameters.csv benchmarks/c-api/encoders.c
+aom	min-q	编码器参数	已实现	已验证	核对 aom 的 min-q 描述符、类型化与字符串读写、边界及错误后回读。	docs/p25/p25-parameters.csv benchmarks/c-api/encoders.c
+aom	max-q	编码器参数	已实现	已验证	核对 aom 的 max-q 描述符、类型化与字符串读写、边界及错误后回读。	docs/p25/p25-parameters.csv benchmarks/c-api/encoders.c
+aom	alpha-quality	编码器参数	已实现	已验证	核对 aom 的 alpha-quality 描述符、类型化与字符串读写、边界及错误后回读。辅助图质量另以动画像素复核。	docs/p25/p25-parameters.csv benchmarks/c-api/encoders.c docs/p24/p24-movie-alpha.csv
+aom	alpha-min-q	编码器参数	已实现	已验证	核对 aom 的 alpha-min-q 描述符、类型化与字符串读写、边界及错误后回读。单独检查辅助平面下限。	docs/p25/p25-parameters.csv benchmarks/c-api/encoders.c docs/p24/p24-movie-alpha.csv
+aom	alpha-max-q	编码器参数	已实现	已验证	核对 aom 的 alpha-max-q 描述符、类型化与字符串读写、边界及错误后回读。单独检查辅助平面上限。	docs/p25/p25-parameters.csv benchmarks/c-api/encoders.c docs/p24/p24-movie-alpha.csv
+aom	lossless-alpha	编码器参数	已实现	已验证	核对 aom 的 lossless-alpha 描述符、类型化与字符串读写、边界及错误后回读。标志与实际无损回读分列。	docs/p25/p25-parameters.csv benchmarks/c-api/encoders.c docs/p24/p24-movie-alpha.csv
+aom	auto-tiles	编码器参数	已实现	已验证	核对 aom 的 auto-tiles 描述符、类型化与字符串读写、边界及错误后回读。	docs/p25/p25-parameters.csv benchmarks/c-api/encoders.c
+aom	enable-intrabc	编码器参数	已实现	已验证	核对 aom 的 enable-intrabc 描述符、类型化与字符串读写、边界及错误后回读。此处验收参数传递，编码器是否采用块复制由码流决定。	docs/p25/p25-parameters.csv benchmarks/c-api/encoders.c
+aom	aom:*	扩展参数	部分实现	局部验证	aom 的 cq-level、cpu-used 可用。保留白名单，未任意透传后端选项。	docs/p25/p25-parameters.csv benchmarks/c-api/encoders.c
+heif_color_conversion_options	preferred_chroma_downsampling_algorithm	C 选项字段	已实现	差异复现	独立分配时优先 SharpYUV，禁用后恢复平均采样。嵌入编解码选项的默认值单独核对。	docs/p25/p25-defaults.csv docs/c-options.csv
+heif_color_conversion_options	preferred_chroma_upsampling_algorithm	C 选项字段	已实现	已验证	核对最近邻、双线性和默认值，比较实际重采样与转 RGB 之前的平面值。	docs/p25/p25-defaults.csv docs/c-options.csv benchmarks/c-api/p25/precision.py
+heif_color_conversion_options	only_use_preferred_chroma_algorithm	C 选项字段	已实现	已验证	核对强制和允许回退，分别比较缺少指定算法与可用时的结果。	docs/p25/p25-defaults.csv docs/c-options.csv
+heif_color_conversion_options_ext	alpha_composition_mode	C 选项字段	已实现	局部验证	合成模式的默认、复制和背景合成已核对。平面与交错输出分开验证，保留未覆盖格式组合。	docs/p25/p25-defaults.csv docs/c-options.csv docs/c-planes-alpha.csv
+heif_color_conversion_options_ext	background_blue	C 选项字段	已实现	局部验证	主背景色蓝分量的默认、复制和背景合成已核对。平面与交错输出分开验证，保留未覆盖格式组合。	docs/p25/p25-defaults.csv docs/c-options.csv docs/c-planes-alpha.csv
+heif_color_conversion_options_ext	background_green	C 选项字段	已实现	局部验证	主背景色绿分量的默认、复制和背景合成已核对。平面与交错输出分开验证，保留未覆盖格式组合。	docs/p25/p25-defaults.csv docs/c-options.csv docs/c-planes-alpha.csv
+heif_color_conversion_options_ext	background_red	C 选项字段	已实现	局部验证	主背景色红分量的默认、复制和背景合成已核对。平面与交错输出分开验证，保留未覆盖格式组合。	docs/p25/p25-defaults.csv docs/c-options.csv docs/c-planes-alpha.csv
+heif_color_conversion_options_ext	secondary_background_blue	C 选项字段	已实现	局部验证	次背景色蓝分量的默认、复制和背景合成已核对。平面与交错输出分开验证，保留未覆盖格式组合。	docs/p25/p25-defaults.csv docs/c-options.csv docs/c-planes-alpha.csv
+heif_color_conversion_options_ext	secondary_background_green	C 选项字段	已实现	局部验证	次背景色绿分量的默认、复制和背景合成已核对。平面与交错输出分开验证，保留未覆盖格式组合。	docs/p25/p25-defaults.csv docs/c-options.csv docs/c-planes-alpha.csv
+heif_color_conversion_options_ext	secondary_background_red	C 选项字段	已实现	局部验证	次背景色红分量的默认、复制和背景合成已核对。平面与交错输出分开验证，保留未覆盖格式组合。	docs/p25/p25-defaults.csv docs/c-options.csv docs/c-planes-alpha.csv
+heif_color_conversion_options_ext	checkerboard_square_size	C 选项字段	已实现	局部验证	方格大小的默认、复制和背景合成已核对。平面与交错输出分开验证，保留未覆盖格式组合。	docs/p25/p25-defaults.csv docs/c-options.csv docs/c-planes-alpha.csv
+heif_decoder_plugin_options	format	解码插件字段	已实现	已验证	HEVC 和 AV1 格式在静图、Grid 中传入 v6 回调，按请求格式选择解码器。	docs/c-plugins.csv benchmarks/c-api/p25/ordered.c docs/p25/p25-ordered.csv
+heif_decoder_plugin_options	strict_decoding	解码插件字段	已实现	已验证	v6 严格选项覆盖成功、警告、取消和解码失败。	docs/c-plugins.csv benchmarks/c-api/p25/ordered.c docs/p25/p25-ordered.csv
+heif_decoder_plugin_options	num_threads	解码插件字段	已实现	局部验证	检查 v6 回调的线程值与旧版本降级。外部插件创建的私有工作线程另计。	docs/c-plugins.csv benchmarks/c-api/p25/ordered.c docs/p25/p25-ordered.csv
+heif_decoder_plugin_options	limits	解码插件字段	已实现	局部验证	检查选项携带的限制指针。第三方模块内部的各项分配并非由库统一管理。	docs/c-plugins.csv benchmarks/c-api/p25/ordered.c docs/p25/p25-ordered.csv
+heif_decoding_options	ignore_transformations	C 选项字段	已实现	局部验证	静图与 Grid 忽略裁剪、旋转和镜像。保留复杂嵌套输入的组合边界。	docs/p25/p25-defaults.csv docs/c-options.csv
+heif_decoding_options	start_progress	C 选项字段	已实现	已验证	普通项不触发，Grid 开始一次。取消和并发错误分别核对开始计数。	docs/p25/p25-defaults.csv docs/c-options.csv docs/p25/p25-ordered.csv
+heif_decoding_options	on_progress	C 选项字段	已实现	已验证	检查已完成块数。取消后的排空与新任务派发分开记录。	docs/p25/p25-defaults.csv docs/c-options.csv docs/p25/p25-ordered.csv
+heif_decoding_options	end_progress	C 选项字段	已实现	已验证	对已开始的 Grid 核对结束次数，覆盖成功、首错、取消。	docs/p25/p25-defaults.csv docs/c-options.csv docs/p25/p25-ordered.csv
+heif_decoding_options	progress_user_data	C 选项字段	已实现	已验证	回调读取客户端绑定的用户指针，验证跨调用状态隔离和默认空指针。	docs/p25/p25-defaults.csv docs/c-options.csv docs/p25/p25-ordered.csv
+heif_decoding_options	convert_hdr_to_8bit	C 选项字段	已实现	已验证	检查 10、12 位平面降到 8 位与颜色转换次序。该开关不执行色调映射。	docs/p25/p25-defaults.csv docs/c-options.csv
+heif_decoding_options	strict_decoding	C 选项字段	已实现	差异复现	覆盖 VUI 与 colr 冲突、警告转错误及多块失败。原版并发警告可能跟随完成顺序。	docs/p25/p25-defaults.csv docs/c-options.csv docs/p25/p25-ordered.csv
+heif_decoding_options	decoder_id	C 选项字段	已实现	已验证	核对 dav1d、libde265、外部模块、错误 ID、重读与句柄复用。	docs/p25/p25-defaults.csv docs/c-options.csv docs/p25/p25-ordered.csv
+heif_decoding_options	color_conversion_options	C 选项字段	已实现	已验证	核对解码选项内嵌的版本、首选上下采样与强制标志。独立分配默认另列。	docs/p25/p25-defaults.csv docs/c-options.csv
+heif_decoding_options	cancel_decoding	C 选项字段	已实现	已验证	按轮询点控制取消。核对停止提交新块、完成已派发任务和释放插件资源。	docs/p25/p25-defaults.csv docs/c-options.csv docs/p25/p25-ordered.csv
+heif_decoding_options	color_conversion_options_ext	C 选项字段	已实现	局部验证	核对默认空指针、选项复制与背景合成。未穷举平面格式。	docs/p25/p25-defaults.csv docs/c-options.csv
+heif_decoding_options	ignore_sequence_editlist	C 选项字段	已实现	已验证	静图忽略轨道选项，序列入口分别核对应用和跳过编辑列表时的起点与帧数。	docs/p25/p25-defaults.csv docs/c-options.csv docs/sequence-options.zh-CN.md
+heif_decoding_options	output_image_nclx_profile	C 选项字段	已实现	局部验证	检查默认空指针、显式目标和与透传同时启用时的优先级。色域及传递函数转换范围另计。	docs/p25/p25-defaults.csv docs/c-options.csv docs/p23/p235-profiles.csv
+heif_decoding_options	num_library_threads	C 选项字段	已实现	已验证	零值走上下文限制，核对单线程、并发块分配和取消。	docs/p25/p25-defaults.csv docs/c-options.csv docs/p25/p25-ordered.csv
+heif_decoding_options	num_codec_threads	C 选项字段	已实现	局部验证	核对默认、显式值、超限值和内建后端传参。外部插件的执行上限由各实现决定。	docs/p25/p25-defaults.csv docs/c-options.csv docs/p25/p25-ordered.csv
+heif_decoding_options	autocorrect_broken_input	C 选项字段	已实现	局部验证	核对 v8 前缀默认和范围修正，保留其他异常文件的修正边界。	docs/p25/p25-defaults.csv docs/c-options.csv
+heif_decoding_options	output_image_nclx_profile_passthrough	C 选项字段	已实现	已验证	分别核对透传、关闭和显式目标覆盖透传。	docs/p25/p25-defaults.csv docs/c-options.csv docs/p23/p235-profiles.csv
+heif_encoder_parameter	version	参数描述字段	已实现	已验证	在 x265 与 libaom 参数列表中复核参数结构版本。使用原版 heif_plugin.h 读取结构，与 C 访问器交叉核对。	docs/p25/p25-parameters.csv benchmarks/c-api/encoders.c
+heif_encoder_parameter	name	参数描述字段	已实现	已验证	在 x265 与 libaom 参数列表中复核名称指针与按名查询。使用原版 heif_plugin.h 读取结构，与 C 访问器交叉核对。	docs/p25/p25-parameters.csv benchmarks/c-api/encoders.c
+heif_encoder_parameter	type	参数描述字段	已实现	已验证	在 x265 与 libaom 参数列表中复核类型编号与类型查询。使用原版 heif_plugin.h 读取结构，与 C 访问器交叉核对。	docs/p25/p25-parameters.csv benchmarks/c-api/encoders.c
+heif_encoder_parameter	integer	参数描述字段	已实现	已验证	在 x265 与 libaom 参数列表中复核整数分支。使用原版 heif_plugin.h 读取结构，与 C 访问器交叉核对。	docs/p25/p25-parameters.csv benchmarks/c-api/encoders.c
+heif_encoder_parameter	string	参数描述字段	已实现	已验证	在 x265 与 libaom 参数列表中复核字符串分支。使用原版 heif_plugin.h 读取结构，与 C 访问器交叉核对。	docs/p25/p25-parameters.csv benchmarks/c-api/encoders.c
+heif_encoder_parameter	boolean	参数描述字段	已实现	已验证	在 x265 与 libaom 参数列表中复核布尔分支。使用原版 heif_plugin.h 读取结构，与 C 访问器交叉核对。	docs/p25/p25-parameters.csv benchmarks/c-api/encoders.c
+heif_encoder_parameter	has_default	参数描述字段	已实现	已验证	在 x265 与 libaom 参数列表中复核是否声明默认值与按名查询。使用原版 heif_plugin.h 读取结构，与 C 访问器交叉核对。	docs/p25/p25-parameters.csv benchmarks/c-api/encoders.c
+heif_encoder_parameter.boolean	default_value	参数描述字段	已实现	已验证	在 x265 与 libaom 参数列表中复核布尔默认值。使用原版 heif_plugin.h 读取结构，与 C 访问器交叉核对。	docs/p25/p25-parameters.csv benchmarks/c-api/encoders.c
+heif_encoder_parameter.integer	default_value	参数描述字段	已实现	已验证	在 x265 与 libaom 参数列表中复核整数默认值。使用原版 heif_plugin.h 读取结构，与 C 访问器交叉核对。	docs/p25/p25-parameters.csv benchmarks/c-api/encoders.c
+heif_encoder_parameter.integer	have_minimum_maximum	参数描述字段	已实现	已验证	在 x265 与 libaom 参数列表中复核整数是否有界。使用原版 heif_plugin.h 读取结构，与 C 访问器交叉核对。	docs/p25/p25-parameters.csv benchmarks/c-api/encoders.c
+heif_encoder_parameter.integer	minimum	参数描述字段	已实现	已验证	在 x265 与 libaom 参数列表中复核整数下限。使用原版 heif_plugin.h 读取结构，与 C 访问器交叉核对。	docs/p25/p25-parameters.csv benchmarks/c-api/encoders.c
+heif_encoder_parameter.integer	maximum	参数描述字段	已实现	已验证	在 x265 与 libaom 参数列表中复核整数上限。使用原版 heif_plugin.h 读取结构，与 C 访问器交叉核对。	docs/p25/p25-parameters.csv benchmarks/c-api/encoders.c
+heif_encoder_parameter.integer	valid_values	参数描述字段	已实现	局部验证	在 x265 与 libaom 参数列表中复核整数枚举指针。还需非空整数枚举集合的独立插件样本。	docs/p25/p25-parameters.csv benchmarks/c-api/encoders.c
+heif_encoder_parameter.integer	num_valid_values	参数描述字段	已实现	局部验证	在 x265 与 libaom 参数列表中复核整数枚举数量。还需非空整数枚举集合的独立插件样本。	docs/p25/p25-parameters.csv benchmarks/c-api/encoders.c
+heif_encoder_parameter.string	default_value	参数描述字段	已实现	已验证	在 x265 与 libaom 参数列表中复核字符串默认值。使用原版 heif_plugin.h 读取结构，与 C 访问器交叉核对。	docs/p25/p25-parameters.csv benchmarks/c-api/encoders.c
+heif_encoder_parameter.string	valid_values	参数描述字段	已实现	已验证	在 x265 与 libaom 参数列表中复核字符串可选值和终止指针。使用原版 heif_plugin.h 读取结构，与 C 访问器交叉核对。	docs/p25/p25-parameters.csv benchmarks/c-api/encoders.c
+heif_encoding_options	output_nclx_profile	C 选项字段	已实现	局部验证	静图检查默认空指针和显式 nclx 写回，额外覆盖色彩范围与容器信号。未穷举 ICC 与转码组合。	docs/p25/p25-defaults.csv docs/c-write-controls.csv docs/p25/p25-mini.csv
+heif_encoding_options	color_conversion_options	C 选项字段	已实现	已验证	核对嵌入的首选采样、强制标志和可选 SharpYUV。降采样实际输出与独立矩阵舍入分别计。	docs/p25/p25-defaults.csv docs/c-write-controls.csv
+heif_security_limits	max_image_size_pixels	资源限制	已实现	已验证	核对宽度设置、解码像素临界值及零值取消外部限制。	docs/p25/p25-defaults.csv docs/c-limits.csv
+heif_security_limits	max_number_of_tiles	资源限制	已实现	差异复现	限制所有维度相乘后的总块数。二维及附加维度低一档时提前拒绝，原版仍可交付。	docs/p25/p25-defaults.csv docs/p134-limits.csv docs/p25/p25-tiles.csv
+heif_security_limits	max_bayer_pattern_pixels	资源限制	已实现	已验证	在 cpat、splz 两种排列上复核超限和合法值。	docs/p25/p25-defaults.csv docs/p134-limits.csv
+heif_security_limits	max_items	资源限制	已实现	已验证	按文档项计数，样例 3 拒绝、4 通过。保留实现的独立尺寸上限。	docs/p25/p25-defaults.csv docs/c-limits.csv
+heif_security_limits	max_color_profile_size	资源限制	已实现	局部验证	按 ICC 内容长度检查。未穷举嵌套配置及不同来源。	docs/p25/p25-defaults.csv docs/c-limits.csv
+heif_security_limits	max_memory_block_size	资源限制	已实现	差异复现	重复区间的单块上限低一字节时两库均返回 6/1000。包装式 XMP 在相同边界下 Rust 先报资源超限，原版返回解压错误 2/150。	docs/p25/p25-defaults.csv docs/c-limits.csv docs/p134-limits.csv docs/p25/p25-extents.csv docs/p25/p25-xmp.csv
+heif_security_limits	max_components	资源限制	已实现	局部验证	核对非压缩 RGB 描述 2、3 和取消上限。自定义分量组合仍待验证。	docs/p25/p25-defaults.csv docs/p134-limits.csv
+heif_security_limits	max_iloc_extents_per_item	资源限制	部分实现	局部验证	按每个项目检查区间数量，核心保留 32 段上限。重复引用还需通过累计长度检查。	docs/p25/p25-defaults.csv docs/p25/p25-extents.csv
+heif_security_limits	max_size_entity_group	资源限制	已实现	局部验证	检查 grpl 中的实体计数，复核新写入的多层金字塔。各组类型边界尚未逐一对照。	docs/p25/p25-defaults.csv docs/p25/p25-pyramid.csv
+heif_security_limits	max_children_per_box	资源限制	部分实现	局部验证	核对常见容器 4、5 子盒边界。深层解析另有独立上限。	docs/p25/p25-defaults.csv docs/c-limits.csv
+heif_security_limits	max_total_memory	资源限制	已实现	差异复现	计入保留的输出、序列表、压缩头及共享区间。重复引用按逻辑长度累计，部分原版路径仍能交付。	docs/p25/p25-defaults.csv docs/c-limits.csv docs/p134-limits.csv docs/p25/p25-extents.csv docs/p25/p25-xmp.csv
+heif_security_limits	max_sample_description_box_entries	资源限制	已实现	局部验证	检查 stsd 项数和视觉描述中的受限属性。其他轨道类型保留验证项。	docs/p25/p25-defaults.csv docs/p134-limits.csv
+heif_security_limits	max_sample_group_description_box_entries	资源限制	已实现	局部验证	检查 refs 的 sgpd 项数。其他样本组类型待验证。	docs/p25/p25-defaults.csv docs/c-limits.csv
+heif_security_limits	max_sequence_frames	资源限制	部分实现	局部验证	检查样本表、编辑、循环与物理帧上限。核心还限制单轮显示帧和物理样本总数。	docs/p25/p25-defaults.csv docs/p134-limits.csv
+heif_security_limits	max_number_of_file_brands	资源限制	部分实现	局部验证	按兼容品牌计数，验证 2、3 边界。核心仍有固定上限。	docs/p25/p25-defaults.csv docs/c-limits.csv
+heif_security_limits	max_bad_pixels	资源限制	已实现	已验证	按 sbpm 描述校验坏点计数，验证上限和解码。	docs/p25/p25-defaults.csv docs/p134-limits.csv
+heif_security_limits	max_iso23001_17_pixel_size_bytes	资源限制	已实现	局部验证	核对 uncC 每像素 4、5 字节的边界。其他存储布局另验。	docs/p25/p25-defaults.csv docs/p134-limits.csv
+heif_security_limits	parent	资源限制	已实现	已验证	核对默认和复制时不继承外部指针。同一上下文持有的输出共享预算。	docs/p25/p25-defaults.csv docs/c-limits.csv
+heif_sequence_encoding_options	output_nclx_profile	序列编码字段	部分实现	局部验证	默认沿用输入。已验证同原色和传递函数的范围及矩阵转换，跨色域和传递函数组合未全部接入。	docs/p25/p25-defaults.csv docs/sequence-options.zh-CN.md docs/sequence-profiles.csv docs/p23/p235-gops.csv
+heif_sequence_encoding_options	color_conversion_options	序列编码字段	已实现	差异复现	比较平均、最近邻、严格选择与回退。保留最近邻写入的已知像素差异。	docs/p25/p25-defaults.csv docs/sequence-options.zh-CN.md docs/sequence-profiles.csv docs/p23/p235-gops.csv
+heif_sequence_encoding_options	gop_structure	序列编码字段	已实现	局部验证	核对全帧内、低延迟和允许重排。编码器支持的重排深度及刷新策略分别记录。	docs/p25/p25-defaults.csv docs/sequence-options.zh-CN.md docs/sequence-profiles.csv docs/p23/p235-gops.csv
+heif_sequence_encoding_options	keyframe_distance_min	序列编码字段	已实现	局部验证	核对 v2 前缀与后端最小间隔设置。实际同步点还受编码器策略约束。	docs/p25/p25-defaults.csv docs/sequence-options.zh-CN.md docs/sequence-profiles.csv docs/p23/p235-gops.csv
+heif_sequence_encoding_options	keyframe_distance_max	序列编码字段	已实现	差异复现	核对 0、1 与低延迟短间隔。HEIC 不受限模式以真实同步帧为准，保留与参考不同的同步位置。	docs/p25/p25-defaults.csv docs/sequence-options.zh-CN.md docs/sequence-profiles.csv docs/p23/p235-gops.csv
+heif_sequence_encoding_options	content_kind	序列编码字段	已实现	已验证	v3 自动从 pict、vide 判定，也可显式指定。主辅轨分别核对解码和传参。	docs/p25/p25-defaults.csv docs/sequence-options.zh-CN.md docs/sequence-profiles.csv docs/p23/p235-gops.csv
+heif_tiled_image_parameters	version	实验平铺字段	已实现	已验证	验证 v1 布局和初始化。	docs/p17/images.csv docs/p24/p24-slices.csv docs/p25/p25-tiles.csv benchmarks/c-api/p24/slices.c
+heif_tiled_image_parameters	image_width	实验平铺字段	已实现	已验证	画布宽度与最右侧可见像素按声明尺寸回读。	docs/p17/images.csv docs/p24/p24-slices.csv docs/p25/p25-tiles.csv benchmarks/c-api/p24/slices.c
+heif_tiled_image_parameters	image_height	实验平铺字段	已实现	已验证	画布高度与最下侧可见像素按声明尺寸回读。	docs/p17/images.csv docs/p24/p24-slices.csv docs/p25/p25-tiles.csv benchmarks/c-api/p24/slices.c
+heif_tiled_image_parameters	tile_width	实验平铺字段	已实现	已验证	按块宽计算列数，覆盖横向尾块和独立 Alpha。	docs/p17/images.csv docs/p24/p24-slices.csv docs/p25/p25-tiles.csv benchmarks/c-api/p24/slices.c
+heif_tiled_image_parameters	tile_height	实验平铺字段	已实现	已验证	按块高计算行数，覆盖纵向尾块和独立 Alpha。	docs/p17/images.csv docs/p24/p24-slices.csv docs/p25/p25-tiles.csv benchmarks/c-api/p24/slices.c
+heif_tiled_image_parameters	compression_format_fourcc	实验平铺字段	已实现	已验证	从已选编码器自动确定 AV1 或 HEVC 类型，按原版头文件约定处理。	docs/p17/images.csv docs/p24/p24-slices.csv docs/p25/p25-tiles.csv benchmarks/c-api/p24/slices.c
+heif_tiled_image_parameters	offset_field_length	实验平铺字段	已实现	局部验证	核对多种目录偏移位数和寻址。未实写超过 4 GiB 的文件。	docs/p17/images.csv docs/p24/p24-slices.csv docs/p25/p25-tiles.csv benchmarks/c-api/p24/slices.c
+heif_tiled_image_parameters	size_field_length	实验平铺字段	已实现	局部验证	核对大小字段与目录回读。未实写所有表示上限的块。	docs/p17/images.csv docs/p24/p24-slices.csv docs/p25/p25-tiles.csv benchmarks/c-api/p24/slices.c
+heif_tiled_image_parameters	number_of_extra_dimensions	实验平铺字段	已实现	已验证	核对 0、1、2、8 个附加轴和非法轴数，维度总量受限。	docs/p17/images.csv docs/p24/p24-slices.csv docs/p25/p25-tiles.csv benchmarks/c-api/p24/slices.c
+heif_tiled_image_parameters	extra_dimensions	实验平铺字段	已实现	已验证	检查零维、超限与逐切片像素。标准 XY 访问零切片，其余切片由显式扩展访问。	docs/p17/images.csv docs/p24/p24-slices.csv docs/p25/p25-tiles.csv benchmarks/c-api/p24/slices.c
+heif_tiled_image_parameters	tiles_are_sequential	实验平铺字段	已实现	局部验证	核对顺序标记和不同目录布局。未穷举重写乱序块与所有位宽组合。	docs/p17/images.csv docs/p24/p24-slices.csv docs/p25/p25-tiles.csv benchmarks/c-api/p24/slices.c
+heifio/CMakeLists.txt	WITH_GEOTIFF	CMake 开关	已实现	局部验证	依赖可用时检查 GeoTIFF 定义与链接。本地两库均未生成该缓存项，两台托管机均默认关闭。输出文件仍待对照。	-
+heifio/CMakeLists.txt	WITH_LIBPNG_INTERNAL	CMake 开关	已实现	局部验证	读取内部 PNG 选项和项目相对路径。缺少内嵌目录，未验证内部库成品。	-
+libheif/CMakeLists.txt	ENABLE_EXPERIMENTAL_FEATURES	CMake 开关	部分实现	局部验证	控制 heif-enc 实验元数据。平铺、金字塔和相机由独立 WITH_EXPERIMENTAL_IMAGE_API 决定，不能只切换此项。	docs/p25/p25-headers.csv
+mask	interleave	编码器参数	已实现	已验证	默认 interleave=planar，无可选列表。对 8 次设置均返回 5/2005，含其他编码器的无关选项。	benchmarks/c-api/p25/defaults.c docs/p25/p25-defaults.csv
+plugins_unix.cc	LIBHEIF_PLUGIN_PATH	环境变量	已实现	已验证	Unix 以冒号切分插件路径，保留中间空项。核对联合搜索、自动注册和安全执行模式。	-
+plugins_windows.cc	LIBHEIF_PLUGIN_PATH	环境变量	已实现	已验证	Windows 以分号切分路径，核对盘符、空格、连续分隔符与尾分隔符。	-
+svt	chroma	上游停用	未实现	上游停用	原版未注册 chroma。SVT 2.3 与 4.3 的参数表及 420、444 请求均核对。保留停用状态。	-
+x264	x264:*	扩展参数	已实现	局部验证	x264 参数按调用顺序转发。验证隔行、场序、重设和显式帧率。后端的其他参数与可用版本仍有限制。	docs/p24/p24-x264.csv docs/p24/p24-x264-timing.csv
+x265	quality	编码器参数	已实现	已验证	核对 x265 的 quality 描述符、类型化与字符串读写、边界及错误后回读。	docs/p25/p25-parameters.csv benchmarks/c-api/encoders.c
+x265	lossless	编码器参数	已实现	已验证	核对 x265 的 lossless 描述符、类型化与字符串读写、边界及错误后回读。	docs/p25/p25-parameters.csv benchmarks/c-api/encoders.c
+x265	preset	编码器参数	已实现	已验证	核对 x265 的 preset 描述符、类型化与字符串读写、边界及错误后回读。	docs/p25/p25-parameters.csv benchmarks/c-api/encoders.c
+x265	tune	编码器参数	已实现	已验证	核对 x265 的 tune 描述符、类型化与字符串读写、边界及错误后回读。	docs/p25/p25-parameters.csv benchmarks/c-api/encoders.c
+x265	tu-intra-depth	编码器参数	已实现	已验证	核对 x265 的 tu-intra-depth 描述符、类型化与字符串读写、边界及错误后回读。	docs/p25/p25-parameters.csv benchmarks/c-api/encoders.c
+x265	complexity	编码器参数	已实现	已验证	核对 x265 的 complexity 描述符、类型化与字符串读写、边界及错误后回读。未设置时保留 preset，显式值按分档处理。	docs/p25/p25-parameters.csv benchmarks/c-api/encoders.c
+x265	chroma	编码器参数	已实现	已验证	核对 x265 的 chroma 描述符、类型化与字符串读写、边界及错误后回读。	docs/p25/p25-parameters.csv benchmarks/c-api/encoders.c
+x265	x265:*	扩展参数	部分实现	局部验证	x265 的 frame-threads、pools、crf、rd、sar 可用。保留白名单，未任意透传后端选项。	docs/p25/p25-parameters.csv benchmarks/c-api/encoders.c
