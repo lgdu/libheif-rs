@@ -39,13 +39,14 @@ impl Observed<'_> {
             .min(((16 << 20) / largest.max(1)).max(1) as usize);
         // The first usable child establishes the output format, even
         // when a non-strict parent skipped its first cancelled child.
-        let result = Mutex::new((None, 0));
+        let result = Mutex::new((None, 0, false));
         let run = |i| {
-            let decoded = match decode(i) {
-                Ok(image) => Some(image),
+            let (decoded, skipped) = match decode(i) {
+                Ok(image) => (Some(image), false),
+                Err(Invalid("skipped plugin tile")) if !self.options.strict => (None, true),
                 Err(Invalid("grid cancelled")) if !self.options.strict => {
                     self.events.skipped_cancelled_tile();
-                    None
+                    (None, false)
                 }
                 Err(error) => return Err(error),
             };
@@ -81,6 +82,7 @@ impl Observed<'_> {
                     i / columns as usize * tile.1 as usize,
                 )?;
             }
+            state.2 |= skipped;
             state.1 += 1;
             self.events.advance(state.1);
             Ok(())
@@ -92,11 +94,12 @@ impl Observed<'_> {
         if cancelled {
             return Err(Invalid("grid cancelled"));
         }
-        result
-            .into_inner()
-            .map_err(|_| Invalid("grid worker"))?
-            .0
-            .ok_or(Invalid("grid cancelled"))
+        let (canvas, _, skipped) = result.into_inner().map_err(|_| Invalid("grid worker"))?;
+        canvas.ok_or(if skipped {
+            Invalid("grid plugin failed")
+        } else {
+            Invalid("grid cancelled")
+        })
     }
 
     fn dispatch(

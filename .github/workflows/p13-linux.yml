@@ -88,7 +88,7 @@ jobs:
           if-no-files-found: error
           retention-days: 10
       - name: Check uncompressed support, plugin drain and capture metadata
-        run: bash benchmarks/c-api/native.sh optional
+        run: P25_ORDERED=1 bash benchmarks/c-api/native.sh optional
       - name: Check fragmented sequences, audio and long sample cursors
         run: |
           set -o pipefail

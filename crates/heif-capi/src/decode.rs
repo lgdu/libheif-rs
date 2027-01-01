@@ -41,6 +41,7 @@ pub(super) struct Info {
     pub irregular_grid: bool,
     pub grid_signal: Option<heif_core::Nclx>,
     pub grid_profiles_differ: bool,
+    pub plugin_grid: bool,
     pub invalid_derivation: bool,
 }
 
@@ -82,6 +83,7 @@ impl Info {
             irregular_grid: false,
             grid_signal: None,
             grid_profiles_differ: false,
+            plugin_grid: false,
             invalid_derivation: false,
         }
     }
@@ -157,6 +159,7 @@ macro_rules! codec_error {
                     Invalid("unknown matrix") => Self::Signal(135),
                     Invalid("SPS and ispe dimensions") => Self::ImageSize,
                     Invalid("grid cancelled") => Self::Cancelled,
+                    Invalid("grid plugin failed") => Self::GridPlugin,
                     Invalid(_) => Self::Invalid,
                     Limit => Self::Limit,
                     _ => Self::Decode,
@@ -448,6 +451,7 @@ pub(super) fn describe(index: &ImageIndex<'_>, id: u32) -> Result<Info, Failure>
     let mut irregular_grid = false;
     let mut grid_signal = None;
     let mut grid_profiles_differ = false;
+    let mut plugin_grid = false;
     let (stored, display, format, alpha) = match &kind {
         b"tili" => {
             let layout = index.tiled_layout(id)?;
@@ -515,6 +519,18 @@ pub(super) fn describe(index: &ImageIndex<'_>, id: u32) -> Result<Info, Failure>
             identity = grid.color.is_some_and(|c| c.matrix == 0);
             let first = grid.tiles.first().ok_or(Failure::Invalid)?;
             profile = grid.color;
+            // A single external decoder can service all packets of a
+            // homogeneous flat grid. Never redirect a mixed graph to it.
+            plugin_grid = matches!(&first.kind, b"hvc1" | b"av01")
+                && grid.tiles.iter().all(|t| t.kind == first.kind)
+                && (!grid.has_alpha
+                    || alpha_id.is_some_and(|a| {
+                        index.grid_inputs(a).is_ok_and(|(_, _, children)| {
+                            children
+                                .into_iter()
+                                .all(|id| index.item(id).is_some_and(|i| i.kind == first.kind))
+                        })
+                    }));
             grid_profiles_differ = grid.tiles.iter().any(|t| t.color != first.color);
             if grid.color.is_some() {
                 grid_signal = first.color.or_else(|| coded_signal(first));
@@ -592,6 +608,7 @@ pub(super) fn describe(index: &ImageIndex<'_>, id: u32) -> Result<Info, Failure>
         irregular_grid,
         grid_signal,
         grid_profiles_differ,
+        plugin_grid,
         invalid_derivation: false,
         preferred,
         overlay,

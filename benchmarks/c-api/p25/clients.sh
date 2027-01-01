@@ -17,5 +17,6 @@ else
     python3 "$p25/epochs.py"
     if [[ -n ${P24_CORPUS_WRITER:-} ]]; then
         cp "$run/edit" "$P24_CORPUS_WRITER/edit"
+        cp "$run"/420{,b}.{heic,avif}.{config,packet} "$work/p25-interop/"
     fi
 fi

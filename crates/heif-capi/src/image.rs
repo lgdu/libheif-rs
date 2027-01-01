@@ -360,7 +360,7 @@ pub(crate) unsafe extern "C" fn heif_decode_image(
             h.require_decoder()?;
         }
         // SAFETY: the input options and its strings remain valid during plugin selection.
-        let plugin = unsafe { crate::plugins::select(h, options) };
+        let mut plugin = unsafe { crate::plugins::select(h, options) };
         // SAFETY: the declared options prefix and any callback payloads are
         // live for this synchronous decode. No borrowed pointer is retained.
         let mut o = unsafe {
@@ -373,6 +373,9 @@ pub(crate) unsafe extern "C" fn heif_decode_image(
         }?;
         o.grid_threads = h.grid_threads();
         o.budget = Some(h.limits().clone());
+        if h.info.plugin_grid {
+            o.grid_plugin = plugin.take().map(crate::plugins::GridDecoder::new);
+        }
         h.limits().check_area(&h.info)?;
         let data = h.decode_data()?;
         // The direct full-range 4:2:0 -> RGB24 path has no planar RGB
@@ -395,7 +398,8 @@ pub(crate) unsafe extern "C" fn heif_decode_image(
                 h.limits()
                     .reserve_indexed(&h.info, chroma, &data, o.defer_rgb8_scratch)?;
             let mut img = if h.info.plugin_format().is_some()
-                || (!h.info.composite
+                || (o.grid_plugin.is_none()
+                    && !h.info.composite
                     && !h.info.unci
                     && !crate::builtin_decoder(if h.info.decoder() == "dav1d" { 4 } else { 1 }))
             {
@@ -412,8 +416,17 @@ pub(crate) unsafe extern "C" fn heif_decode_image(
             } else if h.info.unci {
                 unci::decode_data(h, &data, colorspace, chroma, None, &o)?
             } else {
-                let decoded = decode_image(&data, h, colorspace, chroma, &o)
-                    .map_err(|e| h.limits().snapshot().decode_failure(e, &h.info, &data))?;
+                let decoded =
+                    decode_image(&data, h, colorspace, chroma, &o).map_err(|e| {
+                        match (&o.grid_plugin, e) {
+                            (Some(p), Failure::GridPlugin) => p.error(h),
+                            (_, e) => h
+                                .limits()
+                                .snapshot()
+                                .decode_failure(e, &h.info, &data)
+                                .into(),
+                        }
+                    })?;
                 Image::new(decoded)?
             };
             img._reservation = Some(reservation.into_image());

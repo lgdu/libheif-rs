@@ -45,5 +45,10 @@ else
     mkdir -p "$run/builtin"
     ln -s "$run/import-build/debug/libheif.so" "$run/builtin/libheif.so.1"
     P24_BUILTIN="$run/builtin" python3 "$p24_dir/messages.py"
+    if [[ -n ${P24_CORPUS_WRITER:-} ]]; then
+        # The next feature build will replace this symlink's target.
+        mkdir -p "$work/p25-interop/builtin"
+        cp -L "$run/builtin/libheif.so.1" "$work/p25-interop/builtin/"
+    fi
     (source "$p24_dir/editable.sh")
 fi

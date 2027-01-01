@@ -83,6 +83,7 @@ case "$1" in
         -DWITH_X265=ON -DWITH_X265_PLUGIN=OFF
       cmake --build "$work/extra" --target heif --parallel "$jobs"
     fi
+    if [[ ${P25_ORDERED:-0} == 1 ]]; then (source benchmarks/c-api/p25/ordered.sh); fi
     LIBHEIF_EXTRA="$extra" bash benchmarks/c-api/plugins.sh
     LIBHEIF_EXTRA="$extra" bash benchmarks/c-api/discovery.sh
     mkdir -p "$work/p219" "$work/registries" "$work/p23"

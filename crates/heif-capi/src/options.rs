@@ -345,6 +345,7 @@ unsafe fn background(ext: *const ColorExt) -> Result<Option<Background>, Error> 
 pub(super) struct Settings {
     pub codec_threads: i32,
     pub grid_threads: u32,
+    pub grid_plugin: Option<crate::plugins::GridDecoder>,
     pub budget: Option<std::sync::Arc<crate::limits::Budget>>,
     /// Bitstream range and matrix are known only once native planes arrive.
     pub defer_rgb8_scratch: bool,
@@ -408,6 +409,7 @@ impl Settings {
         Ok(Self {
             codec_threads: o.num_codec_threads,
             grid_threads: 0,
+            grid_plugin: None,
             budget: None,
             defer_rgb8_scratch: false,
             grid_warnings: std::sync::atomic::AtomicUsize::new(0),
@@ -439,7 +441,8 @@ impl Settings {
     }
 
     pub(super) fn has_callbacks(&self) -> bool {
-        self.start.is_some()
+        self.grid_plugin.is_some()
+            || self.start.is_some()
             || self.progress.is_some()
             || self.end.is_some()
             || self.cancel.is_some()
@@ -482,7 +485,22 @@ impl heif_pixels::GridProgress for Callbacks<'_> {
             .grid_warnings
             .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     }
+    fn external_tile(
+        &self,
+        slot: usize,
+        item: &heif_core::PrimaryItem<'_>,
+    ) -> Option<Result<heif_pixels::PlanarImage, heif_pixels::TileFailure>> {
+        Some(
+            self.settings
+                .grid_plugin
+                .as_ref()?
+                .decode(self.settings, slot, item),
+        )
+    }
     fn start(&self, total: usize) {
+        if let Some(p) = &self.settings.grid_plugin {
+            p.start();
+        }
         if let Some(f) = self.settings.start {
             let _guard = self.gate.lock().unwrap();
             // SAFETY: live for this synchronous decode, see Callbacks above.

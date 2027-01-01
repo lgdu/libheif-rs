@@ -28,7 +28,7 @@ impl Warning {
         }
     }
 
-    fn plugin(code: i32, subcode: i32) -> Self {
+    pub(crate) fn plugin(code: i32, subcode: i32) -> Self {
         let kind = match code {
             0 => return Self::new(code, subcode, "Success".into()),
             1 => "Input file does not exist",
@@ -160,10 +160,13 @@ pub(crate) fn conflicts(a: Nclx, b: Nclx) -> bool {
 
 pub(super) fn collect(h: &Handle, o: &Settings) -> Result<Vec<Warning>, Error> {
     let mut list = Vec::new();
+    if let Some(p) = &o.grid_plugin {
+        p.append_warnings(&mut list)?;
+    }
     let grid = o.grid_warnings.load(Ordering::Relaxed);
     if grid > 0 {
         list.try_reserve_exact(grid).map_err(|_| ALLOCATION)?;
-        list.resize(grid, Warning::plugin(12, 0));
+        list.resize(list.len() + grid, Warning::plugin(12, 0));
     }
     let Some(mut signal) = o
         .color_signal

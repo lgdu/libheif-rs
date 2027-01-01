@@ -498,6 +498,10 @@ fn render_grid(
 ) -> Result<PlanarImage> {
     let process = !options.ignore_transformations;
     let (w, h) = grid.tile_dimensions().map_err(Container)?;
+    let events = match &observer {
+        Progress::Shared(o) => Some(o.events),
+        Progress::Serial(_) => None,
+    };
     planar::assemble_with_progress(
         grid,
         threads,
@@ -505,15 +509,30 @@ fn render_grid(
         observer,
         libheif.then_some(options),
         |i, _| {
-            if !options.autocorrect && !options.strict && process {
-                return planar::child(grid, i, None);
-            }
             let (ops, crop) = if process {
                 (grid.tile_orientation(i), grid.tile_crop_index(i))
             } else {
                 (&[][..], 0)
             };
-            let image = decode_child(&grid.tiles[i], 1, ops, crop, options, None)?;
+            let item = &grid.tiles[i];
+            let image = match events.and_then(|e| e.external_tile(i, item)) {
+                Some(Ok(raw)) => {
+                    let profile = checked_profile(item, raw.source_color, options, None)?;
+                    let aperture = if process { item.clean_aperture } else { None };
+                    planar::transform(raw, ops, aperture, crop, profile)?
+                }
+                Some(Err(heif_pixels::TileFailure::Skip)) => {
+                    return Err(Invalid("skipped plugin tile"));
+                }
+                Some(Err(heif_pixels::TileFailure::Limit)) => return Err(DecodeError::Limit),
+                Some(Err(heif_pixels::TileFailure::Abort)) => {
+                    return Err(Invalid("grid plugin failed"));
+                }
+                None if !options.autocorrect && !options.strict && process => {
+                    return planar::child(grid, i, None);
+                }
+                None => decode_child(item, 1, ops, crop, options, None)?,
+            };
             if process || (image.width, image.height) == (w, h) {
                 return Ok(image);
             }

@@ -23,7 +23,7 @@ use registry::{clear, snapshot};
 mod encoder;
 pub(crate) use decoder::packet::{frame_packet, jpeg_area, jpeg_format};
 pub(crate) use decoder::stream::Stream;
-pub(crate) use decoder::{Selected, available, render_frame, select, select_format};
+pub(crate) use decoder::{GridDecoder, Selected, available, render_frame, select, select_format};
 pub(crate) use encoder::{Session, encoders, sequence::Encoding};
 type Void = *mut c_void;
 type Hook = Option<unsafe extern "C" fn()>;

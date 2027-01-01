@@ -3,6 +3,8 @@ use super::*;
 use crate::limits::Limits;
 use heif_core::{HevcEntry, ImageIndex};
 use std::sync::LazyLock;
+mod grid;
+pub(crate) use grid::GridDecoder;
 pub(crate) mod packet;
 pub(crate) mod stream;
 #[repr(C)]
@@ -169,7 +171,7 @@ pub(crate) struct Selected {
     format: i32,
 }
 pub(crate) unsafe fn select(h: &Handle, options: *const Options) -> Option<Selected> {
-    if !h.info.coded || h.info.unci || h.info.mask {
+    if !(h.info.coded || h.info.plugin_grid) || h.info.unci || h.info.mask {
         return None;
     }
     let format = h
@@ -285,10 +287,50 @@ impl Selected {
     ) -> Result<Image, Error> {
         let item = index.resolve(h.info.id).map_err(Failure::from)?;
         let budget = h.limits();
+        let mut result = self.packet(&item, o, budget, |message| h.string(message.to_bytes()))?;
+        if o.ignore_transformations || !item.has_transform {
+            return Ok(result);
+        }
+        let (rows, fmt) = borrow_rows(&result, false)?;
+        let signal = result.profiles.nclx.unwrap_or(heif_pixels::ENCODE_COLOR);
+        let view = heif_pixels::PlaneView::new(&rows, item.width, item.height, signal, fmt);
+        let bytes =
+            heif_pixels::PlanarInfo::required_bytes(item.width, item.height, fmt).ok_or(BAD)?;
+        let _source = budget.retain(bytes)?;
+        let plane = view.to_planar().map_err(Failure::from)?;
+        let warnings = std::mem::take(&mut result.warnings);
+        drop(result);
+        let display =
+            heif_heic::transform_plugin_plane(plane, index, &item).map_err(Failure::from)?;
+        if (display.width, display.height) != (h.info.width, h.info.height) {
+            return Err(Failure::Invalid.into());
+        }
+        // Keep samples and depth intact until color and coverage are
+        // combined. The final renderer alone handles output conversion.
+        let native = crate::decode::output::Native::new(display);
+        // SAFETY: a null pointer requests default settings.
+        let mut raw = unsafe { crate::options::Settings::read(ptr::null(), "", false, false)? };
+        raw.passthrough = true;
+        let hold =
+            crate::decode::output::reserve_external(&native.view(), None, 99, 99, &raw, budget)?;
+        let frame = crate::decode::output::render(native.view(), None, false, 99, 99, &raw, false)?;
+        let mut image = Image::new(frame)?;
+        image._reservation = Some(hold);
+        image.warnings = warnings;
+        Ok(image)
+    }
+
+    fn packet(
+        &self,
+        item: &heif_core::PrimaryItem<'_>,
+        o: &crate::options::Settings,
+        budget: &Arc<crate::limits::Budget>,
+        save: impl Fn(&CStr) -> *const c_char,
+    ) -> Result<Image, Error> {
         let mut limits = budget.snapshot();
         limits.parent = budget.as_limits();
         let packet = if matches!(self.format, 2 | 3 | 5 | 7) {
-            packet::still_packet(&item, &limits)?
+            packet::still_packet(item, &limits)?
         } else if self.format == 1 {
             let cfg = HevcEntry::parse(item.hevc_config.ok_or(BAD)?).map_err(Failure::from)?;
             frame_packet(
@@ -324,7 +366,7 @@ impl Selected {
                     } else {
                         // The callback returns a terminated message valid
                         // through the next plugin call.
-                        let saved = h.string(CStr::from_ptr(status.message).to_bytes());
+                        let saved = save(CStr::from_ptr(status.message));
                         if saved.is_null() { fallback } else { saved }
                     };
                 }
@@ -341,13 +383,16 @@ impl Selected {
             ))?;
             let free = v.free.ok_or(UNSUPPORTED)?;
             let ext = (v.version >= 5).then(|| &*p.cast::<V5>());
-            if let Some(create) = ext.and_then(|e| e.new) {
+            let configured = ext.and_then(|e| e.new);
+            if let Some(create) = configured {
                 check(create(&mut state, &cfg))?
             } else {
                 check(legacy(&mut state))?
             }
             let _owner = State(state, free);
-            if v.version >= 2 {
+            // new_decoder2 receives strictness in its configuration. Calling
+            // the obsolete setter again can reset a freshly created session.
+            if configured.is_none() && v.version >= 2 {
                 if let Some(strict) = (*p.cast::<V2>()).strict {
                     strict(state, cfg.strict)
                 }
@@ -391,40 +436,7 @@ impl Selected {
             // v6 allocations already belong to this account. Older plugins
             // first become visible here, before decoding a second item.
             result.retain_frame(budget)?;
-            if o.ignore_transformations || !item.has_transform {
-                return Ok(result);
-            }
-            let (rows, fmt) = borrow_rows(&result, false)?;
-            let signal = result.profiles.nclx.unwrap_or(heif_pixels::ENCODE_COLOR);
-            let view = heif_pixels::PlaneView::new(&rows, item.width, item.height, signal, fmt);
-            let bytes =
-                heif_pixels::PlanarInfo::required_bytes(item.width, item.height, fmt).ok_or(BAD)?;
-            let _source = budget.retain(bytes)?;
-            let plane = view.to_planar().map_err(Failure::from)?;
-            drop(result);
-            let display =
-                heif_heic::transform_plugin_plane(plane, index, &item).map_err(Failure::from)?;
-            if (display.width, display.height) != (h.info.width, h.info.height) {
-                return Err(Failure::Invalid.into());
-            }
-            // Keep samples and depth intact until color and coverage are
-            // combined. The final renderer alone handles output conversion.
-            let native = crate::decode::output::Native::new(display);
-            let mut raw = crate::options::Settings::read(ptr::null(), "", false, false)?;
-            raw.passthrough = true;
-            let hold = crate::decode::output::reserve_external(
-                &native.view(),
-                None,
-                99,
-                99,
-                &raw,
-                budget,
-            )?;
-            let frame =
-                crate::decode::output::render(native.view(), None, false, 99, 99, &raw, false)?;
-            let mut image = Image::new(frame)?;
-            image._reservation = Some(hold);
-            Ok(image)
+            Ok(result)
         }
     }
 }
@@ -543,6 +555,7 @@ pub(crate) fn render_frame(
         output::render(view, mask, prem, space, chroma, options, false)?
     };
     let mut image = Image::new(out)?;
+    image.warnings = img.warnings;
     image._reservation = Some(hold);
     Ok(image)
 }

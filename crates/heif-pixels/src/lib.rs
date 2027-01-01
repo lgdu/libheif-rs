@@ -45,6 +45,15 @@ pub use sampling::ChromaFilter;
 /// Shared ceiling for a decoded picture before any container crop.
 pub const MAX_PIXELS: u32 = 142_606_336;
 
+/// Result of a per-tile decoder failure. A recoverable hole advances
+/// progress just like a decoded tile. The caller owns the diagnostics.
+#[doc(hidden)]
+pub enum TileFailure {
+    Skip,
+    Abort,
+    Limit,
+}
+
 /// Synchronous hooks shared by the HEIC and AVIF C adapters. A nonzero
 /// worker count permits callbacks on scoped tile workers. Each grid owns
 /// its own counter. A child grid can open before its parent closes.
@@ -60,6 +69,16 @@ pub trait GridProgress: Sync {
     fn cancel(&self) -> bool;
     fn end(&self);
     fn skipped_cancelled_tile(&self) {}
+    /// Optional packet decoder for a flat Grid. The observer owns the
+    /// selected module until all jobs have returned. Placement, cropping,
+    /// orientation and colour conversion stay in the shared pipeline.
+    fn external_tile(
+        &self,
+        _slot: usize,
+        _item: &heif_core::PrimaryItem<'_>,
+    ) -> Option<Result<PlanarImage, TileFailure>> {
+        None
+    }
     /// Observe the bitstream before merging its colour with container colr.
     fn wants_signal(&self) -> bool {
         false
