@@ -35,13 +35,11 @@ def bundle(work, download, out, candidate=False):
     rev = git("rev-parse", "HEAD")
     core = (work / "COMMIT").read_text().strip()
     version = (work / "VERSION").read_text().strip()
-    if candidate:
-        manifest = tomllib.loads(git("show", "HEAD:Cargo.toml"))
-        if core != rev or version != manifest["workspace"]["package"]["version"]:
-            raise ValueError("Candidate must match the build checkout")
-    elif (version != "0.2.0" or core != git("rev-parse", "v0.2.0^{commit}")
-          or core != "01c85ceff4198390a5a6677d9bde9c36bb3ab548"):
-        raise ValueError("Unexpected core revision")
+    manifest = tomllib.loads(git("show", "HEAD:Cargo.toml"))
+    if core != rev or version != manifest["workspace"]["package"]["version"]:
+        raise ValueError("Core must match the build checkout")
+    if not candidate and core != git("rev-parse", f"refs/tags/v{version}^{{commit}}"):
+        raise ValueError("Unexpected release revision")
     sdk = f"libheif-rs-{version}"
     paths = git("ls-files", "--", ".").splitlines()
     if not {"prepare.sh", "README.md", "android/example/build.gradle", "ios/HeifReader.swift"} <= set(paths):
@@ -51,16 +49,15 @@ def bundle(work, download, out, candidate=False):
         files[name] = (checkout / name).read_bytes()
     files["COMMIT"] = (core+"\n").encode()
     files["VERSION"] = (version+"\n").encode()
-    if candidate:
-        # Recreate the exact core input, without a tag or a published source URL.
-        body = subprocess.check_output(["git", "-C", checkout, "archive", "--format=tar",
-                                        f"--prefix={sdk}/", core])
-        source = f"{sdk}-source.tar.gz"
-        packed = (download / source).read_bytes()
-        if gzip.decompress(packed) != body:
-            raise ValueError("Source archive differs from git archive")
-        files["core.sha256"] = f"{hashlib.sha256(packed).hexdigest()}  {source}\n".encode()
-        files["NOTICE.txt"] = (work / "notices/NOTICE.txt").read_bytes()
+    # Recreate the exact core input, without a tag or a published source URL.
+    body = subprocess.check_output(["git", "-C", checkout, "archive", "--format=tar",
+                                    f"--prefix={sdk}/", core])
+    source = f"{sdk}-source.tar.gz"
+    packed = (download / source).read_bytes()
+    if gzip.decompress(packed) != body:
+        raise ValueError("Source archive differs from git archive")
+    files["core.sha256"] = f"{hashlib.sha256(packed).hexdigest()}  {source}\n".encode()
+    files["NOTICE.txt"] = (work / "notices/NOTICE.txt").read_bytes()
     files["BUILD_REVISION"] = (rev+"\n").encode()
     for platform in ("ios", "android"):
         path = checkout / ".github/workflows" / f"mobile-{platform}.yml"
@@ -75,7 +72,7 @@ def bundle(work, download, out, candidate=False):
                 info = zipfile.ZipInfo(f"{prefix}/{name}")
                 info.external_attr = 0o100644 << 16
                 z.writestr(info, data, compress_type=zipfile.ZIP_DEFLATED)
-    inputs = {source: packed} if candidate else dict(checked_files(HERE / "core.sha256", download))
+    inputs = {source: packed}
     for name, data in checked_files(HERE / "inputs.sha256", work / "cache"):
         inputs["cache/"+name] = data
     vendor = work / "vendor"

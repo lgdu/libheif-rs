@@ -1,18 +1,18 @@
 # libheif-rs for Android and iOS
 
-[Downloads](https://github.com/lgdu/libheif-rs/releases/tag/v0.2.0) · [简体中文](README.zh-CN.md)
+[Downloads](https://github.com/lgdu/libheif-rs/releases/tag/v0.3.0) · [简体中文](README.zh-CN.md)
 
 Open HEIC and AVIF photos with Kotlin or Swift. The native APIs also support AVIF encoding. Each SDK includes the 466 stable C symbols and C++ headers from libheif 1.23.7.
 
 | Platform | Download | Supported architectures |
 | --- | --- | --- |
-| Android 7.0+ (API 24) | [AAR](https://github.com/lgdu/libheif-rs/releases/download/v0.2.0/libheif-rs-0.2.0-android.aar) with JNI and both Prefab targets | arm64-v8a and x86_64 |
-| iOS 14+ | [Dynamic](https://github.com/lgdu/libheif-rs/releases/download/v0.2.0/libheif-rs-0.2.0-ios-dynamic.xcframework.zip) or [static](https://github.com/lgdu/libheif-rs/releases/download/v0.2.0/libheif-rs-0.2.0-ios-static.xcframework.zip) XCFramework | arm64 device, arm64 and x86_64 simulator |
+| Android 7.0+ (API 24) | [AAR](https://github.com/lgdu/libheif-rs/releases/download/v0.3.0/libheif-rs-0.3.0-android.aar) with JNI and both Prefab targets | arm64-v8a and x86_64 |
+| iOS 14+ | [Dynamic](https://github.com/lgdu/libheif-rs/releases/download/v0.3.0/libheif-rs-0.3.0-ios-dynamic.xcframework.zip) or [static](https://github.com/lgdu/libheif-rs/releases/download/v0.3.0/libheif-rs-0.3.0-ios-static.xcframework.zip) XCFramework | arm64 device, arm64 and x86_64 simulator |
 
-Download the [examples](https://github.com/lgdu/libheif-rs/releases/download/v0.2.0/libheif-rs-0.2.0-mobile-examples.zip) and [checksums](https://github.com/lgdu/libheif-rs/releases/download/v0.2.0/SHA256SUMS-mobile). To verify a file, use its exact name in the command below. Linux users can substitute `sha256sum -c` for `shasum -a 256 -c`.
+Download the [examples](https://github.com/lgdu/libheif-rs/releases/download/v0.3.0/libheif-rs-0.3.0-mobile-examples.zip) and [checksums](https://github.com/lgdu/libheif-rs/releases/download/v0.3.0/SHA256SUMS-mobile). To verify a file, use its exact name in the command below. Linux users can substitute `sha256sum -c` for `shasum -a 256 -c`.
 
 ```sh
-file=libheif-rs-0.2.0-android.aar
+file=libheif-rs-0.3.0-android.aar
 grep -F "  $file" SHA256SUMS-mobile | shasum -a 256 -c
 ```
 
@@ -22,7 +22,7 @@ Put the AAR in the app module's `libs/` directory. In `build.gradle.kts` add the
 
 ```kotlin
 dependencies {
-    implementation(files("libs/libheif-rs-0.2.0-android.aar"))
+    implementation(files("libs/libheif-rs-0.3.0-android.aar"))
 }
 ```
 
@@ -75,13 +75,13 @@ Include `<libheif/heif.h>` in C or `<libheif/heif_cxx.h>` in C++17. See [roundtr
 | HEIC decode | libde265-rs v0.1.2 |
 | AVIF decode | dav1d 1.5.3 |
 | AVIF encode | libaom 3.13.1 encoder |
-| SharpYUV downsampling | [sharpyuv-rs at 3cd5f96](https://github.com/lgdu/sharpyuv-rs/tree/3cd5f96d67e7a560e0f00bd73621c4e7042e58da) when selected |
+| SharpYUV downsampling | [sharpyuv-rs v0.1.0](https://github.com/lgdu/sharpyuv-rs/tree/c76d2898ac275b73dda87be421ed7607d877a7f1) when selected |
 
 **HEIC encoding is unavailable out of the box.** The optional adapter looks for an already linked, globally visible `x265_api_get_199`. No x265 encoder binary or filesystem plugin loader is shipped. Check `heif_have_encoder_for_format(heif_compression_HEVC)` before use. Review licensing and patent requirements for any codecs you supply.
 
 ## Rebuild
 
-The [mobile source archive](https://github.com/lgdu/libheif-rs/releases/download/v0.2.0/libheif-rs-0.2.0-mobile-source.tar.gz) contains the locked core, dependency sources, headers and build scripts. Extract it, change to its root and use a fresh output directory for each build. The scripts use Rust 1.85.0, Python 3.11+, Meson 1.7.2, Ninja, CMake, pkg-config and NASM. The v0.2.0 archive also uses Yasm for the Intel simulator. Current checkouts use NASM 3 with Mach-O build version support for this slice. The build checks the platform tag before assembling the codecs. Install the platform tools and Rust targets shown in `workflows/` first. When building from Git, start in `tools/release/mobile/` of a full clone with the release commit available. The first Git build downloads and checks the inputs.
+The [mobile source archive](https://github.com/lgdu/libheif-rs/releases/download/v0.3.0/libheif-rs-0.3.0-mobile-source.tar.gz) contains the locked core, dependency sources, headers and build scripts. Extract it, change to its root and use a fresh output directory for each build. The scripts use Rust 1.85.0, Python 3.11+, Meson 1.7.2, Ninja, CMake, pkg-config and NASM. The Intel simulator slice requires NASM 3 with Mach-O build version support. The build checks the platform tag before assembling the codecs. Install the platform tools and Rust targets shown in `workflows/` first. When building from Git, start in `tools/release/mobile/` of a full clone with the release commit available. The first Git build downloads and checks the inputs.
 
 ```sh
 export RUSTUP_TOOLCHAIN=1.85.0
@@ -99,13 +99,13 @@ Keep the SDK notices and comply with LGPL-3.0-or-later when redistributing the c
 
 ## Testing a development checkout
 
-The default build pins the core to `v0.2.0`. In a Git checkout, use a fresh `MOBILE_WORK` and set `MOBILE_CORE=checkout` to run the same consumers against the committed HEAD with the pinned codec dependencies. Offline source bundles only support the release build.
+The default build pins the core to `v0.3.0`. In a Git checkout, use a fresh `MOBILE_WORK` and set `MOBILE_CORE=checkout` to run the same consumers against the committed HEAD with the pinned codec dependencies. Offline source bundles only support the release build.
 
-Select `candidate` in either manual mobile workflow to build `mobile-android-candidate` or `mobile-ios-candidate`. These artifacts are excluded from release staging. Check `META-INF/libheif-rs/COMMIT` in the AAR or the root `COMMIT` in the XCFramework for the actual core revision.
+Select `candidate` in either manual mobile workflow to build `mobile-android-candidate` or `mobile-ios-candidate`. Release staging accepts only audited artifacts from the exact main commit used for the desktop SDKs. Check `META-INF/libheif-rs/COMMIT` in the AAR or the root `COMMIT` in the XCFramework for the actual core revision.
 
 ### Cancelling a decode
 
-Keep exactly one AAR in the Android example's `libs/` directory, with its original filename. For `libheif-rs-0.2.0-android.aar`, Gradle picks an adapter that checks for cancellation before and after the call. The development AAR also supports `Heif.decode(bytes, signal)` with a fresh `android.os.CancellationSignal`. The method owns its cancel listener for the duration of the call and throws `OperationCanceledException` on cancellation.
+Keep exactly one AAR in the Android example's `libs/` directory, with its original filename. For `libheif-rs-0.2.0-android.aar`, Gradle picks an adapter that checks for cancellation before and after the call. The v0.3.0 AAR also supports `Heif.decode(bytes, signal)` with a fresh `android.os.CancellationSignal`. The method owns its cancel listener for the duration of the call and throws `OperationCanceledException` on cancellation.
 
 With the Swift wrapper in the checkout, pass a new `HeifReader.Cancellation()` to `HeifReader.decode(data, cancellation: token)`. Call `token.cancel()` from another thread to request a `CancellationError`. On both platforms use a separate token for each request and discard stale results. Native cancellation is cooperative between tiles. A codec call in progress may finish first.
 

@@ -1,13 +1,13 @@
-libheif-rs v0.2.0 mobile SDK
+libheif-rs v0.3.0 mobile SDK
 
 The libheif-rs core and libde265-rs v0.1.2 are distributed under LGPL-3.0-or-later.
 The C and C++ headers come from libheif 1.23.7. This mobile build combines
 the two Rust libraries in a single link unit, disables filesystem plugin loading
-and includes dav1d 1.5.3, the AV1 encoder from libaom 3.13.1 and sharpyuv-rs.
+and includes dav1d 1.5.3, the AV1 encoder from libaom 3.13.1 and sharpyuv-rs v0.1.0.
 The x265 interface is optional. No x265 encoder binary is included.
 
 Source code, mobile build scripts and license texts are available at
-https://github.com/lgdu/libheif-rs/releases/tag/v0.2.0
+https://github.com/lgdu/libheif-rs/releases/tag/v0.3.0
 
 Keep license and copyright notices with redistributions. Review the LGPL
 requirements for replacing or relinking the covered libraries, including any

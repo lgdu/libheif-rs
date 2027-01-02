@@ -1,8 +1,8 @@
-# Moving from v0.2.0 to the 0.3.0 candidate
+# Moving from v0.2.0 to v0.3.0
 
 [Release history](https://github.com/lgdu/libheif-rs/releases) · [Validation and remaining differences (中文)](p25.zh-CN.md)
 
-The workspace version is **0.3.0**. The published SDK links still point to v0.2.0. For a trial build, pin the [tested SDK source](https://github.com/lgdu/libheif-rs/tree/c6ac5f5449944a5230dc76594b4face38568dc34) across the workspace. Keep the existing system installation while testing the application privately.
+Use [v0.3.0](https://github.com/lgdu/libheif-rs/releases/tag/v0.3.0) across the workspace. This release updates the [P25 candidate](https://github.com/lgdu/libheif-rs/tree/c6ac5f5449944a5230dc76594b4face38568dc34) to [sharpyuv-rs v0.1.0](https://github.com/lgdu/sharpyuv-rs/tree/c76d2898ac275b73dda87be421ed7607d877a7f1). The crate version stayed at 0.1.0, so check the Git revision when reusing a lockfile. The new code runs when you request SharpYUV downsampling for RGB to 4:2:0 conversion.
 
 The [P22](https://github.com/lgdu/libheif-rs/tree/d3047e1f6210119b9c3b6f85a1fbd1c08e5534c0), [P23](https://github.com/lgdu/libheif-rs/tree/99eba5b91e3748f9fa1f19fd0a80ee5184701a42), [P24](https://github.com/lgdu/libheif-rs/tree/af08c1bc66abec3081b9e13d38e18ea8042cc210) and P25 builds all report 0.3.0. Compare the commit in the SDK inventory before using a cached package.
 

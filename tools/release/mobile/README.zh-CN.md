@@ -1,18 +1,18 @@
 # Android 和 iOS 开发包
 
-[下载 v0.2.0](https://github.com/lgdu/libheif-rs/releases/tag/v0.2.0) · [English](README.md)
+[下载 v0.3.0](https://github.com/lgdu/libheif-rs/releases/tag/v0.3.0) · [English](README.md)
 
 两个移动端 SDK 都能直接解码 HEIC 和 AVIF，也能通过 C/C++ 接口编码 AVIF。随包提供 libheif 1.23.7 的 466 个稳定 C 符号和 C++ 头文件。
 
 | 平台 | 下载 | 架构 |
 | --- | --- | --- |
-| Android 7.0 及以上（API 24） | [AAR，含 JNI 和两个 Prefab 模块](https://github.com/lgdu/libheif-rs/releases/download/v0.2.0/libheif-rs-0.2.0-android.aar) | arm64-v8a、x86_64 |
-| iOS 14 及以上 | [动态 XCFramework](https://github.com/lgdu/libheif-rs/releases/download/v0.2.0/libheif-rs-0.2.0-ios-dynamic.xcframework.zip) 或 [静态 XCFramework](https://github.com/lgdu/libheif-rs/releases/download/v0.2.0/libheif-rs-0.2.0-ios-static.xcframework.zip) | arm64 真机，arm64 和 x86_64 模拟器 |
+| Android 7.0 及以上（API 24） | [AAR，含 JNI 和两个 Prefab 模块](https://github.com/lgdu/libheif-rs/releases/download/v0.3.0/libheif-rs-0.3.0-android.aar) | arm64-v8a、x86_64 |
+| iOS 14 及以上 | [动态 XCFramework](https://github.com/lgdu/libheif-rs/releases/download/v0.3.0/libheif-rs-0.3.0-ios-dynamic.xcframework.zip) 或 [静态 XCFramework](https://github.com/lgdu/libheif-rs/releases/download/v0.3.0/libheif-rs-0.3.0-ios-static.xcframework.zip) | arm64 真机，arm64 和 x86_64 模拟器 |
 
-下载 [Kotlin、Swift 和 C/C++ 示例](https://github.com/lgdu/libheif-rs/releases/download/v0.2.0/libheif-rs-0.2.0-mobile-examples.zip) 和 [SHA-256 校验文件](https://github.com/lgdu/libheif-rs/releases/download/v0.2.0/SHA256SUMS-mobile)。把下面命令的文件名换成实际下载的文件即可校验。
+下载 [Kotlin、Swift 和 C/C++ 示例](https://github.com/lgdu/libheif-rs/releases/download/v0.3.0/libheif-rs-0.3.0-mobile-examples.zip) 和 [SHA-256 校验文件](https://github.com/lgdu/libheif-rs/releases/download/v0.3.0/SHA256SUMS-mobile)。把下面命令的文件名换成实际下载的文件即可校验。
 
 ```sh
-file=libheif-rs-0.2.0-android.aar
+file=libheif-rs-0.3.0-android.aar
 grep -F "  $file" SHA256SUMS-mobile | shasum -a 256 -c
 ```
 
@@ -22,7 +22,7 @@ grep -F "  $file" SHA256SUMS-mobile | shasum -a 256 -c
 
 ```kotlin
 dependencies {
-    implementation(files("libs/libheif-rs-0.2.0-android.aar"))
+    implementation(files("libs/libheif-rs-0.3.0-android.aar"))
 }
 ```
 
@@ -58,25 +58,25 @@ func readPhoto(at url: URL) throws -> CGImage {
 
 ## 随包依赖与限制
 
-HEIC 解码使用 libde265-rs v0.1.2，AVIF 解码使用 dav1d 1.5.3，AVIF 编码使用 libaom 3.13.1。显式选择 SharpYUV 降采样时使用 [sharpyuv-rs 3cd5f96](https://github.com/lgdu/sharpyuv-rs/tree/3cd5f96d67e7a560e0f00bd73621c4e7042e58da)。这些库已编入移动端 SDK，应用无需另装。可参考 [AVIF 编码示例](roundtrip.c)。
+HEIC 解码使用 libde265-rs v0.1.2，AVIF 解码使用 dav1d 1.5.3，AVIF 编码使用 libaom 3.13.1。显式选择 SharpYUV 降采样时使用 [sharpyuv-rs v0.1.0](https://github.com/lgdu/sharpyuv-rs/tree/c76d2898ac275b73dda87be421ed7607d877a7f1)。这些库已编入移动端 SDK，应用无需另装。可参考 [AVIF 编码示例](roundtrip.c)。
 
 **默认不提供 HEIC 编码。** 包里没有 x265 编码器二进制，也不从文件系统加载插件。如已另行取得合适授权，可由宿主提供全局可见的 `x265_api_get_199`，调用 `heif_have_encoder_for_format(heif_compression_HEVC)` 检查是否可用。
 
 Kotlin 和 Swift 示例读取 8 位主图，限制为 128 MiB 输入和 6400 万像素。高位深、动画和色彩管理可使用 `<libheif/heif.h>` 或 `<libheif/heif_cxx.h>`。
 
-[移动端源码包](https://github.com/lgdu/libheif-rs/releases/download/v0.2.0/libheif-rs-0.2.0-mobile-source.tar.gz)包含固定版本的核心、依赖源码和构建脚本。安装好平台工具链后可[离线构建原生库](README.md#rebuild)。分发时应保留[许可声明](NOTICE.txt)，并核对 LGPL 对源码、重新链接及安装信息的要求，以及所用编解码器的许可和专利条款。
+[移动端源码包](https://github.com/lgdu/libheif-rs/releases/download/v0.3.0/libheif-rs-0.3.0-mobile-source.tar.gz)包含固定版本的核心、依赖源码和构建脚本。安装好平台工具链后可[离线构建原生库](README.md#rebuild)。分发时应保留[许可声明](NOTICE.txt)，并核对 LGPL 对源码、重新链接及安装信息的要求，以及所用编解码器的许可和专利条款。
 
 ## 验证开发中的核心
 
 v0.2.0 源码包用 Yasm 构建 Intel 模拟器切片。当前仓库使用支持 Mach-O 平台版本信息的 NASM 3，编译前会验证目标平台标记。
 
-默认构建仍固定在 `v0.2.0`。在完整 Git 仓库中使用新的 `MOBILE_WORK` 目录，设置 `MOBILE_CORE=checkout`，可用当前 HEAD 的已提交源码和相同的编解码器依赖验证示例。离线源码包只支持固定版本。
+默认构建仍固定在 `v0.3.0`。在完整 Git 仓库中使用新的 `MOBILE_WORK` 目录，设置 `MOBILE_CORE=checkout`，可用当前 HEAD 的已提交源码和相同的编解码器依赖验证示例。离线源码包只支持固定版本。
 
-手动运行 Android 或 iOS 工作流时可勾选 `candidate`。验证产物名为 `mobile-android-candidate` 和 `mobile-ios-candidate`，不供发布流程取用。AAR 的 `META-INF/libheif-rs/COMMIT` 和 XCFramework 根目录的 `COMMIT` 标明实际核心提交。
+手动运行 Android 或 iOS 工作流时可勾选 `candidate`。验证产物名为 `mobile-android-candidate` 和 `mobile-ios-candidate`。发布时只接收审核通过、与桌面包来自同一个 main 提交的产物。AAR 的 `META-INF/libheif-rs/COMMIT` 和 XCFramework 根目录的 `COMMIT` 标明实际核心提交。
 
 ### 取消一次解码
 
-仓库版示例仍可配合上面的 v0.2.0 下载使用。Android 示例的 `libs/` 里只放一个 AAR 并保留原文件名。Gradle 为 `libheif-rs-0.2.0-android.aar` 选择只在调用前后检查取消的适配器。开发版 AAR 另外提供 `Heif.decode(bytes, signal)`，传入新的 `android.os.CancellationSignal`。该调用独占信号的监听器，取消会抛出 `OperationCanceledException`。
+示例也支持旧版 v0.2.0。Android 示例的 `libs/` 里只放一个 AAR 并保留原文件名。Gradle 为 `libheif-rs-0.2.0-android.aar` 选择只在调用前后检查取消的适配器。v0.3.0 AAR 另外提供 `Heif.decode(bytes, signal)`，传入新的 `android.os.CancellationSignal`。该调用独占信号的监听器，取消会抛出 `OperationCanceledException`。
 
 使用仓库里的 Swift 封装时，创建 `HeifReader.Cancellation()` 并传给 `HeifReader.decode(data, cancellation: token)`。从其他线程调用 `token.cancel()`，解码会抛出 `CancellationError`。两端均应每次解码使用新令牌，拒绝显示过期请求的结果。原生取消会在图块之间检查，正在执行的单次编解码器调用可能先完成。
 

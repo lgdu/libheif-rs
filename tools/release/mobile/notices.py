@@ -29,8 +29,7 @@ for file in (root / "libaom-3.13.1/third_party").glob("*/LICENSE*"):
         (dest / rel.parent).mkdir(parents=True, exist_ok=True)
         shutil.copyfile(file, dest / rel)
 notice = Path(__file__).with_name("NOTICE.txt").read_text()
-if revision != "01c85ceff4198390a5a6677d9bde9c36bb3ab548":
-    notice = notice.replace("releases/tag/v0.2.0", "tree/" + revision)
-    notice = notice.replace("v0.2.0 mobile SDK", f"v{version} mobile SDK")
+notice = notice.replace("releases/tag/v0.3.0", "tree/" + revision)
+notice = notice.replace("v0.3.0 mobile SDK", f"v{version} mobile SDK")
 (dest / "NOTICE.txt").write_text(notice)
 shutil.copyfile(Path(__file__).with_name("inputs.sha256"), dest / "inputs.sha256")

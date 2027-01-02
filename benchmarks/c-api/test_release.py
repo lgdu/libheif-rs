@@ -35,6 +35,16 @@ class OfflineRelease(unittest.TestCase):
             with self.assertRaises(ValueError):
                 p204_snapshot.cargo_digests(root)
 
+    def test_release_uses_the_same_sharpyuv_in_all_workspaces(self):
+        root = p204_snapshot.ROOT
+        release = p204_snapshot.sharp_source(p204_snapshot.SHARP_010)
+        for lock in [root / "Cargo.lock", *(root / "benchmarks").rglob("Cargo.lock")]:
+            if "target" in lock.parts:
+                continue
+            lines = lock.read_bytes().splitlines()
+            self.assertEqual([line for line in lines if b"/lgdu/sharpyuv-rs.git" in line],
+                             [release], lock)
+
     def test_both_package_locks_stay_bound_to_checkout_and_snapshot(self):
         cargo = p204_snapshot.cargo_digests(p204_snapshot.ROOT)
         for row in p204_snapshot.read(p204_snapshot.BASELINE):

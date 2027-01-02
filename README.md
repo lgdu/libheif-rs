@@ -1,7 +1,7 @@
 # libheif-rs
 
 [![CI](https://github.com/lgdu/libheif-rs/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/lgdu/libheif-rs/actions/workflows/ci.yml)
-[**Download v0.2.0**](https://github.com/lgdu/libheif-rs/releases/tag/v0.2.0) · [Rust quick start](#convert-heic-to-avif-in-rust) · [Guide](docs/guide/README.md) · [简体中文](README.zh-CN.md)
+[**Download v0.3.0**](https://github.com/lgdu/libheif-rs/releases/tag/v0.3.0) · [Upgrade guide](docs/upgrading-0.3.md) · [Rust quick start](#convert-heic-to-avif-in-rust) · [Guide](docs/guide/README.md) · [简体中文](README.zh-CN.md)
 
 **Read and write HEIC and AVIF in Rust.** Decode large photos in parallel, render HDR photos from gain maps, or step through animations. C and C++ apps can keep using the libheif API.
 
@@ -21,23 +21,23 @@ In [168 C and C++ comparisons](https://github.com/lgdu/libheif-rs/releases/tag/v
 
 ## C and C++ SDKs
 
-Each desktop download includes **shared and static libraries**, headers, CMake targets and pkg-config files. All SDKs use the bundled [sharpyuv-rs](https://github.com/lgdu/sharpyuv-rs) when you select SharpYUV downsampling.
+Each desktop download includes **shared and static libraries**, headers, CMake targets and pkg-config files. All SDKs use the bundled [sharpyuv-rs v0.1.0](https://github.com/lgdu/sharpyuv-rs/releases/tag/v0.1.0) when you select SharpYUV downsampling.
 
 | Platform | Download | Setup |
 |---|---|---|
-| Ubuntu 24.04 | [x86-64](https://github.com/lgdu/libheif-rs/releases/download/v0.2.0/libheif-rs-0.2.0-linux-x86_64-gnu-sdk.tar.gz) · [ARM64](https://github.com/lgdu/libheif-rs/releases/download/v0.2.0/libheif-rs-0.2.0-linux-aarch64-gnu-sdk.tar.gz) | [Bundled libde265-rs](tools/release/README.md) |
-| macOS | [Apple Silicon](https://github.com/lgdu/libheif-rs/releases/download/v0.2.0/libheif-rs-0.2.0-macos-arm64-sdk.tar.gz) | [Homebrew](tools/release/native.md) |
-| Windows | [x86-64 MinGW](https://github.com/lgdu/libheif-rs/releases/download/v0.2.0/libheif-rs-0.2.0-windows-x86_64-gnu-sdk.tar.gz) | [MSYS2 UCRT64](tools/release/native.md) |
+| Ubuntu 24.04 | [x86-64](https://github.com/lgdu/libheif-rs/releases/download/v0.3.0/libheif-rs-0.3.0-linux-x86_64-gnu-sdk.tar.gz) · [ARM64](https://github.com/lgdu/libheif-rs/releases/download/v0.3.0/libheif-rs-0.3.0-linux-aarch64-gnu-sdk.tar.gz) | [Bundled libde265-rs](tools/release/README.md) |
+| macOS | [Apple Silicon](https://github.com/lgdu/libheif-rs/releases/download/v0.3.0/libheif-rs-0.3.0-macos-arm64-sdk.tar.gz) | [Homebrew](tools/release/native.md) |
+| Windows | [x86-64 MinGW](https://github.com/lgdu/libheif-rs/releases/download/v0.3.0/libheif-rs-0.3.0-windows-x86_64-gnu-sdk.tar.gz) | [MSYS2 UCRT64](tools/release/native.md) |
 
-Link `libheif::heif` or `libheif::heif_static` with CMake. Desktop static clients still need the codec libraries. [C example](examples/cmake) · [SHA-256 checksums](https://github.com/lgdu/libheif-rs/releases/download/v0.2.0/SHA256SUMS)
+Link `libheif::heif` or `libheif::heif_static` with CMake. Desktop static clients still need the codec libraries. [C example](examples/cmake) · [SHA-256 checksums](https://github.com/lgdu/libheif-rs/releases/download/v0.3.0/SHA256SUMS)
 
 ## Android and iOS
 
-[Android AAR](https://github.com/lgdu/libheif-rs/releases/download/v0.2.0/libheif-rs-0.2.0-android.aar) · [iOS dynamic XCFramework](https://github.com/lgdu/libheif-rs/releases/download/v0.2.0/libheif-rs-0.2.0-ios-dynamic.xcframework.zip) · [iOS static XCFramework](https://github.com/lgdu/libheif-rs/releases/download/v0.2.0/libheif-rs-0.2.0-ios-static.xcframework.zip)
+[Android AAR](https://github.com/lgdu/libheif-rs/releases/download/v0.3.0/libheif-rs-0.3.0-android.aar) · [iOS dynamic XCFramework](https://github.com/lgdu/libheif-rs/releases/download/v0.3.0/libheif-rs-0.3.0-ios-dynamic.xcframework.zip) · [iOS static XCFramework](https://github.com/lgdu/libheif-rs/releases/download/v0.3.0/libheif-rs-0.3.0-ios-static.xcframework.zip)
 
-[Kotlin source](tools/release/mobile/android/example/src/main/java/io/github/lgdu/heif/example/MainActivity.kt) · [Swift source](tools/release/mobile/ios/HeifReader.swift) · [All examples](examples/README.md) · [Examples ZIP](https://github.com/lgdu/libheif-rs/releases/download/v0.2.0/libheif-rs-0.2.0-mobile-examples.zip)
+[Kotlin source](tools/release/mobile/android/example/src/main/java/io/github/lgdu/heif/example/MainActivity.kt) · [Swift source](tools/release/mobile/ios/HeifReader.swift) · [All examples](examples/README.md) · [Examples ZIP](https://github.com/lgdu/libheif-rs/releases/download/v0.3.0/libheif-rs-0.3.0-mobile-examples.zip)
 
-Both SDKs include HEIC and AVIF decoders, AVIF encoding and sharpyuv-rs. HEIC encoding requires a separate x265 provider. [Mobile setup](tools/release/mobile/README.md) · [Checksums](https://github.com/lgdu/libheif-rs/releases/download/v0.2.0/SHA256SUMS-mobile)
+Both SDKs include HEIC and AVIF decoders, AVIF encoding and sharpyuv-rs. HEIC encoding requires a separate x265 provider. [Mobile setup](tools/release/mobile/README.md) · [Checksums](https://github.com/lgdu/libheif-rs/releases/download/v0.3.0/SHA256SUMS-mobile)
 
 ## Convert HEIC to AVIF in Rust
 
@@ -45,7 +45,7 @@ In a Rust 1.85+ project on Ubuntu, install the codecs and add both crates.
 
 ```sh
 sudo apt install build-essential pkg-config libde265-dev libdav1d-dev libaom-dev
-cargo add --git https://github.com/lgdu/libheif-rs --tag v0.2.0 \
+cargo add --git https://github.com/lgdu/libheif-rs --tag v0.3.0 \
   heif-heic heif-avif --features heif-avif/encode
 ```
 

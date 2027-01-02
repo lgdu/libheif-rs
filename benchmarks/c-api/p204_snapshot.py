@@ -22,12 +22,22 @@ def read(path):
         return list(csv.DictReader(handle))
 
 
+SHARP_P20 = "3cd5f96d67e7a560e0f00bd73621c4e7042e58da"
+SHARP_010 = "c76d2898ac275b73dda87be421ed7607d877a7f1"
+
+
+def sharp_source(rev):
+    return f'source = "git+https://github.com/lgdu/sharpyuv-rs.git?rev={rev}#{rev}"'.encode()
+
+
 def cargo_digests(root):
-    """Reconstruct the P20 lock by undoing only the workspace version bump."""
+    """Undo workspace version bumps and the reviewed SharpYUV release for P20 only."""
     workspace = tomllib.loads((root / "Cargo.toml").read_text())["workspace"]
     version = workspace["package"]["version"]
     lock = (root / "Cargo.lock").read_bytes()
-    historical = lock
+    # Keep the real digest for the SDK. Only this exact source line may
+    # change in the historical comparison, never the package version or URL.
+    historical = lock.replace(sharp_source(SHARP_010), sharp_source(SHARP_P20))
     for member in workspace["members"]:
         name = tomllib.loads((root / member / "Cargo.toml").read_text())["package"]["name"]
         header = f'[[package]]\nname = "{name}"\nversion = '.encode()
@@ -40,7 +50,7 @@ def cargo_digests(root):
 
 def check_lock(data, old, current, cargo):
     # Keep the actual build digest in offline.csv. Only the comparison with
-    # P20 uses the old workspace version, including all original external pins.
+    # P20 uses the original versions and external pins.
     actual, historical = cargo
     if sha256(data).hexdigest() != current or json.loads(data).get("cargo_lock") != actual:
         raise ValueError("SDK lock does not match the build and checkout")

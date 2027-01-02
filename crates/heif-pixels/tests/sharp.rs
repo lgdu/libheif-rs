@@ -165,3 +165,34 @@ fn rejects_short_rows_overflow_and_invalid_visible_samples() {
     );
     assert!(view.convert(2, 2, Format::I444, ENCODE_COLOR).is_err());
 }
+
+// These odd sizes exercise the centered and multi-window prediction passes.
+// Packed RGB has no alpha or final padding byte for the last load to borrow.
+#[test]
+fn packed_rgb_prediction_windows_match_planar_with_exact_tail() {
+    for (w, h) in [(33usize, 33), (65, 65), (129, 129), (257, 257)] {
+        let stride = 3 * w + 7;
+        let mut rgb = vec![0xff; stride * (h - 1) + 3 * w];
+        let mut gbr = vec![0; w * h * 3];
+        for y in 0..h {
+            for x in 0..w {
+                for (channel, plane) in [2, 0, 1].into_iter().enumerate() {
+                    let v = (x * 97 + y * 13 + channel * (x ^ y) * 7) as u8;
+                    rgb[y * stride + 3 * x + channel] = v;
+                    gbr[plane * w * h + y * w + x] = v;
+                }
+            }
+        }
+        let view = SharpRgb {
+            channels: [&rgb, &rgb[1..], &rgb[2..]],
+            strides: [stride; 3],
+            step: 3,
+            depth: 8,
+            little_endian: true,
+        };
+        let (w, h) = (w as u32, h as u32);
+        let expected = sharp_gbr(&gbr, w, h, 8, Format::I420, ENCODE_COLOR).unwrap();
+        let actual = view.convert(w, h, Format::I420, ENCODE_COLOR).unwrap();
+        assert_eq!(actual.bytes, expected.bytes, "{w}x{h}");
+    }
+}

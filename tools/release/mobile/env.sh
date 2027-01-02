@@ -4,8 +4,6 @@
 set -euo pipefail
 export LC_ALL=C
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
-version=0.2.0
-source_rev=01c85ceff4198390a5a6677d9bde9c36bb3ab548
 # Release archives are immutable. Checkout tests use only the checked-out
 # commit, keep dependencies pinned, and cannot consume the release tarball.
 case ${MOBILE_CORE:-release} in
@@ -13,6 +11,9 @@ case ${MOBILE_CORE:-release} in
         if [[ -d $here/offline ]]; then
             version=$(cat "$here/VERSION")
             source_rev=$(cat "$here/COMMIT")
+        else
+            version=0.3.0
+            source_rev=$(git -C "$here" rev-parse --verify "refs/tags/v$version^{commit}")
         fi
         ;;
     checkout)

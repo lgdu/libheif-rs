@@ -2,9 +2,9 @@
 
 [Guide](README.md) · [Project home](../../README.md)
 
-## Testing the 0.3.0 candidate
+## Testing v0.3.0
 
-The [upgrade guide](../upgrading-0.3.md) covers two new Rust struct fields,
+The [upgrade guide](../upgrading-0.3.md) covers Rust API changes,
 C reader lifetimes and mobile cancellation. The [P23 comparison](../p23.zh-CN.md)
 replayed the [same public corpus](../p23/public.csv) against libheif 1.23.7
 on Linux x86-64 and ARM64. Each host matched 350 primary images and 119 animation
@@ -23,7 +23,7 @@ compiled and linked. Physical devices and display luminance remain untested.
 
 ## C and C++ SDKs
 
-The [v0.2.0 release](https://github.com/lgdu/libheif-rs/releases/tag/v0.2.0)
+The [v0.3.0 release](https://github.com/lgdu/libheif-rs/releases/tag/v0.3.0)
 includes shared and static libraries for Ubuntu 24.04 x86-64 and ARM64,
 macOS ARM64 and Windows x86-64 (MinGW UCRT64). The [native checks](../../.github/workflows/p15-native.yml)
 exercise both linkage modes on macOS and Windows, including the macOS framework
@@ -34,7 +34,7 @@ run upstream clients against the unpacked SDK. Of 357 public
 images, 350 decoded with identical pixels and compared metadata, six were
 rejected by both libraries and one AVIF decoded only with Rust. The SDK is
 intended for application-local use. Check the [release limitations](../p19/gaps.csv)
-for v0.2.0 and the [current review](../feature-audit.zh-CN.md) for the candidate.
+for v0.2.0 and the [current review](../feature-audit.zh-CN.md) for v0.3.0.
 
 ## Rust crates and codecs
 

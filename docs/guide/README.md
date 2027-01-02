@@ -14,10 +14,10 @@
 
 ## Use libde265-rs with Rust
 
-The [Linux SDK](https://github.com/lgdu/libheif-rs/releases/tag/v0.2.0) loads libde265-rs by default for C and C++. Cargo uses the decoder found by `pkg-config`. To use the same HEIC decoder as the SDK in a Rust application, run the following from your application directory in a new shell. Point `sdk` at the extracted directory for your machine.
+The [Linux SDK](https://github.com/lgdu/libheif-rs/releases/tag/v0.3.0) loads libde265-rs by default for C and C++. Cargo uses the decoder found by `pkg-config`. To use the same HEIC decoder as the SDK in a Rust application, run the following from your application directory in a new shell. Point `sdk` at the extracted directory for your machine.
 
 ```sh
-sdk=/absolute/path/to/libheif-rs-0.2.0-linux-$(uname -m)-gnu-sdk
+sdk=/absolute/path/to/libheif-rs-0.3.0-linux-$(uname -m)-gnu-sdk
 export PKG_CONFIG_PATH="$sdk/libde265-rs/lib/pkgconfig${PKG_CONFIG_PATH:+:$PKG_CONFIG_PATH}"
 export LD_LIBRARY_PATH="$sdk/libde265-rs/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
 cargo run --release
@@ -70,7 +70,7 @@ cmake --install target/cmake/release
 "$prefix/bin/heif-dec" --list-decoders
 ```
 
-Both v0.2.0 Linux SDKs and the default source build provide `libheif.so.1`
+Both v0.3.0 Linux SDKs and the default source build provide `libheif.so.1`
 and `libheif.a`. Set `prefix` to the unpacked SDK or install directory and
 select one library for each executable.
 

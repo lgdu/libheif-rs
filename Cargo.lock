@@ -152,4 +152,4 @@ dependencies = [
 [[package]]
 name = "sharpyuv-rs"
 version = "0.1.0"
-source = "git+https://github.com/lgdu/sharpyuv-rs.git?rev=3cd5f96d67e7a560e0f00bd73621c4e7042e58da#3cd5f96d67e7a560e0f00bd73621c4e7042e58da"
+source = "git+https://github.com/lgdu/sharpyuv-rs.git?rev=c76d2898ac275b73dda87be421ed7607d877a7f1#c76d2898ac275b73dda87be421ed7607d877a7f1"

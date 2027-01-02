@@ -1,7 +1,7 @@
 # libheif-rs
 
 [![CI](https://github.com/lgdu/libheif-rs/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/lgdu/libheif-rs/actions/workflows/ci.yml)
-[**下载 v0.2.0**](https://github.com/lgdu/libheif-rs/releases/tag/v0.2.0) · [Rust 快速上手](#用-rust-把-heic-转成-avif) · [使用指南](docs/guide/README.md) · [English](README.md)
+[**下载 v0.3.0**](https://github.com/lgdu/libheif-rs/releases/tag/v0.3.0) · [升级指南](docs/upgrading-0.3.md) · [Rust 快速上手](#用-rust-把-heic-转成-avif) · [使用指南](docs/guide/README.md) · [English](README.md)
 
 **用 Rust 读写 HEIC 和 AVIF。** 支持并行解码大图、用增益图还原 HDR 照片和逐帧读写动画。已有的 C 和 C++ 应用可以沿用 libheif 接口。
 
@@ -21,23 +21,23 @@
 
 ## C 和 C++ 开发包
 
-每个桌面下载包都含**动态库和静态库**，以及头文件、CMake 和 pkg-config 配置。所有 SDK 在选择 SharpYUV 降采样时都使用内置的 [sharpyuv-rs](https://github.com/lgdu/sharpyuv-rs)。
+每个桌面下载包都含**动态库和静态库**，以及头文件、CMake 和 pkg-config 配置。所有 SDK 在选择 SharpYUV 降采样时都使用内置的 [sharpyuv-rs v0.1.0](https://github.com/lgdu/sharpyuv-rs/releases/tag/v0.1.0)。
 
 | 平台 | 下载 | 安装说明 |
 |---|---|---|
-| Ubuntu 24.04 | [x86-64](https://github.com/lgdu/libheif-rs/releases/download/v0.2.0/libheif-rs-0.2.0-linux-x86_64-gnu-sdk.tar.gz) · [ARM64](https://github.com/lgdu/libheif-rs/releases/download/v0.2.0/libheif-rs-0.2.0-linux-aarch64-gnu-sdk.tar.gz) | [随包提供 libde265-rs](tools/release/README.md) |
-| macOS | [Apple Silicon](https://github.com/lgdu/libheif-rs/releases/download/v0.2.0/libheif-rs-0.2.0-macos-arm64-sdk.tar.gz) | [Homebrew](tools/release/native.md) |
-| Windows | [x86-64 MinGW](https://github.com/lgdu/libheif-rs/releases/download/v0.2.0/libheif-rs-0.2.0-windows-x86_64-gnu-sdk.tar.gz) | [MSYS2 UCRT64](tools/release/native.md) |
+| Ubuntu 24.04 | [x86-64](https://github.com/lgdu/libheif-rs/releases/download/v0.3.0/libheif-rs-0.3.0-linux-x86_64-gnu-sdk.tar.gz) · [ARM64](https://github.com/lgdu/libheif-rs/releases/download/v0.3.0/libheif-rs-0.3.0-linux-aarch64-gnu-sdk.tar.gz) | [随包提供 libde265-rs](tools/release/README.md) |
+| macOS | [Apple Silicon](https://github.com/lgdu/libheif-rs/releases/download/v0.3.0/libheif-rs-0.3.0-macos-arm64-sdk.tar.gz) | [Homebrew](tools/release/native.md) |
+| Windows | [x86-64 MinGW](https://github.com/lgdu/libheif-rs/releases/download/v0.3.0/libheif-rs-0.3.0-windows-x86_64-gnu-sdk.tar.gz) | [MSYS2 UCRT64](tools/release/native.md) |
 
-用 CMake 链接 `libheif::heif` 或 `libheif::heif_static`。桌面静态库仍需链接外部编解码器。[C 示例](examples/cmake) · [SHA-256 校验值](https://github.com/lgdu/libheif-rs/releases/download/v0.2.0/SHA256SUMS)
+用 CMake 链接 `libheif::heif` 或 `libheif::heif_static`。桌面静态库仍需链接外部编解码器。[C 示例](examples/cmake) · [SHA-256 校验值](https://github.com/lgdu/libheif-rs/releases/download/v0.3.0/SHA256SUMS)
 
 ## Android 和 iOS
 
-[Android AAR](https://github.com/lgdu/libheif-rs/releases/download/v0.2.0/libheif-rs-0.2.0-android.aar) · [iOS 动态 XCFramework](https://github.com/lgdu/libheif-rs/releases/download/v0.2.0/libheif-rs-0.2.0-ios-dynamic.xcframework.zip) · [iOS 静态 XCFramework](https://github.com/lgdu/libheif-rs/releases/download/v0.2.0/libheif-rs-0.2.0-ios-static.xcframework.zip)
+[Android AAR](https://github.com/lgdu/libheif-rs/releases/download/v0.3.0/libheif-rs-0.3.0-android.aar) · [iOS 动态 XCFramework](https://github.com/lgdu/libheif-rs/releases/download/v0.3.0/libheif-rs-0.3.0-ios-dynamic.xcframework.zip) · [iOS 静态 XCFramework](https://github.com/lgdu/libheif-rs/releases/download/v0.3.0/libheif-rs-0.3.0-ios-static.xcframework.zip)
 
-[Kotlin 源码](tools/release/mobile/android/example/src/main/java/io/github/lgdu/heif/example/MainActivity.kt) · [Swift 源码](tools/release/mobile/ios/HeifReader.swift) · [全部示例](examples/README.zh-CN.md) · [示例 ZIP](https://github.com/lgdu/libheif-rs/releases/download/v0.2.0/libheif-rs-0.2.0-mobile-examples.zip)
+[Kotlin 源码](tools/release/mobile/android/example/src/main/java/io/github/lgdu/heif/example/MainActivity.kt) · [Swift 源码](tools/release/mobile/ios/HeifReader.swift) · [全部示例](examples/README.zh-CN.md) · [示例 ZIP](https://github.com/lgdu/libheif-rs/releases/download/v0.3.0/libheif-rs-0.3.0-mobile-examples.zip)
 
-两个移动端 SDK 都内置 HEIC 和 AVIF 解码器、AVIF 编码器和 sharpyuv-rs。HEIC 编码需另行提供 x265。[移动端接入指南](tools/release/mobile/README.zh-CN.md) · [校验值](https://github.com/lgdu/libheif-rs/releases/download/v0.2.0/SHA256SUMS-mobile)
+两个移动端 SDK 都内置 HEIC 和 AVIF 解码器、AVIF 编码器和 sharpyuv-rs。HEIC 编码需另行提供 x265。[移动端接入指南](tools/release/mobile/README.zh-CN.md) · [校验值](https://github.com/lgdu/libheif-rs/releases/download/v0.3.0/SHA256SUMS-mobile)
 
 ## 用 Rust 把 HEIC 转成 AVIF
 
@@ -45,7 +45,7 @@
 
 ```sh
 sudo apt install build-essential pkg-config libde265-dev libdav1d-dev libaom-dev
-cargo add --git https://github.com/lgdu/libheif-rs --tag v0.2.0 \
+cargo add --git https://github.com/lgdu/libheif-rs --tag v0.3.0 \
   heif-heic heif-avif --features heif-avif/encode
 ```
 

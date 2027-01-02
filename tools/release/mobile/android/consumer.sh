@@ -41,8 +41,8 @@ for abi in arm64-v8a x86_64; do
     done
 done
 
-# A user following the README can pair this source tree with the last
-# published AAR. Build a second app against that exact binary in candidate CI.
+# A user following the README can pair this source tree with the original
+# v0.2.0 AAR. Build a second app against that exact binary in candidate CI.
 if [[ ${MOBILE_TEST_V020:-0} == 1 ]]; then
     cp -R "$here/android/example" "$work/legacy"
     mkdir -p "$work/legacy/libs" "$work/legacy/src/debug"
